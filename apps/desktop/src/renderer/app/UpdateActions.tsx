@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import type { UpdateStatus } from '../../shared/updates'
 import { AppDialog } from '../components/AppDialog'
+import { CardGroup } from '../components/CardGroup'
 import { setAppSettings, useSkippedUpdateVersion } from '../settings/appSettingsStore'
 
 type ActionStage = 'idle' | 'downloading' | 'saving'
@@ -59,16 +60,28 @@ export function UpdateActions({ status, onLater, leading }: { status: UpdateStat
   const { stage, errorKey, run } = useUpdateAction(needsDownload, !!skipped && skipped === status.version)
   const busy = stage !== 'idle' || status.phase === 'restarting'
   return <>
-    {stage === 'saving' && <AppDialog title={t('updates.restarting')} panelClassName="settings-panel update-dialog">
-      <div className="settings-body"><p role="status">{t('updates.restarting')}</p></div>
-    </AppDialog>}
-    {errorKey && <p className="settings-error" role="alert">{t(`updates.${errorKey}`)}</p>}
-    <div className="export-actions">
+    {stage === 'saving' && (
+      <AppDialog title={t('updates.restarting')} panelClassName="settings-panel settings-panel--dialog update-dialog">
+        <div className="settings-body dialog-body">
+          <CardGroup>
+            <div className="settings-card-body">
+              <p role="status" className="settings-blurb">{t('updates.restarting')}</p>
+            </div>
+          </CardGroup>
+        </div>
+      </AppDialog>
+    )}
+    {errorKey && (
+      <div className="dialog-footer-alert">
+        <p className="settings-error" role="alert">{t(`updates.${errorKey}`)}</p>
+      </div>
+    )}
+    <footer className="dialog-footer">
       {leading}
-      <Button size="lg" disabled={busy} onClick={onLater}>{t('updates.later')}</Button>
+      <Button variant="secondary" size="lg" disabled={busy} onClick={onLater}>{t('updates.later')}</Button>
       <Button variant="default" size="lg" disabled={busy || (!needsDownload && status.phase !== 'ready')} onClick={run}>
         {t(actionLabel(status.phase, stage, needsDownload))}
       </Button>
-    </div>
+    </footer>
   </>
 }

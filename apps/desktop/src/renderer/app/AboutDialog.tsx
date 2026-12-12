@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { AppDialog } from "../components/AppDialog";
+import { CardGroup } from "../components/CardGroup";
 import { Button } from "@/components/ui/button";
 import type { AppVersions } from "../../shared/ipc";
 import {
@@ -17,9 +18,8 @@ interface AboutDialogProps {
 
 /// The Help → About box: brand, version identity (pulled from the main
 /// process — the renderer bundle has no package.json access), author/license
-/// lines, and the repo link. The copy button hands bug reports a ready-made
-/// environment line (app / Electron / Chrome / platform). Skin reuses the
-/// legacy settings-panel chrome; layout classes live in misc.css.
+/// lines inside a shared `CardGroup`, and a pinned copy action handing bug
+/// reports a ready-made environment line (app / Electron / Chrome / platform).
 export function AboutDialog({ onClose }: AboutDialogProps) {
   const { t } = useTranslation();
   const [versions, setVersions] = useState<AppVersions | null>(null);
@@ -63,25 +63,24 @@ export function AboutDialog({ onClose }: AboutDialogProps) {
     <AppDialog
       title={t("help.about")}
       onClose={onClose}
-      panelClassName="settings-panel"
+      panelClassName="settings-panel settings-panel--dialog about-dialog-panel"
     >
-      <div className="settings-body">
-        <div className="about-dialog">
-          {/* Three tiers: brand hero → info band → action. */}
-          <div className="about-hero">
-            <img
-              className="about-logo"
-              src="./icons/icon.svg"
-              alt=""
-              aria-hidden
-              width={56}
-              height={56}
-            />
-            <p className="about-name">{t("app.title")}</p>
-            <p className="about-version">
-              {t("help.version", { version: versions?.app ?? "…" })}
-            </p>
-          </div>
+      <div className="settings-body dialog-body about-dialog">
+        <div className="about-hero">
+          <img
+            className="about-logo"
+            src="./icons/icon.svg"
+            alt=""
+            aria-hidden
+            width={56}
+            height={56}
+          />
+          <p className="about-name">{t("app.title")}</p>
+          <p className="about-version">
+            {t("help.version", { version: versions?.app ?? "…" })}
+          </p>
+        </div>
+        <CardGroup className="about-info-card">
           <div className="about-info">
             <p className="about-meta">{t("help.developed_by")}</p>
             {/* License + notices lines carry inline links; Trans swaps the
@@ -114,6 +113,8 @@ export function AboutDialog({ onClose }: AboutDialogProps) {
                 }}
               />
             </p>
+          </div>
+          <div className="about-info-link-row">
             <button
               type="button"
               className="about-link"
@@ -122,13 +123,13 @@ export function AboutDialog({ onClose }: AboutDialogProps) {
               {t("help.project_link")}
             </button>
           </div>
-          <div className="about-actions">
-            <Button variant="secondary" onClick={copyVersionInfo}>
-              {copied ? t("help.copied") : t("help.copy_version")}
-            </Button>
-          </div>
-        </div>
+        </CardGroup>
       </div>
+      <footer className="dialog-footer about-footer">
+        <Button variant="secondary" size="lg" onClick={copyVersionInfo}>
+          {copied ? t("help.copied") : t("help.copy_version")}
+        </Button>
+      </footer>
     </AppDialog>
   );
 }

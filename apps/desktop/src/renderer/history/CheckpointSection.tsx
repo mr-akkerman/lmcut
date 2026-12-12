@@ -4,6 +4,7 @@ import { Bot, Plus, User } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { AppDialog } from "../components/AppDialog";
+import { CardGroup } from "../components/CardGroup";
 import { tryMutate } from "../errors/tryMutate";
 import {
   projectDeleteCheckpoint,
@@ -218,38 +219,42 @@ function DeleteCheckpointDialog({
     <AppDialog
       title={t("history_panel.checkpoint_delete_title")}
       onClose={deleting ? undefined : onCancel}
-      panelClassName="settings-panel checkpoint-delete-dialog"
+      panelClassName="settings-panel settings-panel--dialog checkpoint-delete-dialog"
     >
-      <div className="settings-body">
-        <div className="settings-card">
-          <p className="settings-blurb">
-            {t("history_panel.checkpoint_delete_body", { label: target.label })}
-          </p>
-          <p className="settings-blurb checkpoint-delete-owner">
-            {client === null
-              ? t("history_panel.checkpoint_delete_owner_user")
-              : t("history_panel.checkpoint_delete_owner_agent", { client })}
-          </p>
-          <p className="settings-warn">
-            {t("history_panel.checkpoint_delete_note")}
-          </p>
-          <div className="export-actions">
-            <Button size="lg" disabled={deleting} onClick={onCancel}>
-              {t("history_panel.checkpoint_cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              size="lg"
-              disabled={deleting}
-              onClick={onConfirm}
-            >
-              {deleting
-                ? t("history_panel.checkpoint_deleting")
-                : t("history_panel.checkpoint_delete_confirm")}
-            </Button>
+      <div className="settings-body dialog-body">
+        <CardGroup>
+          <div className="settings-card-body">
+            <p className="settings-blurb">
+              {t("history_panel.checkpoint_delete_body", { label: target.label })}
+            </p>
+            <p className="settings-blurb checkpoint-delete-owner">
+              {client === null
+                ? t("history_panel.checkpoint_delete_owner_user")
+                : t("history_panel.checkpoint_delete_owner_agent", { client })}
+            </p>
           </div>
-        </div>
+          <div className="dialog-card-callout">
+            <p className="settings-warn">
+              {t("history_panel.checkpoint_delete_note")}
+            </p>
+          </div>
+        </CardGroup>
       </div>
+      <footer className="dialog-footer">
+        <Button variant="secondary" size="lg" disabled={deleting} onClick={onCancel}>
+          {t("history_panel.checkpoint_cancel")}
+        </Button>
+        <Button
+          variant="destructive"
+          size="lg"
+          disabled={deleting}
+          onClick={onConfirm}
+        >
+          {deleting
+            ? t("history_panel.checkpoint_deleting")
+            : t("history_panel.checkpoint_delete_confirm")}
+        </Button>
+      </footer>
     </AppDialog>
   );
 }

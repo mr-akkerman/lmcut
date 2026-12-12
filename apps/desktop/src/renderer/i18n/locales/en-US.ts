@@ -1163,6 +1163,7 @@ const enUS = {
     groups_delete_in_use:
       "Still shown by a Group clip. Delete those clips, or ungroup them, first.",
     groups_rename_title: "Rename Group",
+    groups_rename_label: "Group name",
     groups_rename_confirm: "Rename",
   },
   preview: {

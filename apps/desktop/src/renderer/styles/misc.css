@@ -212,23 +212,18 @@
   border: 0;
 }
 
-/* About dialog (Help menu) — three tiers on the settings-panel chrome:
-   brand hero → info band → action. Separation comes from the info tier's
-   full-bleed background band (the .settings-card idiom), NOT an inset
-   divider line — a padded-in line clashes with the dialog header's
-   full-width border. Sections own their padding; the root adds none. */
+/* About dialog (Help menu): brand hero on `--background`, credits and links
+   inside a `CardGroup`, and a pinned copy action in `.dialog-footer`. */
 .about-dialog {
-  display: flex;
-  flex-direction: column;
   align-items: stretch;
   text-align: center;
   color: var(--foreground);
   font-size: var(--font-size-body);
 }
 
-/* Hero: logo + name + version read as ONE unit (tight internal gap). */
+/* Hero: logo + name + version read as one unit. */
 .about-hero {
-  padding: calc(24 * var(--ui-px)) calc(24 * var(--ui-px)) calc(18 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) 0 calc(2 * var(--ui-px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -252,14 +247,20 @@
   color: var(--muted-foreground);
 }
 
-/* Info tier: author / license / notices / repo link as one full-width band. */
+/* Credits and license lines inside the About CardGroup. */
 .about-info {
-  background: var(--card);
-  padding: calc(12 * var(--ui-px)) calc(24 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: calc(4 * var(--ui-px));
+  gap: calc(6 * var(--ui-px));
+}
+
+.about-info-link-row {
+  padding: calc(10 * var(--ui-px)) 0;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  justify-content: center;
 }
 
 .about-meta {
@@ -285,15 +286,18 @@
   color: var(--brand-ink);
 }
 
-.about-actions {
-  padding: calc(12 * var(--ui-px)) calc(24 * var(--ui-px)) calc(16 * var(--ui-px));
-  display: flex;
+.dialog-footer.about-footer {
   justify-content: center;
 }
 
-/* Help → Check for Updates: the message-and-actions dialog width the other
-   small confirm dialogs use. Compound selector: misc.css is imported before
-   settings.css, so a lone .update-dialog would lose to .settings-panel. */
-.settings-panel.update-dialog {
-  width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));
+/* Pill progress track inside the Check for Updates CardGroup, matching ExportPanel. */
+.update-progress-track {
+  height: calc(6 * var(--ui-px));
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.update-progress-track .progress-fill {
+  height: 100%;
+  border-radius: inherit;
 }

@@ -124,13 +124,6 @@
   justify-self: end;
 }
 
-/* Delete confirmation — the `settings-panel` skin MediaPool's remove-media
-   confirmation uses, narrowed: this dialog carries two short lines, not a
-   reference list. */
-.checkpoint-delete-dialog {
-  width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));
-}
-
 .history-lock-badge {
   display: flex;
   flex: none;

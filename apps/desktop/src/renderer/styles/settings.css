@@ -1231,15 +1231,84 @@
   background: transparent;
 }
 
-/* --- Report an Issue: two numbered steps, then the privacy note --- */
-.diagnostic-report-panel {
-  width: min(var(--dialog-width-status), calc(100vw - calc(32 * var(--ui-px))));
+/* --- Compact modal dialogs (checkpoints, renames, About, Updates, Report an Issue) --- */
+/* Shares the `--background` + `CardGroup` + pinned footer shell with Settings
+   and Export. Wider dialogs override width with a compound selector. */
+.settings-panel--dialog {
+  width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));
+  background: var(--background);
 }
 
-.diagnostic-report {
+.settings-panel--dialog > header {
+  padding: calc(14 * var(--ui-px)) calc(18 * var(--ui-px));
+  background: var(--background);
+}
+
+.dialog-form {
   display: flex;
   flex-direction: column;
-  gap: calc(14 * var(--ui-px));
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dialog-body {
+  padding: calc(18 * var(--ui-px)) calc(20 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--ui-px));
+  background: var(--background);
+}
+
+.settings-panel--dialog .app-card-group .app-input,
+.settings-panel--dialog .app-card-group .app-number-step {
+  background: var(--surface-sunken);
+}
+
+.dialog-card-callout {
+  padding: calc(10 * var(--ui-px)) 0;
+}
+
+.app-card-group > :not([hidden]) ~ .dialog-card-callout:not([hidden]) {
+  border-top: 1px solid var(--border-soft);
+}
+
+.dialog-card-callout > .settings-warn,
+.dialog-card-callout > .settings-error,
+.dialog-card-callout > .checkpoint-session-note {
+  margin: 0;
+}
+
+.dialog-card-callout > .settings-warn + .settings-warn,
+.dialog-card-callout > .settings-error + .settings-error {
+  margin-top: calc(8 * var(--ui-px));
+}
+
+.dialog-footer-alert {
+  flex: 0 0 auto;
+  padding: 0 calc(20 * var(--ui-px)) calc(12 * var(--ui-px));
+  background: var(--background);
+}
+
+.dialog-footer-alert > .settings-error,
+.dialog-footer-alert > .settings-warn {
+  margin: 0;
+}
+
+.dialog-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(18 * var(--ui-px));
+  background: var(--background);
+  border-top: 1px solid var(--border-soft);
+}
+
+/* --- Report an Issue: two numbered steps, then the privacy note --- */
+.settings-panel--dialog.diagnostic-report-panel {
+  width: min(var(--dialog-width-status), calc(100vw - calc(32 * var(--ui-px))));
 }
 
 .diagnostic-report > p {
@@ -1252,16 +1321,16 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(10 * var(--ui-px));
 }
 
 .diagnostic-step {
   display: flex;
   gap: calc(12 * var(--ui-px));
-  padding: calc(12 * var(--ui-px)) calc(14 * var(--ui-px));
-  background: var(--surface-raised);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-panel);
+  padding: calc(14 * var(--ui-px)) 0;
+}
+
+.diagnostic-step + .diagnostic-step {
+  border-top: 1px solid var(--border-soft);
 }
 
 .diagnostic-step-mark {
@@ -1272,6 +1341,7 @@
   height: calc(24 * var(--ui-px));
   border-radius: 999px;
   border: 1px solid var(--border);
+  background: var(--surface-sunken);
   font-size: var(--font-size-label);
   font-weight: 700;
   color: var(--foreground);
@@ -1292,10 +1362,15 @@
 .diagnostic-step-body strong {
   font-size: var(--font-size-label);
   font-weight: 600;
+  color: var(--foreground);
 }
 
 .diagnostic-step-body .settings-toggle-hint {
   margin: 0;
+}
+
+.diagnostic-step-body .settings-warn {
+  margin: calc(4 * var(--ui-px)) 0 0;
 }
 
 .diagnostic-step-actions {
@@ -1314,10 +1389,9 @@
 
 .diagnostic-privacy {
   display: flex;
+  align-items: flex-start;
   gap: calc(10 * var(--ui-px));
-  padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px));
-  border-radius: var(--radius-card);
-  background: var(--surface-tint);
+  padding: calc(12 * var(--ui-px)) 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-body);
@@ -1332,13 +1406,12 @@
 }
 
 .diagnostic-env {
+  margin: 0;
+  padding: calc(10 * var(--ui-px)) 0;
+  border-top: 1px solid var(--border-soft);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: var(--font-size-micro);
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
-}
-
-.diagnostic-footer {
-  display: flex;
-  justify-content: flex-end;
+  user-select: text;
 }

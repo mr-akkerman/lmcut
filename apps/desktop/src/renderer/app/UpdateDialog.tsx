@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppDialog } from '../components/AppDialog'
+import { CardGroup } from '../components/CardGroup'
 import { Button } from '@/components/ui/button'
 import { openExternal, RELEASES_URL } from './links'
 import { isUpdateOffered, useUpdateStatus } from './updateStatus'
@@ -9,9 +10,8 @@ import { setAppSettings, useAutoInstallUpdatesOnQuit } from '../settings/appSett
 
 /// Help → Check for Updates. Opening it IS the check (the same IPC the 5 s
 /// startup timer fires), and it then mirrors the main-process status machine
-/// once a second. Laid out like the other message-and-actions dialogs
-/// (checkpoint-delete, export-experimental): settings-card body, blurb copy,
-/// the shared progress track while a download runs, one actions row at the foot.
+/// once a second. Uses the shared compact dialog shell: `CardGroup` body with
+/// status copy and pill progress track while downloading, and a pinned footer.
 export function UpdateDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
   const statusId = useId()
@@ -43,43 +43,63 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
     </Button>
   )
   return (
-    <AppDialog title={t(available ? 'updates.available' : 'updates.title')} onClose={status.phase === 'restarting' ? undefined : onClose} panelClassName="settings-panel update-dialog">
-      <div className="settings-body">
-        <div className="settings-card">
+    <AppDialog
+      title={t(available ? 'updates.available' : 'updates.title')}
+      onClose={status.phase === 'restarting' ? undefined : onClose}
+      panelClassName="settings-panel settings-panel--dialog update-dialog"
+    >
+      <div className="settings-body dialog-body">
+        <CardGroup>
           {/* The error copy takes the warn callout the other dialogs use for
               "read this before you continue"; every other phase is plain blurb. */}
-          <p id={statusId} role="status" className={status.phase === 'error' ? 'settings-warn' : 'settings-blurb'}>
-            {status.phase === 'ready'
-              ? <>{t('updates.version', { version: status.version })} {t(autoInstall || status.staged ? 'updates.ready_auto' : 'updates.ready_manual')}</>
-              : t(status.phase === 'available' ? 'updates.available_manual' : `updates.${status.phase}`, { version: status.version, percent })}
-          </p>
-          {status.phase === 'downloading' && (
-            <div
-              className="progress-track"
-              role="progressbar"
-              aria-labelledby={statusId}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={percent}
-            >
-              <div className="progress-fill" style={{ width: `${percent}%` }} />
+          {status.phase === 'error' ? (
+            <div className="dialog-card-callout">
+              <p id={statusId} role="status" className="settings-warn">
+                {t('updates.error', { version: status.version, percent })}
+              </p>
+            </div>
+          ) : (
+            <div className="settings-card-body">
+              <p id={statusId} role="status" className="settings-blurb">
+                {status.phase === 'ready'
+                  ? <>{t('updates.version', { version: status.version })} {t(autoInstall || status.staged ? 'updates.ready_auto' : 'updates.ready_manual')}</>
+                  : t(status.phase === 'available' ? 'updates.available_manual' : `updates.${status.phase}`, { version: status.version, percent })}
+              </p>
+              {status.phase === 'downloading' && (
+                <div
+                  className="progress-track update-progress-track"
+                  role="progressbar"
+                  aria-labelledby={statusId}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={percent}
+                >
+                  <div className="progress-fill" style={{ width: `${percent}%` }} />
+                </div>
+              )}
             </div>
           )}
-          {/* One footer row: the quiet way out (skip, or the releases page)
-              pinned left; the update itself (or a retry check) owns the right.
-              A known version's error retries through the download button. */}
-          {available
-            ? <UpdateActions status={status} onLater={onClose} leading={status.phase === 'error' ? releases : status.staged ? undefined : skip} />
-            : <div className="export-actions">
-              {releases}
-              {status.phase === 'error' && (
-                <Button variant="default" size="lg" onClick={() => {
-                  void window.api.updates.check().catch(() => {})
-                }}>{t('help.check_updates')}</Button>
-              )}
-            </div>}
-        </div>
+        </CardGroup>
       </div>
+      {/* One pinned footer row: the quiet way out (skip, or the releases page)
+          pinned left; the update itself (or a retry check) owns the right.
+          A known version's error retries through the download button. */}
+      {available ? (
+        <UpdateActions
+          status={status}
+          onLater={onClose}
+          leading={status.phase === 'error' ? releases : status.staged ? undefined : skip}
+        />
+      ) : (
+        <footer className="dialog-footer">
+          {releases}
+          {status.phase === 'error' && (
+            <Button variant="default" size="lg" onClick={() => {
+              void window.api.updates.check().catch(() => {})
+            }}>{t('help.check_updates')}</Button>
+          )}
+        </footer>
+      )}
     </AppDialog>
   )
 }

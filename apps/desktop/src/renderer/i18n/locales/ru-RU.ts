@@ -972,6 +972,7 @@ const ruRU: RussianResources<Resources> = {
     groups_delete_in_use:
       "Группа ещё показана в клипе группы. Сначала удалите эти клипы или разгруппируйте их.",
     groups_rename_title: "Переименовать группу",
+    groups_rename_label: "Название группы",
     groups_rename_confirm: "Переименовать",
   },
   preview: {

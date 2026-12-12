@@ -136,12 +136,12 @@ test('History Panel navigates the edit stack and runs the checkpoint loop', asyn
     await expect(page.locator('.history-checkpoint-list')).toHaveCount(0)
     await page.locator('.history-checkpoints button', { hasText: 'New' }).click()
     // The prompt repeats the session-only warning.
-    await expect(page.locator('.new-project-panel .checkpoint-session-note')).toHaveText(
+    await expect(page.locator('.checkpoint-prompt-dialog .checkpoint-session-note')).toHaveText(
       /This session only/,
     )
     // Scoped to the prompt: the field label is now just 'Name'.
     await page
-      .locator('.new-project-panel')
+      .locator('.checkpoint-prompt-dialog')
       .getByLabel('Name', { exact: true })
       .fill('before the recut')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -173,7 +173,7 @@ test('History Panel navigates the edit stack and runs the checkpoint loop', asyn
     // Still there: the dialog is the gate, not a formality.
     await expect(checkpointRows(page)).toHaveCount(1)
     await page
-      .locator('.checkpoint-delete-dialog .export-actions')
+      .locator('.checkpoint-delete-dialog .dialog-footer')
       .getByRole('button', { name: 'Delete', exact: true })
       .click()
 

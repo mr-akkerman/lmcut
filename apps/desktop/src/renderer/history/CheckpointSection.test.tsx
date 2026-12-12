@@ -128,10 +128,9 @@ const button = (name: RegExp | string) =>
 // word as the row button that opened it, and its Cancel is the header ✕'s
 // twin — an unscoped query matches two buttons in both cases.
 const footerButton = (name: RegExp | string) =>
-  within(document.querySelector<HTMLElement>(".export-actions")!).getByRole(
-    "button",
-    { name },
-  ) as HTMLButtonElement;
+  within(
+    document.querySelector<HTMLElement>(".checkpoint-delete-dialog .dialog-footer")!,
+  ).getByRole("button", { name }) as HTMLButtonElement;
 
 beforeEach(() => {
   mocks.projectHistoryView.mockReset();
@@ -265,7 +264,7 @@ describe("checkpoint create", () => {
     // The prompt repeats the session-only warning: the command path can raise
     // it without the Panel ever being visible.
     expect(
-      document.querySelector(".new-project-panel .checkpoint-session-note")
+      document.querySelector(".checkpoint-prompt-dialog .checkpoint-session-note")
         ?.textContent,
     ).toBe("This session only — checkpoints are cleared when the project closes.");
     const input = screen.getByLabelText("Name") as HTMLInputElement;

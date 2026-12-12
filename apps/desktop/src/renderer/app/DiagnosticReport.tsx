@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DiagnosticSummary } from '../../shared/diagnostics'
 import { AppDialog } from '../components/AppDialog'
+import { CardGroup } from '../components/CardGroup'
 import { Button } from '@/components/ui/button'
 import { AppIcon } from '@/components/AppIcon'
 import { CheckIcon, ShieldCheckIcon } from 'lucide-react'
@@ -49,12 +50,15 @@ export function DiagnosticReport({ onClose, initialSummary }: {
     })
   }
   return (
-    <AppDialog title={t(summary?.previousSession ? 'diagnostics.previous_title' : 'diagnostics.title')}
-      onClose={busy ? undefined : close} panelClassName="settings-panel diagnostic-report-panel">
-      <div className="settings-body">
-        <div className="settings-card diagnostic-report">
-          {summary?.previousSession && <p className="settings-warn">{t('diagnostics.previous_description')}</p>}
-          <p className="settings-blurb">{t('diagnostics.description')}</p>
+    <AppDialog
+      title={t(summary?.previousSession ? 'diagnostics.previous_title' : 'diagnostics.title')}
+      onClose={busy ? undefined : close}
+      panelClassName="settings-panel settings-panel--dialog diagnostic-report-panel"
+    >
+      <div className="settings-body dialog-body diagnostic-report">
+        {summary?.previousSession && <p className="settings-warn">{t('diagnostics.previous_description')}</p>}
+        <p className="settings-blurb">{t('diagnostics.description')}</p>
+        <CardGroup className="diagnostic-steps-card">
           <ol className="diagnostic-steps">
             <li className="diagnostic-step" data-done={saved ? '' : undefined}>
               <span className="diagnostic-step-mark" aria-hidden="true">
@@ -80,7 +84,7 @@ export function DiagnosticReport({ onClose, initialSummary }: {
                 <strong>{t('diagnostics.step_issue_title')}</strong>
                 <p className="settings-toggle-hint">{t('diagnostics.step_issue_hint')}</p>
                 <div className="diagnostic-step-actions">
-                  <Button disabled={busy || !summary} onClick={() => void run(async () => {
+                  <Button variant={saved ? 'default' : 'secondary'} disabled={busy || !summary} onClick={() => void run(async () => {
                     await window.api.shell.open(diagnosticIssueUrl(summary!))
                     if (summary?.previousSession) await window.api.diagnostics.dismissPrevious()
                   })}>{t('diagnostics.github')}</Button>
@@ -88,17 +92,19 @@ export function DiagnosticReport({ onClose, initialSummary }: {
               </div>
             </li>
           </ol>
+        </CardGroup>
+        <CardGroup className="diagnostic-meta-card">
           <aside className="diagnostic-privacy">
             <AppIcon icon={ShieldCheckIcon} size="title" strokeWidth={1.5} aria-hidden />
             <p>{t('diagnostics.privacy')}</p>
           </aside>
           {summary && <p className="diagnostic-env">{summary.environment}</p>}
-          {error && <p role="alert" className="settings-warn">{t('diagnostics.error')}</p>}
-          <div className="diagnostic-footer">
-            <Button variant="ghost" disabled={busy} onClick={close}>{t('diagnostics.later')}</Button>
-          </div>
-        </div>
+        </CardGroup>
+        {error && <p role="alert" className="settings-warn">{t('diagnostics.error')}</p>}
       </div>
+      <footer className="dialog-footer">
+        <Button variant="secondary" size="lg" disabled={busy} onClick={close}>{t('diagnostics.later')}</Button>
+      </footer>
     </AppDialog>
   )
 }
