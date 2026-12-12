@@ -15,3 +15,7 @@ export const SCREENING_ZONES = {
 export const SCREENING_ZONE_BOUNDS: Readonly<Record<keyof typeof SCREENING_ZONES, ZoneBounds>> = {
   lanes: { defaultSize: 236, min: 176, otherMin: 200 },
 }
+
+/** Fallback height of the inline brief bar slot below the lane strip before
+ *  ResizeObserver measures it, in baseline px. */
+export const SCREENING_COMPOSER_HEIGHT = 58

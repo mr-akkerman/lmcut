@@ -506,9 +506,10 @@ export const ACTION_DEFS: Record<ActionId, ActionDef> = {
     labelKey: "actions.toggle_sidebar",
     suppressInTransientWidget: true,
   },
-  // The new-brief popover (ADR 0169: "new brief" is global in both modes).
-  // A bare letter, so it is dead in a text field, including the popover's own;
-  // it stands down in a menu or dialog, whose keys it would otherwise steal.
+  // New brief (ADR 0169, ADR 0170: global in both modes — focuses Directing's
+  // inline brief bar, opens Editing's popover). A bare letter, so it is dead in
+  // a text field, including the brief bar's own; it stands down in a menu or
+  // dialog, whose keys it would otherwise steal.
   newBrief: {
     defaultKeys: ["N"],
     labelKey: "actions.new_brief",

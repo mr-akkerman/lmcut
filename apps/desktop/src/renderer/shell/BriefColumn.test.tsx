@@ -95,11 +95,11 @@ afterEach(() => {
 });
 
 describe("the brief column", () => {
-  it("shows an empty state that points at the new-brief key and button", () => {
+  it("shows an empty state that points at the new-brief key and inline bar", () => {
     setBriefs([]);
     render(<BriefColumn />);
     expect(screen.getByText("No briefs yet")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toMatch(/“\+ Brief”/);
+    expect(screen.getByRole("status").textContent).toMatch(/brief bar below the lane strip/);
   });
 
   it("shows each brief's number, status word, place, text and the agent's reply as the agent's", () => {

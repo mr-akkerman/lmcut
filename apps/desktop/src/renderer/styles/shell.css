@@ -493,18 +493,20 @@
   border-top: 1px solid var(--border-soft);
 }
 
-/* Screening: player over the lane strip, collapsible RightPanel on the right. */
+/* Screening: player over the lane strip and persistent inline brief bar,
+   collapsible RightPanel on the right. */
 .screening-shell {
   height: 100%;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   /* The lane strip's row is set inline from its zone (`ScreeningMode.tsx`). */
-  grid-template-rows: minmax(0, 1fr) auto calc(236 * var(--ui-px));
+  grid-template-rows: minmax(0, 1fr) auto calc(236 * var(--ui-px)) auto;
   grid-template-areas:
-    "player column"
-    "split  column"
-    "lanes  column";
+    "player   column"
+    "split    column"
+    "lanes    column"
+    "composer column";
   background: #000;
 }
 
@@ -576,6 +578,239 @@
   min-height: 0;
   min-width: 0;
   background: var(--card);
+}
+
+/* Persistent inline brief bar slot below Screening's lane strip
+   (`shell/ScreeningBriefBar.tsx`, ADR 0170). */
+.screening-composer-slot {
+  grid-area: composer;
+  min-width: 0;
+  background: var(--card);
+  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px)) calc(10 * var(--ui-px));
+}
+
+.screening-brief-bar {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+  padding: calc(7 * var(--ui-px)) calc(8 * var(--ui-px)) calc(7 * var(--ui-px)) calc(12 * var(--ui-px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.screening-brief-bar:focus-within {
+  border-color: var(--ring);
+  box-shadow: var(--focus-ring);
+}
+
+.screening-brief-bar[data-picking] {
+  border-color: var(--primary);
+}
+
+.screening-brief-bar-row {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--ui-px));
+  min-width: 0;
+}
+
+.screening-brief-lead {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted-foreground);
+}
+
+.screening-brief-place {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--ui-px));
+  height: calc(28 * var(--ui-px));
+  max-width: calc(220 * var(--ui-px));
+  padding: 0 calc(10 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.screening-brief-place:hover:not(:disabled),
+.screening-brief-place[data-popup-open] {
+  background: var(--active-neutral);
+  border-color: var(--border);
+}
+
+.screening-brief-place[data-picking] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--foreground);
+}
+
+.screening-brief-place:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: var(--focus-ring);
+}
+
+.screening-brief-place:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.screening-brief-place-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.screening-brief-place-chevron {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.screening-brief-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(28 * var(--ui-px));
+  padding: 0 calc(4 * var(--ui-px));
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  outline: none;
+}
+
+.screening-brief-input::placeholder {
+  color: var(--muted-foreground);
+}
+
+.screening-brief-input:disabled,
+.screening-brief-input[readonly] {
+  opacity: 0.5;
+}
+
+.screening-brief-kbd {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(22 * var(--ui-px));
+  height: calc(20 * var(--ui-px));
+  padding: 0 calc(5 * var(--ui-px));
+  border: 1px solid var(--border);
+  border-radius: calc(5 * var(--ui-px));
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--font-size-micro);
+  line-height: 1;
+}
+
+.screening-brief-send {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: calc(30 * var(--ui-px));
+  height: calc(30 * var(--ui-px));
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.screening-brief-send:hover:not(:disabled) {
+  background: var(--brand-bright);
+}
+
+.screening-brief-send:active:not(:disabled) {
+  background: var(--brand-deep);
+}
+
+.screening-brief-send:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.screening-brief-send:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.screening-brief-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(6 * var(--ui-px)) calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--foreground);
+  font-size: var(--font-size-caption);
+}
+
+.screening-brief-error {
+  margin: 0;
+  padding: 0 calc(4 * var(--ui-px));
+  color: var(--destructive);
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.screening-brief-place-menu {
+  width: min(calc(280 * var(--ui-px)), var(--available-width));
+}
+
+.screening-brief-place-item {
+  align-items: flex-start;
+  gap: calc(4 * var(--ui-px));
+}
+
+.screening-brief-place-option {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+}
+
+.screening-brief-place-option-title {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  font-size: var(--font-size-body);
+  font-weight: 500;
+}
+
+.screening-brief-place-option-desc {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.screening-brief-place-item[data-disabled] .screening-brief-place-option-desc {
+  color: var(--color-gray-500);
 }
 
 /* The lane strip (`shell/ScreeningLanes.tsx`): row names on the left, the
@@ -1388,34 +1623,7 @@
   outline-offset: 1px;
 }
 
-/* "+ Brief" in the lane strip's corner (`ScreeningLanes.tsx`): the new-brief
-   popover hangs from it. */
-.screening-new-brief {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: calc(3 * var(--ui-px));
-  padding: 0 calc(5 * var(--ui-px));
-  height: calc(16 * var(--ui-px));
-  border: 1px solid var(--border-soft);
-  border-radius: calc(var(--radius-control) / 2);
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  cursor: pointer;
-}
-
-.screening-new-brief:hover {
-  background: var(--accent);
-}
-
-.screening-new-brief:focus-visible {
-  outline: none;
-  border-color: var(--ring);
-  box-shadow: var(--focus-ring);
-}
-
-/* The new-brief popover (`shell/BriefComposer.tsx`). */
+/* Editing's new-brief popover (`shell/BriefComposer.tsx`). */
 .brief-composer {
   width: min(calc(340 * var(--ui-px)), calc(100vw - calc(24 * var(--ui-px))));
   max-height: var(--available-height);
@@ -1427,18 +1635,6 @@
   display: flex;
   flex-direction: column;
   gap: calc(8 * var(--ui-px));
-}
-
-/* Waiting for the click on the frame (BriefComposer.tsx): the text, Copy and
-   the places not chosen step out, so the popover sinks toward its anchor and
-   leaves the picture clear even in a short window. The chosen card stays and
-   says what to click; Cancel and the (disabled) Place keep the row. */
-.brief-composer-body[data-picking] :is(.brief-composer-text, .brief-composer-actions > :nth-child(2), .brief-composer-anchor:not([data-checked])) {
-  display: none;
-}
-
-.brief-composer-body[data-picking] .brief-composer-anchors {
-  grid-template-columns: 1fr;
 }
 
 .brief-composer-title {

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Right-click on Screening's lane strip: inside the dragged range it offers a
 // brief for the range; elsewhere it seeks to the press and offers a brief at
-// that frame. Each row opens the new-brief popover on that anchor.
+// that frame. Each row requests focus on Directing's inline brief bar on that
+// anchor without opening Editing's popover.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import i18n from '../i18n'
@@ -63,20 +64,26 @@ describe('ScreeningLanes — context menu', () => {
   })
 
   it('offers a brief for the range when the press is inside it', async () => {
+    const before = useBriefComposer.getState().focusRequest
     useScreeningRange.setState({ range: { composition_id: ROOT_ID, t_us: 2 * S, end_t_us: 6 * S } })
     render(<ScreeningLanes />)
     fireEvent.contextMenu(screen.getByTestId('screening-lane-body'), { clientX: 400, clientY: 50 })
     const row = await screen.findByRole('menuitem', { name: /New brief for this range/ })
     expect(mocks.seekToClamped).not.toHaveBeenCalled()
     fireEvent.click(row)
-    await waitFor(() => expect(useBriefComposer.getState()).toMatchObject({ open: true, anchor: 'range' }))
+    await waitFor(() =>
+      expect(useBriefComposer.getState()).toMatchObject({ open: false, anchor: 'range', focusRequest: before + 1 }),
+    )
   })
 
   it('seeks to the press and offers a brief at that frame outside a range', async () => {
+    const before = useBriefComposer.getState().focusRequest
     render(<ScreeningLanes />)
     fireEvent.contextMenu(screen.getByTestId('screening-lane-body'), { clientX: 800, clientY: 50 })
     expect(mocks.seekToClamped).toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('menuitem', { name: /New brief at this frame/ }))
-    await waitFor(() => expect(useBriefComposer.getState()).toMatchObject({ open: true, anchor: 'frame' }))
+    await waitFor(() =>
+      expect(useBriefComposer.getState()).toMatchObject({ open: false, anchor: 'frame', focusRequest: before + 1 }),
+    )
   })
 })

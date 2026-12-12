@@ -50,14 +50,17 @@ async function read<T = any>(client: Client, uri: string): Promise<T> {
   return JSON.parse((r.contents[0] as { text: string }).text) as T
 }
 
-/** The user's brief from Screening: N on the frame under the playhead, text, Place. */
+/** The user's brief from Directing: N focuses the inline bar on the frame
+ *  under the playhead, text, Place. */
 async function writeBrief(page: Page, text: string) {
   await page.keyboard.press('n')
-  const popover = page.getByTestId('brief-composer')
-  await expect(popover).toBeVisible()
-  await popover.getByRole('textbox', { name: 'Brief text' }).fill(text)
-  await popover.getByRole('button', { name: 'Place' }).click()
-  await expect(popover).toHaveCount(0)
+  const bar = page.getByTestId('screening-brief-bar')
+  const input = bar.getByTestId('screening-brief-input')
+  await expect(input).toBeFocused()
+  await input.fill(text)
+  await bar.getByTestId('screening-brief-submit').click()
+  await expect(input).toHaveValue('')
+  await expect(input).not.toBeFocused()
 }
 
 /** The agent's whole turn on one brief, as the server instructions tell it:

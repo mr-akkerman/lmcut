@@ -92,12 +92,15 @@ test('I and O mark a range on the lane strip; Esc drops one level at a time', as
     // The out end covers the playhead's frame.
     await expect(range).toHaveAccessibleName('Selected range 00:00:00:00–00:00:01:01')
 
-    // The new brief takes the range; Esc closes the popover and keeps it.
+    // The inline brief bar takes the range; N focuses it, and Esc blurs it
+    // while keeping the range.
     await page.keyboard.press('n')
-    const composer = page.getByTestId('brief-composer')
-    await expect(composer.getByRole('radio', { name: /^Range/ })).toBeChecked()
+    const bar = page.getByTestId('screening-brief-bar')
+    const input = bar.getByTestId('screening-brief-input')
+    await expect(bar.getByTestId('screening-brief-place')).toHaveAttribute('data-place-kind', 'range')
+    await expect(input).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(composer).toHaveCount(0)
+    await expect(input).not.toBeFocused()
     await expect(range).toHaveCount(1)
 
     // The next Esc drops the range.
@@ -152,13 +155,14 @@ test('Tab walks the header, the player and the lanes before the column', async (
     await modeButton.click()
     await expect(page.locator('.screening-shell')).toBeVisible()
 
-    // From the header's mode switch, Tab reaches the lane strip's "+ Brief"
-    // without passing through the column.
+    // From the header's mode switch, Tab reaches the inline brief bar below
+    // the lane strip without passing through the column.
     const zoneOf = () => page.evaluate(() => {
       const el = document.activeElement
       if (!el || el === document.body) return 'none'
       if (el.closest('.screening-column')) return 'column'
-      if (el.closest('.screening-lanes')) return el.classList.contains('screening-new-brief') ? 'new-brief' : 'lanes'
+      if (el.closest('.screening-brief-bar')) return 'composer'
+      if (el.closest('.screening-lanes')) return 'lanes'
       if (el.closest('.screening-player')) return 'player'
       return 'header'
     })
@@ -167,13 +171,13 @@ test('Tab walks the header, the player and the lanes before the column', async (
       await page.keyboard.press('Tab')
       const zone = await zoneOf()
       seen.push(zone)
-      if (zone === 'new-brief') break
+      if (zone === 'composer') break
     }
-    expect(seen).toContain('new-brief')
+    expect(seen).toContain('composer')
     expect(seen).not.toContain('column')
 
-    // Past the lane marks: the right panel's collapse toggle, the selected tab,
-    // then its panel.
+    // Past the inline brief bar: the right panel's collapse toggle, the
+    // selected tab, then its panel.
     for (let i = 0; i < 10 && (await zoneOf()) !== 'column'; i += 1) await page.keyboard.press('Tab')
     const columnTabs = page.getByRole('tablist', { name: 'Briefs, versions and activity' })
     await expect(page.locator('.screening-column').getByTestId('right-panel-toggle')).toBeFocused()

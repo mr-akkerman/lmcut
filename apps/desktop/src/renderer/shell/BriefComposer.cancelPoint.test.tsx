@@ -17,7 +17,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en-US");
   act(() => {
     useProjectStore.getState().apply(summaryFixture({ root: { duration_us: 10_000_000 } }));
-    useShell.setState((s) => ({ doc: { ...s.doc, mode: "screening" } }));
+    useShell.setState((s) => ({ doc: { ...s.doc, mode: "editing" } }));
     setPlayheadTimeUs(0);
   });
 });
@@ -32,10 +32,9 @@ afterEach(() => {
 });
 
 it("drops the picked point on Cancel", async () => {
+  act(() => setPendingPoint({ composition_id: ROOT_ID, t_us: 0, x: 0.2, y: 0.2 }));
   render(<BriefComposer />);
   act(() => openBriefComposer());
-  fireEvent.click(screen.getByRole("radio", { name: /^Point/ }));
-  act(() => setPendingPoint({ composition_id: ROOT_ID, t_us: 0, x: 0.2, y: 0.2 }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(useBriefComposer.getState().open).toBe(false));
   expect(useBriefAnchor.getState()).toMatchObject({ pending: null, armed: false });

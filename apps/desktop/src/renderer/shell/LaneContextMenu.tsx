@@ -1,8 +1,8 @@
 // Right-click on Screening's lane strip: write a brief at the place pressed,
 // or copy that place for the agent. Inside the dragged range the place is the
 // range; elsewhere the press seeks there and the place is that frame. The
-// rows open the same popover as N and "+ Brief" (`BriefComposer.tsx`), on the
-// anchor asked for, so the text and Place stay where they always are.
+// brief rows focus Directing's inline brief bar (`ScreeningBriefBar.tsx`) on
+// the anchor asked for, after the menu finishes handing focus back.
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { useTranslation } from "react-i18next";
 

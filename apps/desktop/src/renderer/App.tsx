@@ -1241,7 +1241,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
               renders nothing until something calls `openCheckpointPrompt()`. */}
           <CheckpointPromptDialog />
           <MarkerRenameDialog />
-          {/* The new-brief popover: App-owned so N opens it in either mode. */}
+          {/* Editing's new-brief popover; Directing uses its inline bar (`ScreeningBriefBar.tsx`). */}
           <BriefComposer />
 
           {/* The clip-analysis dialogs, owned here for the same reason: every one

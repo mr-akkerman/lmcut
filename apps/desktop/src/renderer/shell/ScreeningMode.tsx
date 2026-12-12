@@ -1,8 +1,8 @@
 // Screening («Режиссура», UI word Directing; ADR 0169, ADR 0170): the player,
-// the lane strip under it and the collapsible right panel with Briefs, Versions
-// and Activity pill tabs (`RightPanel`). One fixed layout owned by this file;
-// the App frame around it owns the floating sidebar, the header, the dialogs
-// and the status bar.
+// the lane strip under it, the persistent inline brief bar below the strip and
+// the collapsible right panel with Briefs, Versions and Activity pill tabs
+// (`RightPanel`). One fixed layout owned by this file; the App frame around it
+// owns the floating sidebar, the header, the dialogs and the status bar.
 //
 // The player is THE player surface while Screening is up: the Editing preview
 // is unmounted with Editing, so there is still one decode session. It shows
@@ -22,11 +22,12 @@ import { useAgentActivity } from '../agent/activityStore'
 import { useUnreviewedCount } from '../agent/reviewStore'
 import { BriefColumn } from './BriefColumn'
 import { RightPanel } from './RightPanel'
+import { ScreeningBriefBar } from './ScreeningBriefBar'
 import { ScreeningLanes } from './ScreeningLanes'
 import { ScreeningReviewFooter } from './ScreeningReviewFooter'
 import { ScreeningTimecode } from './ScreeningTimecode'
 import { VersionsColumn } from './VersionsColumn'
-import { SCREENING_ZONE_BOUNDS, SCREENING_ZONES } from './screeningLayoutModel'
+import { SCREENING_COMPOSER_HEIGHT, SCREENING_ZONE_BOUNDS, SCREENING_ZONES } from './screeningLayoutModel'
 import { SPLITTER_THICKNESS } from './editingLayoutModel'
 import { Splitter, useRoom, useZone } from './ZoneSplitter'
 import { bumpPreviewLayoutEpoch } from '../preview/layoutRectCache'
@@ -61,25 +62,33 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
   const columnCollapsed = useRightPanelCollapsed(SCREENING_RIGHT_PANEL_ZONE)
   const scale = useUiScale()
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const composerRef = useRef<HTMLDivElement | null>(null)
   const room = useRoom(rootRef, scale)
-  // The splitter's own row is not room either zone can take.
-  const lanes = useZone(SCREENING_ZONES.lanes, SCREENING_ZONE_BOUNDS.lanes, Math.max(0, room.height - SPLITTER_THICKNESS))
+  const composerRoom = useRoom(composerRef, scale)
+  const composerHeight = composerRoom.height > 0 ? composerRoom.height : SCREENING_COMPOSER_HEIGHT
+  // The splitter and the inline brief bar take fixed rows neither the player
+  // nor the lane strip can claim.
+  const lanes = useZone(
+    SCREENING_ZONES.lanes,
+    SCREENING_ZONE_BOUNDS.lanes,
+    Math.max(0, room.height - SPLITTER_THICKNESS - composerHeight),
+  )
   const tabs = useMemo<readonly PillTabItem<ScreeningTab>[]>(
     () => SCREENING_TABS.map(id => ({ value: id, label: t(`shell.tab.${id}`) })),
     [t],
   )
-  // The player's overlays read a cached canvas box; the strip resizing or the
-  // right panel collapsing/expanding is a relayout no canvas observer catches
-  // ahead of the next frame.
+  // The player's overlays read a cached canvas box; the strip resizing, the
+  // composer changing height, or the right panel collapsing/expanding is a
+  // relayout no canvas observer catches ahead of the next frame.
   useLayoutEffect(() => {
     bumpPreviewLayoutEpoch()
-  }, [lanes.size, scale, columnCollapsed])
+  }, [lanes.size, scale, columnCollapsed, composerHeight])
   return (
     <div
       ref={rootRef}
       className="screening-shell"
       data-shell-mode="screening"
-      style={{ gridTemplateRows: `minmax(0, 1fr) auto ${lanes.size * scale}px` }}
+      style={{ gridTemplateRows: `minmax(0, 1fr) auto ${lanes.size * scale}px auto` }}
     >
       <section className="screening-player" aria-label={t('shell.zone.player')}>
         <div id="video-surface" className="video-surface">
@@ -99,6 +108,9 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
       <section className="screening-lanes" aria-label={t('shell.zone.lanes')}>
         <ScreeningLanes />
       </section>
+      <div ref={composerRef} className="screening-composer-slot">
+        <ScreeningBriefBar />
+      </div>
       <RightPanel<ScreeningTab>
         className="screening-column"
         data-testid="screening-column"

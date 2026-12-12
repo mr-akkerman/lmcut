@@ -36,7 +36,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { AudioLines, Film, Flag, Link2Icon, ListTodo, Minus, PencilLine, Plus, PlusIcon, RefreshCw, Sparkles, StickyNote, TriangleAlert, type LucideIcon } from "lucide-react";
+import { AudioLines, Film, Flag, Link2Icon, ListTodo, Minus, PencilLine, Plus, RefreshCw, Sparkles, StickyNote, TriangleAlert, type LucideIcon } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
 
@@ -59,8 +59,7 @@ import type { CompositionSummary } from "../ipc";
 import { scrollIntoViewWithin } from "../lib/scrollIntoViewWithin";
 import { truncateBriefText } from "../preview/briefFrameMarks";
 import { useUiScale } from "../settings/layoutTheme";
-import { useEffectiveBindings } from "../shortcuts/bindings-context";
-import { isEditableTarget, isInTransientWidget, resolveAccelerator } from "../shortcuts/match";
+import { isEditableTarget, isInTransientWidget } from "../shortcuts/match";
 import { openBriefComposer } from "../state/briefComposerStore";
 import { hoverBrief, revealBrief, unhoverBrief, useIsBriefHovered, useIsBriefSelected } from "../state/briefSelectionStore";
 import { useBriefs, useBriefsConsumer } from "../state/briefsStore";
@@ -84,7 +83,6 @@ import {
   laneTacks,
   laneTimeAt,
 } from "./screeningLaneModel";
-import { BRIEF_COMPOSER_ANCHOR_ATTR } from "./BriefComposer";
 import { LaneContextMenu, type LaneMenuAt } from "./LaneContextMenu";
 import { AudioRow, FilmRow } from "./LaneMediaRows";
 import { canCopyPointer, copyPointerLine, rangePointerTarget } from "../commands/pointerCommands";
@@ -400,7 +398,8 @@ function Lanes({ root }: { root: CompositionSummary }) {
   return (
     <div className="screening-lane-strip">
       <div className="screening-lane-heads">
-        <NewBriefButton />
+        {/* Keeps the 6-row grid aligned with the ruler row in `.screening-lane-body`. */}
+        <span className="screening-lane-ruler-head" aria-hidden="true" />
         <LaneHead icon={Flag} label={t("shell.lanes.markers")} />
         <LaneHead icon={ListTodo} label={t("shell.lanes.briefs")} />
         <LaneHead icon={Film} label={t("shell.lanes.edit")} />
@@ -682,27 +681,6 @@ const ChangeMark = memo(function ChangeMark({ id, cls, historical, narrow, worde
     </button>
   );
 });
-
-/** "+ Brief": opens the new-brief popover, which hangs from it. */
-function NewBriefButton() {
-  const { t } = useTranslation();
-  const binding = useEffectiveBindings("newBrief");
-  const key = binding ? resolveAccelerator(binding) : "";
-  const title = t("shell.new_brief.title");
-  return (
-    <button
-      type="button"
-      className="screening-new-brief"
-      {...{ [BRIEF_COMPOSER_ANCHOR_ATTR]: "" }}
-      aria-label={title}
-      title={key ? t("shell.new_brief.button_hint", { key }) : title}
-      onClick={() => openBriefComposer()}
-    >
-      <AppIcon icon={PlusIcon} size="caption" aria-hidden />
-      <span>{t("shell.new_brief.button")}</span>
-    </button>
-  );
-}
 
 /** A row's name with its icon, in the strip's left column. */
 function LaneHead({ icon, label }: { icon: LucideIcon; label: string }) {
