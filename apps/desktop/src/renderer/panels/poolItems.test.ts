@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   filterPoolItems,
+  filterPoolItemsByKind,
   filterUnusedPoolItems,
   groupPoolItems,
   poolCollator,
@@ -271,5 +272,23 @@ describe("pool items", () => {
     ]);
     expect(filterPoolItems(items, "  ")).toHaveLength(3);
     expect(filterPoolItems(items, "nope")).toEqual([]);
+  });
+
+  it("narrows the merged list by media kind or Groups while preserving order", () => {
+    const video = mediaFixture("m-vid", "clip.mp4");
+    const audio: MediaSummary = { ...mediaFixture("m-aud", "track.wav"), kind: "Audio" };
+    const image: MediaSummary = { ...mediaFixture("m-img", "still.png"), kind: "Image" };
+    const items = listOf([video, audio, image], twoGroups());
+
+    expect(filterPoolItemsByKind(items, "all").map((i) => i.id)).toEqual(
+      items.map((i) => i.id),
+    );
+    expect(filterPoolItemsByKind(items, "video").map((i) => i.id)).toEqual(["m-vid"]);
+    expect(filterPoolItemsByKind(items, "audio").map((i) => i.id)).toEqual(["m-aud"]);
+    expect(filterPoolItemsByKind(items, "image").map((i) => i.id)).toEqual(["m-img"]);
+    expect(filterPoolItemsByKind(items, "group").map((i) => i.id)).toEqual([
+      "comp-a",
+      "comp-b",
+    ]);
   });
 });

@@ -257,7 +257,9 @@ export function DrawerPanel({ contracts }: { contracts: PanelContracts }) {
       tabIndex={-1}
       {...{ [FOCUS_REGION_ATTR]: tab }}
     >
-      <h2 className="editing-drawer-title">{t(panelTitleKey(tab))}</h2>
+      <header className="editing-drawer-header">
+        <h2 className="editing-drawer-title">{t(panelTitleKey(tab))}</h2>
+      </header>
       <div className={scrolls ? "editing-drawer-body editing-zone-scroll" : "editing-drawer-body"}>{body}</div>
     </section>
   );

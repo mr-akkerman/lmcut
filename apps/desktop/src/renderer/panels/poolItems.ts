@@ -41,6 +41,23 @@ export interface GroupPoolItem {
 /// the card draws and what the drag carries.
 export type PoolItem = MediaPoolItem | GroupPoolItem;
 
+/// Session-scoped category filter for the media pool's pill strip.
+export type MediaPoolKindFilter = "all" | "video" | "audio" | "image" | "group";
+
+/// Narrow the merged pool list to a single media kind or to Groups.
+export function filterPoolItemsByKind(
+  items: readonly PoolItem[],
+  kind: MediaPoolKindFilter,
+): PoolItem[] {
+  if (kind === "all") return [...items];
+  if (kind === "group") return items.filter((item) => item.kind === "group");
+  const expected =
+    kind === "video" ? "Video" : kind === "audio" ? "Audio" : "Image";
+  return items.filter(
+    (item) => item.kind === "media" && item.media.kind === expected,
+  );
+}
+
 /// The pool's name order. `numeric` is the whole point: without it `Group 10`
 /// sorts before `Group 2`, which makes a derived name useless as a finding aid.
 /// Build one per locale and reuse it — a collator constructed per comparison is

@@ -730,6 +730,12 @@ const enUS = {
     // (`timeline.delete_marker`) and deliberately its own key: the Panel names
     // its own affordances, as `detach` above already does.
     delete: "Delete marker",
+    filter_label: "Filter markers",
+    filter_all: "All",
+    filter_anchored: "Anchored",
+    filter_free: "Free",
+    filter_hibernating: "Hibernating",
+    filter_empty: "No markers match this filter.",
   },
   shots_panel: {
     // State (a): no subject. It names the kind rather than saying "nothing
@@ -858,6 +864,11 @@ const enUS = {
     describe_all_described: "Every shot in this list already has a description",
     describe_running: "A description is already running",
     describe_sweep_running: "A shot-by-shot description pass is already running",
+    filter_label: "Filter shots",
+    filter_all: "All",
+    filter_kept: "Kept",
+    filter_flagged: "Flagged",
+    filter_empty: "No shots match this filter.",
   },
   actions: {
     retime_selected: "Retime the selected clip…",
@@ -1077,6 +1088,13 @@ const enUS = {
     // Its own dead end, kept apart from `empty` — a pool full of used media
     // must never print "No media imported yet."
     no_unused: "Everything in the pool is used somewhere.",
+    filter_kind_label: "Filter media by kind",
+    filter_all: "All",
+    filter_video: "Video",
+    filter_audio: "Audio",
+    filter_image: "Images",
+    filter_group: "Groups",
+    no_kind_matches: "No items of this kind in the pool.",
     layout_label: "Layout",
     layout_large: "Large cards (one per row)",
     layout_grid: "Grid (fixed-size cards)",
@@ -1329,6 +1347,8 @@ const enUS = {
     // Why the apply surfaces (strip button, panel cards) are disabled —
     // shared so every outlet explains the same precondition the same way.
     no_target: "No cut between two adjacent visual clips",
+    filter_label: "Filter transitions by kind",
+    filter_all: "All",
     // Failure copy moved to `errors.*` (errors/formatCommandError.ts).
   },
   playhead_panel: {
@@ -2717,6 +2737,11 @@ const enUS = {
     outline_label: "Outline",
     outline_width: "Outline width (px), 0 for none",
     seek_to: "Go to caption at {{timecode}}",
+    search_placeholder: "Filter captions…",
+    clear_search: "Clear filter",
+    no_matches: "No captions match “{{query}}”.",
+    filter_track_label: "Filter captions by track",
+    filter_all_tracks: "All tracks",
   },
   // Clip-compute jobs: transcribe_clip / describe_clip
   // (docs/performance-settings.md#admission-lanes, ADR 0121).
@@ -3195,6 +3220,10 @@ const enUS = {
     checkpoint_delete_note: "Deleting a checkpoint cannot be undone.",
     checkpoint_delete_confirm: "Delete",
     checkpoint_deleting: "Deleting…",
+    filter_label: "Filter history by actor",
+    filter_all: "All",
+    filter_agent: "Agent",
+    filter_empty: "No history steps match this filter.",
   },
   // Display labels for Rust-side enum discriminants. Keep keys lowercase so
   // `t("kinds." + value.toLowerCase())` works directly.

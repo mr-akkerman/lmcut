@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { Anchor, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { AppColorField, hexToRgba } from "../components/AppColorField";
 import { AppInput } from "../components/AppInput";
+import { PillTabs, type PillTabItem } from "../components/PillTabs";
 import { tryMutate } from "../errors/tryMutate";
 import { formatTimecode, formatWallClock } from "../frames";
 import {
@@ -265,17 +266,11 @@ function MarkerColorField({ marker }: { marker: MarkerSummary }) {
   );
 }
 
-/// One row, as a flat card. A step of surface (`--surface-raised` on the
-/// Panel's `--card`) plus the list's own gap is the WHOLE separation mechanism —
-/// no border, no left colour rail, no shadow. A rail would spend a second
-/// channel on the colour the dot already carries, and a lifted card in a list
-/// this dense reads as N objects competing rather than N members of a section.
-///
-/// The hover step is `--accent` rather than `--secondary`: the card already sits
-/// one surface above the panel, and `--secondary` is only one step further, so
-/// on a raised ground it barely registers as "the pointer is here".
+/// One row, as a quiet card resting on the library column's `--background`
+/// surface: `--card` + `--border-soft` with a `--surface-raised` hover step.
+/// No left colour rail or drop shadow — the swatch dot already carries colour.
 const CARD_ROW =
-  "group flex flex-col gap-0.5 rounded-(--radius-card) bg-surface-raised px-2 py-1.5 hover:bg-accent";
+  "group flex flex-col gap-0.5 rounded-(--radius-card) border border-border-soft bg-card px-2.5 py-2 transition-colors hover:bg-surface-raised";
 
 /// Line 2 — the note — inset so it lines up with line 1 on both sides.
 ///
@@ -482,10 +477,13 @@ function MarkerSectionView({
   );
 }
 
+type MarkerFilter = "all" | "anchored" | "free" | "hibernating";
+
 export function MarkerPanel() {
   const { t } = useTranslation();
   const summary = useProjectSummary();
   const ordinals = useGroupOrdinals();
+  const [filter, setFilter] = useState<MarkerFilter>("all");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set<string>(),
   );
@@ -493,29 +491,79 @@ export function MarkerPanel() {
     () => (summary ? buildSections(summary, ordinals, t) : []),
     [summary, ordinals, t],
   );
+  const hasHibernating = sections.some((s) => s.id === HIBERNATING_SECTION);
+  const effectiveFilter: MarkerFilter =
+    filter === "hibernating" && !hasHibernating ? "all" : filter;
+
+  const filterTabs = useMemo<PillTabItem<MarkerFilter>[]>(() => {
+    const tabs: PillTabItem<MarkerFilter>[] = [
+      { value: "all", label: t("marker_panel.filter_all") },
+      { value: "anchored", label: t("marker_panel.filter_anchored") },
+      { value: "free", label: t("marker_panel.filter_free") },
+    ];
+    if (hasHibernating) {
+      tabs.push({
+        value: "hibernating",
+        label: t("marker_panel.filter_hibernating"),
+      });
+    }
+    return tabs;
+  }, [hasHibernating, t]);
+
+  const visibleSections = useMemo(() => {
+    if (effectiveFilter === "all") return sections;
+    if (effectiveFilter === "hibernating") {
+      return sections.filter((section) => section.id === HIBERNATING_SECTION);
+    }
+    const wantAnchored = effectiveFilter === "anchored";
+    return sections
+      .filter((section) => section.id !== HIBERNATING_SECTION)
+      .map((section) => ({
+        ...section,
+        markers: section.markers.filter((row) =>
+          wantAnchored
+            ? row.marker.anchor_layer !== null
+            : row.marker.anchor_layer === null,
+        ),
+      }))
+      .filter((section) => section.markers.length > 0);
+  }, [sections, effectiveFilter]);
+
   return (
     <section
-      // Real side padding, replacing `p-1`'s 4px: the cards need a margin to sit
-      // in, or their own surface runs into the panel edge and the step of
-      // surface stops reading as a card at all.
-      className="flex flex-col gap-3.5 px-2 pt-1 pb-2"
+      className="flex flex-col gap-3 px-3 pt-1 pb-3"
       aria-label={t("panels.marker")}
       data-testid="marker-panel"
     >
-      {sections.map((section) => (
-        <MarkerSectionView
-          key={section.id}
-          section={section}
-          collapsed={collapsed.has(section.id)}
-          onToggle={() =>
-            setCollapsed((prev) => {
-              const next = new Set(prev);
-              if (!next.delete(section.id)) next.add(section.id);
-              return next;
-            })
-          }
-        />
-      ))}
+      {sections.length > 0 && (
+        <div className="library-filter-bar marker-filter-bar">
+          <PillTabs
+            size="compact"
+            value={effectiveFilter}
+            onValueChange={setFilter}
+            ariaLabel={t("marker_panel.filter_label")}
+            tabs={filterTabs}
+          />
+        </div>
+      )}
+      {effectiveFilter !== "all" && visibleSections.length === 0 ? (
+        <p className="library-empty">{t("marker_panel.filter_empty")}</p>
+      ) : (
+        visibleSections.map((section) => (
+          <MarkerSectionView
+            key={section.id}
+            section={section}
+            collapsed={collapsed.has(section.id)}
+            onToggle={() =>
+              setCollapsed((prev) => {
+                const next = new Set(prev);
+                if (!next.delete(section.id)) next.add(section.id);
+                return next;
+              })
+            }
+          />
+        ))
+      )}
     </section>
   );
 }

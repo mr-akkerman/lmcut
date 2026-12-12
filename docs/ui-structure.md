@@ -283,11 +283,13 @@
 регион фокуса (ADR 0041) того вида панели (`shell/panelKinds.ts`), чьё содержимое
 она держит: открытая вкладка ящика — вид этой вкладки, превью — `preview`, инспектор —
 `attribute`, таймлайн — `timeline`.
-- **Ящик слева** (`shell/EditingDrawer.tsx`, `shell/drawerModel.ts`): рельс вкладок и
-  открытая панель. Вкладки по порядку: Media, Transitions, Caption, Markers, Role
-  Mixer, Shots, Playhead, History. При первом запуске открыт на Media. Сворачивается
-  в рельс; вкладка, свёрнутость и ширина хранятся в `shell.json`. Тела панелей лежат
-  в `panels/PanelBodies.tsx`.
+- **Ящик слева** (`shell/EditingDrawer.tsx`, `shell/drawerModel.ts`, ADR 0170): вкладки
+  раздела «Библиотека» в плавающем сайдбаре и открытая колонка панели рядом с ним на
+  фоне `--background` с шапкой заголовка (`48px`), пилюлями-фильтрами (`PillTabs`) и
+  карточками/строками поверх него. Вкладки по порядку: Media, Transitions, Caption,
+  Markers, Role Mixer, Shots, Playhead, History. При первом запуске открыт на Media.
+  Сворачивается; вкладка, свёрнутость и ширина хранятся в `shell.json`. Тела панелей
+  лежат в `panels/PanelBodies.tsx`.
 - **Превью** (`app/PreviewSection.tsx`, §3.3); в строке транспорта три инструмента —
   Selection `V`, Blade `C`, Text `T` — кнопка `⌘K` и меню разрешения воспроизведения.
 - **Инспектор справа** (`shell/RightPanel.tsx`, `properties/PropertyPanel.tsx`, ADR 0170) —
@@ -363,12 +365,16 @@
 | 12 | `shots` | Shots | вкладка ящика | `shots/ShotsPanel.tsx` |
 
 ### 3.1 Media Pool
-- **Тулбар:** Import media, поиск, тумблер «Show only unused», вид Large cards / Grid / List.
-- **Тело:** карточки групп и медиа с превью, типом и длительностью. Бейджи статусов:
+- **Тулбар и фильтры:** Import media, поиск, тумблер «Show only unused», вид Large cards /
+  Grid / List и полоса пилюль-фильтров по типу (`All / Video / Audio / Images`, а при
+  наличии групп — `Groups`).
+- **Тело:** карточки групп и медиа (`--card` / `--radius-card`) либо компактные строки
+  списка (`--radius-control`) с превью, типом и длительностью. Бейджи статусов:
   Copying… / Waiting to copy / Copy failed / Missing / Changed / Preparing… /
   Engine unsupported / Optimizing in background.
 - **Drop-зона:** «Drop files to import».
-- **Пустые состояния:** нет медиа (с кнопкой Import), нет совпадений поиска, всё используется.
+- **Пустые состояния:** нет медиа (с кнопкой Import), пустой срез фильтра по типу, нет
+  совпадений поиска, всё используется.
 - **Контекстное меню медиа:** Preview source (Auto / Proxy / Original), Analyze shots,
   Remove from media pool (с подтверждением; если медиа используется, кнопка читается как
   «Remove media + N clips»).
@@ -376,9 +382,10 @@
   группа используется).
 
 ### 3.2 Transitions
-Три секции карточек: Crossfade (1), Wipe (4 направления), Slide (4 направления).
-Клик ставит переход на выбранный стык. Если валидного стыка нет, карточки неактивны
-с хинтом.
+Полоса пилюль-фильтров по виду (`All / Crossfade / Wipe / Slide`) и три секции скруглённых
+карточек: Crossfade (1), Wipe (4 направления), Slide (4 направления). Клик ставит переход на
+выбранный стык. Если валидного стыка нет, карточки неактивны с хинтом (пилюли фильтра при
+этом остаются доступны).
 
 ### 3.3 Preview
 - **Верхняя панель** (`.preview-target-bar`):
@@ -501,9 +508,10 @@
 
 ### 3.5 Playhead
 Список клипов скрытых дорожек рядом с плейхедом.
-- **Тулбар:** фильтр по типу (Video / Audio / Text) и размер окна по времени.
-- **Секции:** Now playing и Nearby. В строке: grip, превью, имя, бейдж Linked, дельта
-  времени («in 3s») и кнопка «Jump to clip start».
+- **Тулбар:** пилюли-фильтры по типу (Video / Audio / Text, множественный выбор) и размер
+  окна по времени.
+- **Секции:** Now playing и Nearby со скруглёнными строками (`--radius-control`). В строке:
+  grip, превью, имя, бейдж Linked, дельта времени («in 3s») и кнопка «Jump to clip start».
 - **Контекстное меню строки:** Bring forward / Send backward / Bring to front / Send to back,
   Place above/below {track}, Unlink.
 - В режиме All Tracks панель показывает пояснение, что скрытых дорожек нет.
@@ -559,37 +567,44 @@
       поиском и группами Blur, Keying, Color, Stylize, Audio).
 
 ### 3.7 Caption
-- **Секция стиля:** кнопка Text correction (открывает диалог), Size, Outline, Color.
+- **Секция стиля:** заголовок с кнопкой Text correction (открывает диалог) и карточка
+  `CardGroup` со строками Size, Outline, Color.
 - Статус задач транскрибации.
-- **Список реплик:** кнопка seek и поле текста.
-- **Пустое состояние:** «Import a subtitle file or transcribe a clip».
+- **Фильтры и список реплик:** пилюли выбора дорожки (когда дорожек субтитров больше
+  одной), поиск по тексту реплик и скруглённые строки с кнопкой seek и полем текста.
+- **Пустое состояние:** «Import a subtitle file or transcribe a clip», а при пустом поиске —
+  сообщение об отсутствии совпадений.
 
 ### 3.8 Markers
+- Полоса пилюль-фильтров (`All / Anchored / Free`, а при наличии неактивных — `Hibernating`).
 - Секция на каждую композицию («Name (count)») и секция Hibernating.
-- **Строка маркера:** цвет, переход к таймкоду, признак anchored, label, note, удаление.
-  У hibernating-маркеров ещё Reveal и Detach.
+- **Карточка маркера (`--card`):** цвет, переход к таймкоду, признак anchored, label, note,
+  удаление. У hibernating-маркеров ещё Reveal и Detach.
 
 ### 3.9 Role Mixer
-- **Master:** метр, RMS, Peak, peak hold.
-- **Четыре роли:** Dialogue, Music, SFX, Voiceover. У каждой фейдер, поле dB, Mute, Solo,
-  бейдж «Silenced», reset и метр.
-- В узкой панели показывается список карточек, в широкой консоль вертикальных фейдеров.
+- **Master:** карточка (в узком виде) или пятая углублённая полоса (в широком): метр, RMS,
+  Peak, peak hold.
+- **Четыре роли:** Dialogue, Music, SFX, Voiceover в карточках `--card` (в узкой панели)
+  или консольных полосах вертикальных фейдеров (в широкой). У каждой фейдер, поле dB,
+  Mute, Solo, бейдж «Silenced», reset и метр.
 
 ### 3.10 Shots
-- **Пустые состояния:** нужен видеоклип / Checking / Not analyzed с кнопкой Analyze /
-  Analyzing / нет склеек.
-- **ScoreStrip:** график изменения кадров с перетаскиваемым порогом.
-- **Параметры:** Min shot length, Measure shots, Describe N shots.
-- **Apply:** Split at cuts / Mark cuts / Split and discard unchecked.
-- **Карточки шотов:** keep-чекбокс, обложка, пара кадров на склейке (merge/restore), score,
-  метрики B / M / S, флаги black / freeze / fade, описание и «Describe shot».
+- **Пустые состояния:** нужен видеоклип / Checking / Not analyzed (в карточке с кнопкой
+  Analyze) / Analyzing / нет склеек.
+- **Карточка управления:** `ScoreStrip` (график изменения кадров с перетаскиваемым порогом),
+  параметры (`Min shot length`, `Measure shots`, `Describe N shots`) и кнопки применения
+  (`Split at cuts` / `Mark cuts` / `Split and discard unchecked`).
+- **Фильтры и карточки шотов:** пилюли `All / Kept / Flagged` и карточки (`--card`):
+  keep-чекбокс, обложка, пара кадров на склейке (merge/restore), score, метрики B / M / S,
+  флаги black / freeze / fade, описание и «Describe shot».
 
 ### 3.11 History
 Тот же список чекпоинтов показывает вкладка «Версии» «Просмотра» (§2.2).
-- **Checkpoints:** работают только в этой сессии; New, Restore, Delete.
+- **Checkpoints (карточка `--card`):** работают только в этой сессии; New, Restore, Delete.
 - Бейдж «History is locked».
-- **Стек шагов:** время, актор (You / Agent: client), действие, затронутые сущности.
-  Клик переходит к состоянию. Прогоны агента свёрнуты в группы.
+- **Фильтры и стек шагов:** пилюли по автору (`All / You / Agent`) и скруглённые строки:
+  время, актор (You / Agent: client), действие, затронутые сущности. Клик переходит к
+  состоянию. Прогоны агента свёрнуты в группы.
 
 ### 3.12 Agent
 Живёт во вкладке «Действия» «Просмотра» (§2.2). Кнопок Locate у строк Activity,

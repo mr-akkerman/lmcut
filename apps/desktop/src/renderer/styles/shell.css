@@ -2520,20 +2520,150 @@
 
 /* Open library panel column (`shell/EditingDrawer.tsx`, ADR 0170): sits
    directly beside the floating sidebar, separated from the preview by the
-   drawer splitter. */
+   drawer splitter. Shares `--background` and header rhythm with `.right-panel`
+   so nested `--card` surfaces and rounded hover rows hold surface contrast. */
 .editing-drawer-panel {
   display: flex;
   flex-direction: column;
+  background: var(--background);
+  border-right: 1px solid var(--border-soft);
 }
 
-.editing-drawer-title {
+.editing-drawer-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--ui-px));
+  min-height: calc(48 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px)) calc(6 * var(--ui-px)) calc(16 * var(--ui-px));
+  min-width: 0;
+  user-select: none;
+}
+
+.editing-drawer-header > .editing-drawer-title {
+  flex: 1 1 0;
+  min-width: 0;
   margin: 0;
-  flex: 0 0 auto;
-  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
-  border-bottom: 1px solid var(--border-soft);
-  font-size: var(--font-size-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-title);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  color: var(--foreground);
+}
+
+/* Shared filter-pill row and empty-filter line across the library panels. */
+.library-filter-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(6 * var(--ui-px));
+  min-width: 0;
+}
+
+.library-filter-bar > .app-pill-tabs {
+  flex-wrap: wrap;
+  row-gap: calc(4 * var(--ui-px));
+}
+
+.library-empty {
+  margin: 0;
+  padding: calc(12 * var(--ui-px)) calc(4 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+}
+
+/* Transitions library panel (`panels/TransitionsPanel.tsx`). */
+.transitions-panel-shell {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(12 * var(--ui-px));
+  min-width: 0;
+}
+
+.transitions-panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--ui-px));
+  min-width: 0;
+}
+
+.transitions-group {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+  min-width: 0;
+}
+
+.transitions-group-title {
+  margin: 0;
+  padding: 0 calc(2 * var(--ui-px));
+  font-size: var(--font-size-caption);
   font-weight: 600;
   color: var(--muted-foreground);
+}
+
+.transitions-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(6 * var(--ui-px));
+}
+
+.transitions-group-grid--single {
+  grid-template-columns: 1fr;
+}
+
+.transition-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--ui-px));
+  min-width: 0;
+  padding: calc(10 * var(--ui-px)) calc(8 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.transition-card:hover:not(:disabled) {
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+
+.transition-card:active:not(:disabled) {
+  background: var(--hover-neutral-strong);
+}
+
+.transition-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.transition-card:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.transition-card-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .editing-drawer-body {

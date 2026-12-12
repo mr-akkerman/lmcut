@@ -9,6 +9,7 @@
 // pair differs — so the panel can never disagree with them about WHERE a
 // transition lands. No drag-to-cut and no animated previews: post-v1.
 
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
@@ -23,7 +24,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
 import type { TransitionDirection } from "../ipc";
 import {
   applyTransitionAtPlayhead,
@@ -95,6 +97,8 @@ function cardTestId(card: TransitionCard): string {
     : `transition-card-${card.kind.toLowerCase()}`;
 }
 
+type TransitionFilter = "all" | TransitionKindName;
+
 export function TransitionsPanel({
   onMutated,
 }: {
@@ -102,6 +106,25 @@ export function TransitionsPanel({
 }) {
   const { t } = useTranslation();
   const hasCut = useHasTransitionCut();
+  const [kindFilter, setKindFilter] = useState<TransitionFilter>("all");
+
+  const filterTabs = useMemo<PillTabItem<TransitionFilter>[]>(
+    () => [
+      { value: "all", label: t("transitions.filter_all") },
+      { value: "Crossfade", label: t("transitions.kind_crossfade") },
+      { value: "Wipe", label: t("transitions.kind_wipe") },
+      { value: "Slide", label: t("transitions.kind_slide") },
+    ],
+    [t],
+  );
+
+  const visibleGroups = useMemo(
+    () =>
+      kindFilter === "all"
+        ? GROUPS
+        : GROUPS.filter((group) => group.kind === kindFilter),
+    [kindFilter],
+  );
 
   // Full "Add wipe · Left" phrasing — the cut context menu's own entry keys,
   // reused so the two surfaces name one action identically.
@@ -114,54 +137,72 @@ export function TransitionsPanel({
   };
 
   return (
-    <div className="flex flex-col gap-3 p-2" data-testid="transitions-panel">
-      {GROUPS.map((group) => (
-        <section key={group.kind} aria-label={t(group.labelKey)}>
-          <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-            {t(group.labelKey)}
-          </h3>
-          <div className="grid grid-cols-2 gap-1">
-            {group.cards.map((card) => {
-              const label = cardLabel(card);
-              return (
-                <Button
-                  key={cardTestId(card)}
-                  variant="outline"
-                  size="sm"
-                  // `disabled:pointer-events-auto` overrides the Button
-                  // base's `none`: with no hint line above the cards, the
-                  // disabled tooltip is the panel's only explanation of the
-                  // precondition, and a pointer-transparent button never
-                  // shows its `title`. Native `disabled` still swallows the
-                  // click.
-                  className="h-auto flex-col gap-1 px-2 py-2 disabled:pointer-events-auto"
-                  disabled={!hasCut}
-                  data-testid={cardTestId(card)}
-                  aria-label={label}
-                  // Disabled buttons keep an explanatory tooltip, the
-                  // clearRange rule: restating an unusable label reads as
-                  // broken.
-                  title={hasCut ? label : t("transitions.no_target")}
-                  onClick={() =>
-                    void applyTransitionAtPlayhead(
-                      card.kind,
-                      card.direction,
-                      onMutated,
-                    )
-                  }
-                >
-                  <AppIcon icon={card.icon} size="heading" aria-hidden="true" />
-                  <span className="text-xs">
-                    {card.direction
-                      ? t(`transitions.direction_${card.direction}`)
-                      : t("transitions.kind_crossfade")}
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+    <div className="transitions-panel-shell">
+      <div className="library-filter-bar transitions-filter-bar">
+        <PillTabs
+          size="compact"
+          value={kindFilter}
+          onValueChange={setKindFilter}
+          ariaLabel={t("transitions.filter_label")}
+          tabs={filterTabs}
+        />
+      </div>
+      <div className="transitions-panel" data-testid="transitions-panel">
+        {visibleGroups.map((group) => (
+          <section
+            key={group.kind}
+            className="transitions-group"
+            aria-label={t(group.labelKey)}
+          >
+            <h3 className="transitions-group-title">{t(group.labelKey)}</h3>
+            <div
+              className={
+                group.cards.length === 1
+                  ? "transitions-group-grid transitions-group-grid--single"
+                  : "transitions-group-grid"
+              }
+            >
+              {group.cards.map((card) => {
+                const label = cardLabel(card);
+                return (
+                  <button
+                    key={cardTestId(card)}
+                    type="button"
+                    // `disabled:pointer-events-auto` keeps native tooltips
+                    // reachable on disabled cards: with no hint line above the
+                    // cards, the disabled tooltip is the panel's only
+                    // explanation of the precondition. Native `disabled` still
+                    // swallows clicks.
+                    className="transition-card disabled:pointer-events-auto"
+                    disabled={!hasCut}
+                    data-testid={cardTestId(card)}
+                    aria-label={label}
+                    // Disabled buttons keep an explanatory tooltip, the
+                    // clearRange rule: restating an unusable label reads as
+                    // broken.
+                    title={hasCut ? label : t("transitions.no_target")}
+                    onClick={(event) => {
+                      blurAfterMouseActivation(event);
+                      void applyTransitionAtPlayhead(
+                        card.kind,
+                        card.direction,
+                        onMutated,
+                      );
+                    }}
+                  >
+                    <AppIcon icon={card.icon} size="heading" aria-hidden="true" />
+                    <span className="transition-card-label">
+                      {card.direction
+                        ? t(`transitions.direction_${card.direction}`)
+                        : t("transitions.kind_crossfade")}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

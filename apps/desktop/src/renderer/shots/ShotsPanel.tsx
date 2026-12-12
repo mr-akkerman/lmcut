@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { AppCheckbox } from "../components/AppCheckbox";
 import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
 import { AppNumberField } from "../components/AppNumberField";
+import { PillTabs, type PillTabItem } from "../components/PillTabs";
 import { formatMediaDuration, formatTimecode } from "../frames";
 import {
   getMediaFrame,
@@ -1208,10 +1209,13 @@ function activateShotRow(compositionId: string, tStartUs: number): void {
   jumpToTimeUs(focusedRootUs(tStartUs));
 }
 
+type ShotFilter = "all" | "kept" | "flagged";
+
 export function ShotsPanel() {
   const { t } = useTranslation();
   const ordinals = useGroupOrdinals();
   const subject = useShotSubject();
+  const [shotFilter, setShotFilter] = useState<ShotFilter>("all");
   const layer = subject?.layer ?? null;
   const composition = subject?.composition ?? null;
   // Narrowed once: the row list needs the media id, and the strip needs the
@@ -1272,6 +1276,7 @@ export function ShotsPanel() {
   const subjectLayerId = layer?.id ?? null;
   useEffect(() => {
     setDescribeError("shot", "");
+    setShotFilter("all");
   }, [subjectLayerId]);
 
   // The subject, restated on every summary tick. `setShotSubject` is idempotent
@@ -1304,6 +1309,21 @@ export function ShotsPanel() {
           ),
     [reduced, layer, composition, vetoed, discarded, spanStats],
   );
+
+  const shotFilterTabs = useMemo<PillTabItem<ShotFilter>[]>(
+    () => [
+      { value: "all", label: t("shots_panel.filter_all") },
+      { value: "kept", label: t("shots_panel.filter_kept") },
+      { value: "flagged", label: t("shots_panel.filter_flagged") },
+    ],
+    [t],
+  );
+
+  const visibleRows = useMemo(() => {
+    if (shotFilter === "all") return rows;
+    if (shotFilter === "kept") return rows.filter((row) => row.keep);
+    return rows.filter((row) => row.flags.length > 0);
+  }, [rows, shotFilter]);
 
   const clipName = layer ? layerDisplayName(layer, t, ordinals) : "";
   const compositionId = composition?.id ?? null;
@@ -1413,57 +1433,70 @@ export function ShotsPanel() {
   return (
     <div className="shots-panel" data-testid="shots-panel">
       {clipContent}
-      {/* Above the rows, because the line is what the rows are a consequence
-          of. The parameters are `null` only until their reads land, and the
-          floor report is what the strip draws — the reduced one has already
-          dropped exactly the candidates the strip exists to show. */}
-      {threshold !== null && floor !== null && floorReport !== null && (
-        <ScoreStrip
-          candidates={floorReport.cut_scores}
-          srcInUs={clip.src_in_us}
-          srcOutUs={clip.src_out_us}
-          threshold={threshold}
-          floor={floor}
-          fpsNum={composition.fps_num}
-          fpsDen={composition.fps_den}
-          onThresholdChange={setShotThreshold}
-          onThresholdCommit={() => void commitShotThreshold()}
-        />
-      )}
-      {/* One band, in the order the review is read: what shapes the list, then
-          what to do with it, then the list. Measuring shapes what the rows SAY
-          rather than which rows there are, which is why it sits here and not
-          among the apply verbs. */}
-      <div className="shots-params">
-        {minShotUs !== null && <MinShotLengthField minShotUs={minShotUs} />}
-        <MeasureShotsButton
-          rows={rows}
-          clipName={clipName}
-          applying={applying}
-        />
-        <DescribeShotsButton
-          rows={rows}
-          mediaId={clip.media_id}
-          describeBlocker={describeBlocker}
-          onSweep={onSweep}
-        />
+      <div className="shots-controls-card">
+        {/* Above the rows, because the line is what the rows are a consequence
+            of. The parameters are `null` only until their reads land, and the
+            floor report is what the strip draws — the reduced one has already
+            dropped exactly the candidates the strip exists to show. */}
+        {threshold !== null && floor !== null && floorReport !== null && (
+          <ScoreStrip
+            candidates={floorReport.cut_scores}
+            srcInUs={clip.src_in_us}
+            srcOutUs={clip.src_out_us}
+            threshold={threshold}
+            floor={floor}
+            fpsNum={composition.fps_num}
+            fpsDen={composition.fps_den}
+            onThresholdChange={setShotThreshold}
+            onThresholdCommit={() => void commitShotThreshold()}
+          />
+        )}
+        {/* One band, in the order the review is read: what shapes the list, then
+            what to do with it, then the list. Measuring shapes what the rows SAY
+            rather than which rows there are, which is why it sits here and not
+            among the apply verbs. */}
+        <div className="shots-params">
+          {minShotUs !== null && <MinShotLengthField minShotUs={minShotUs} />}
+          <MeasureShotsButton
+            rows={rows}
+            clipName={clipName}
+            applying={applying}
+          />
+          <DescribeShotsButton
+            rows={rows}
+            mediaId={clip.media_id}
+            describeBlocker={describeBlocker}
+            onSweep={onSweep}
+          />
+        </div>
+        {/* The describe path's own slot, and not `ShotApplyBar`'s: that one is
+            documented as exclusive between the scan, a measurement and an apply,
+            and a description greys none of them — so it would be the first thing
+            able to overwrite a refusal the reviewer had not read yet. */}
+        {describeError !== "" && (
+          <ComputeRefusal
+            text={describeError}
+            tool="describe_clip"
+            className="shots-error"
+            testId="shots-describe-error"
+          />
+        )}
+        <ShotApplyBar rows={rows} clipName={clipName} />
       </div>
-      {/* The describe path's own slot, and not `ShotApplyBar`'s: that one is
-          documented as exclusive between the scan, a measurement and an apply,
-          and a description greys none of them — so it would be the first thing
-          able to overwrite a refusal the reviewer had not read yet. */}
-      {describeError !== "" && (
-        <ComputeRefusal
-          text={describeError}
-          tool="describe_clip"
-          className="shots-error"
-          testId="shots-describe-error"
-        />
-      )}
-      <ShotApplyBar rows={rows} clipName={clipName} />
       <ShotsDescribeJobs mediaId={clip.media_id} rows={rows} />
+      {rows.length > 0 && (
+        <div className="library-filter-bar shots-filter-bar">
+          <PillTabs
+            size="compact"
+            value={shotFilter}
+            onValueChange={setShotFilter}
+            ariaLabel={t("shots_panel.filter_label")}
+            tabs={shotFilterTabs}
+          />
+        </div>
+      )}
       <ul className="shots-list" data-testid="shots-list">
-        {rows.map((row) => (
+        {visibleRows.map((row) => (
           <ShotRowView
             key={row.srcStartUs}
             row={row}
@@ -1477,12 +1510,14 @@ export function ShotsPanel() {
           />
         ))}
       </ul>
-      {rows.length === 0 && (
+      {rows.length === 0 ? (
         // A scanned source with no interior candidate above the threshold is
         // one shot, or none once the window closes over it — the honest answer,
         // not a failure, and the sentence says which.
         <p className="shots-empty">{t("shots_panel.no_shots")}</p>
-      )}
+      ) : visibleRows.length === 0 ? (
+        <p className="shots-empty">{t("shots_panel.filter_empty")}</p>
+      ) : null}
     </div>
   );
 }

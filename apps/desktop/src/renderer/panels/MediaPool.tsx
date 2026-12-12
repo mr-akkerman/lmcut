@@ -21,10 +21,12 @@ import { isOptimizing, type OptimizeInfo } from "./importOptimize";
 import { RenameGroupDialog } from "./RenameGroupDialog";
 import {
   filterPoolItems,
+  filterPoolItemsByKind,
   filterUnusedPoolItems,
   poolCollator,
   poolItems,
   type GroupPoolItem,
+  type MediaPoolKindFilter,
 } from "./poolItems";
 import {
   mediaReferenceMeta,
@@ -41,6 +43,7 @@ import {
 } from "../timeline/mediaDrag";
 import { AppDialog } from "../components/AppDialog";
 import { AppInput } from "../components/AppInput";
+import { PillTabs, type PillTabItem } from "../components/PillTabs";
 import { Button } from "../components/ui/button";
 import {
   type MediaPoolLayout,
@@ -278,6 +281,7 @@ export function MediaPool({
   // and persists, but a filter that HIDES things and survives a restart is how
   // a user concludes their media is gone. Session-scoped, like `query`.
   const [unusedOnly, setUnusedOnly] = useState(false);
+  const [kindFilter, setKindFilter] = useState<MediaPoolKindFilter>("all");
   const selectedMediaId = useSelectedMediaId();
   const beginMediaDrag = useMediaDragStore((s) => s.begin);
   const endMediaDrag = useMediaDragStore((s) => s.end);
@@ -303,6 +307,7 @@ export function MediaPool({
       registerRevealMedia((id) => {
         setQuery("");
         setUnusedOnly(false);
+        setKindFilter("all");
         setFlashId(id);
       }),
     [],
@@ -328,12 +333,30 @@ export function MediaPool({
     () => poolItems(media, summary, ordinals, refCounts, t, collator),
     [media, summary, ordinals, refCounts, t, collator],
   );
-  // Unused first, then the query: the placeholder below has to tell "nothing
-  // here is unused" from "nothing matches", and only the intermediate list
-  // distinguishes them.
+  const effectiveKindFilter: MediaPoolKindFilter =
+    kindFilter === "group" && groupCount === 0 ? "all" : kindFilter;
+  const kindTabs = useMemo<PillTabItem<MediaPoolKindFilter>[]>(() => {
+    const tabs: PillTabItem<MediaPoolKindFilter>[] = [
+      { value: "all", label: t("media_pool.filter_all") },
+      { value: "video", label: t("media_pool.filter_video") },
+      { value: "audio", label: t("media_pool.filter_audio") },
+      { value: "image", label: t("media_pool.filter_image") },
+    ];
+    if (groupCount > 0) {
+      tabs.push({ value: "group", label: t("media_pool.filter_group") });
+    }
+    return tabs;
+  }, [groupCount, t]);
+
+  // Kind filter, then unused, then query: the placeholder below distinguishes
+  // an empty pool, an empty kind slice, "everything is used", and a text miss.
+  const byKind = useMemo(
+    () => filterPoolItemsByKind(items, effectiveKindFilter),
+    [items, effectiveKindFilter],
+  );
   const unused = useMemo(
-    () => (unusedOnly ? filterUnusedPoolItems(items, mediaRefCounts) : items),
-    [items, unusedOnly, mediaRefCounts],
+    () => (unusedOnly ? filterUnusedPoolItems(byKind, mediaRefCounts) : byKind),
+    [byKind, unusedOnly, mediaRefCounts],
   );
   const visible = useMemo(() => filterPoolItems(unused, query), [unused, query]);
 
@@ -556,18 +579,28 @@ export function MediaPool({
           ))}
         </div>
       </div>
+      <div className="library-filter-bar media-pool-filters">
+        <PillTabs
+          size="compact"
+          value={effectiveKindFilter}
+          onValueChange={setKindFilter}
+          ariaLabel={t("media_pool.filter_kind_label")}
+          tabs={kindTabs}
+        />
+      </div>
       <div className="media-pool-inner">
         {visible.length === 0 ? (
           <p className="placeholder">
-            {/* Both kinds decide the first: a project holding only Groups is
-                not an empty pool, whatever the media prop says. The filter's
-                own dead end earns the third — a pool whose every item is in
-                use must never answer that it holds nothing. */}
+            {/* Distinguish an empty pool, an empty kind slice, "everything is
+                used", and a search miss so the pool never claims to hold
+                nothing while filtered. */}
             {items.length === 0
               ? t("media_pool.empty")
-              : unused.length === 0
-                ? t("media_pool.no_unused")
-                : t("media_pool.no_matches", { query: trimmed })}
+              : byKind.length === 0
+                ? t("media_pool.no_kind_matches")
+                : unused.length === 0
+                  ? t("media_pool.no_unused")
+                  : t("media_pool.no_matches", { query: trimmed })}
           </p>
         ) : (
           <ul

@@ -44,9 +44,9 @@
   grid-area: mediapool;
   display: flex;
   flex-direction: column;
-  /* The inner region scrolls; the search bar above it stays put. */
+  /* The inner region scrolls; the search bar and filter pills above stay put. */
   overflow: hidden;
-  background: var(--card);
+  background: transparent;
   min-height: 0;
   /* Anchor for the file-drop overlay. */
   position: relative;
@@ -70,7 +70,7 @@
 }
 
 .media-pool-inner {
-  padding: calc(8 * var(--ui-px)) calc(16 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px)) calc(12 * var(--ui-px));
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -107,12 +107,15 @@
 }
 
 .media-pool-search {
-  /* Sibling above the scrolling .media-pool-inner, so it never moves. Its
-   * padding mirrors the inner's side/top padding. */
-  padding: calc(8 * var(--ui-px)) calc(16 * var(--ui-px)) 0;
+  /* Sibling above the scrolling .media-pool-inner, so it never moves. */
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(6 * var(--ui-px));
   display: flex;
   align-items: center;
-  gap: calc(8 * var(--ui-px));
+  gap: calc(6 * var(--ui-px));
+}
+
+.media-pool-filters {
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(8 * var(--ui-px));
 }
 
 .media-pool-search .app-input-wrap {
@@ -129,14 +132,13 @@
   align-items: center;
   gap: calc(2 * var(--ui-px));
   padding: calc(2 * var(--ui-px));
-  border: 1px solid var(--border-on-dark);
+  border: 1px solid var(--border-soft);
   border-radius: var(--radius-control);
-  background: var(--surface-sunken);
+  background: var(--surface-raised);
 }
 
 /* The pool's import action (leading edge of the search row) and the
-   show-only-unused toggle (beside the search field) share the layout-switch
-   buttons' chrome. */
+   show-only-unused toggle (beside the search field) share quiet icon chrome. */
 .media-layout-button,
 .media-import-button,
 .media-filter-button {
@@ -151,6 +153,13 @@
   color: var(--muted-foreground);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.media-import-button,
+.media-filter-button {
+  width: calc(26 * var(--ui-px));
+  height: calc(26 * var(--ui-px));
+  border-radius: var(--radius-control);
 }
 
 .media-layout-button:hover,
@@ -199,7 +208,7 @@
   width: calc(148 * var(--ui-px));
 }
 
-/* List mode: compact file-manager-style rows — small thumbnail, name,
+/* List mode: quiet library rows — compact rounded thumbnail, name,
    inline duration. */
 .media-list.is-layout-list {
   grid-template-columns: 1fr;
@@ -209,37 +218,57 @@
 .media-list.is-layout-list .media-item {
   flex-direction: row;
   align-items: center;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(5 * var(--ui-px)) calc(8 * var(--ui-px));
+  border-color: transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+
+.media-list.is-layout-list .media-item:hover {
+  background: var(--hover-neutral);
+  border-color: transparent;
+}
+
+.media-list.is-layout-list .media-item.is-selected {
+  background: var(--selection-bg);
+  border-color: var(--selection-border);
 }
 
 .media-list.is-layout-list .media-item-thumb {
   /* Static so the status badges inside anchor to the whole row (the li is
-     positioned) instead of the 72px thumbnail. */
+     positioned) instead of the thumbnail. */
   position: static;
   flex: none;
-  width: calc(72 * var(--ui-px));
+  width: calc(56 * var(--ui-px));
+  border-radius: calc(var(--radius-control) - 2px);
 }
 
 .media-list.is-layout-list .media-item-name {
   flex: 1;
   min-width: 0;
+  padding: 0;
+  font-size: var(--font-size-body);
+  font-weight: 500;
   text-align: left;
   border-top: none;
 }
 
 .media-list.is-layout-list .media-item-meta-inline {
   flex: none;
-  padding: 0 calc(8 * var(--ui-px));
+  padding: 0;
+  font-size: var(--font-size-caption);
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 
-/* Sized for a full-width card; it would smother a 72px row thumbnail.
+/* Sized for a full-width card; it would smother a compact row thumbnail.
    The inline duration above replaces it. */
 .media-list.is-layout-list .media-item-metadata {
   display: none;
 }
 
-/* The kind pill would cover most of a 72px thumbnail. */
+/* The kind pill would cover most of a compact row thumbnail. */
 .media-list.is-layout-list .media-kind {
   display: none;
 }
@@ -248,13 +277,13 @@
   display: flex;
   flex-direction: column;
   position: relative;
-  background: var(--surface-raised);
-  border-radius: var(--radius-control);
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
   overflow: hidden;
   cursor: pointer;
   font-size: var(--font-size-caption);
-  outline: 1px solid transparent;
-  transition: outline-color var(--transition-fast), background var(--transition-fast);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
   align-items: center;
 }
 
@@ -334,7 +363,7 @@
 }
 
 .media-item:hover {
-  outline-color: var(--selection-border);
+  border-color: var(--selection-border);
   background: var(--surface-raised);
 }
 
@@ -347,10 +376,10 @@
   cursor: grabbing;
 }
 
-/* The pool's one selectable card. Stronger than the hover outline, because a
-   selection outlives the pointer and drives the inspector. */
+/* The pool's one selectable card. Stronger than hover, because a selection
+   outlives the pointer and drives the inspector. */
 .media-item.is-selected {
-  outline-color: var(--primary);
+  border-color: var(--selection-border);
   background: var(--selection-bg);
 }
 
