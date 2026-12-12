@@ -111,7 +111,7 @@ export function buildSidebarProjects(
     items.push({
       key: normCurrent ?? `current:${trimmedId ?? trimmedName}`,
       name: trimmedName,
-      path: input.currentPath,
+      path: normCurrent ? input.currentPath : null,
       current: true,
       entry: null,
     });

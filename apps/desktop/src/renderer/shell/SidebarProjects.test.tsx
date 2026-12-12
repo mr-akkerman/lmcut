@@ -492,6 +492,180 @@ describe("SidebarProjects", () => {
     ).toBe(true);
   });
 
+  it("refreshes recents and workspaceDir when refreshKey bumps after Save As with the same project id and name", async () => {
+    const { rerender } = render(
+      <ShellHarness
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        refreshKey={0}
+      />,
+    );
+
+    const projects = await screen.findByTestId("shell-sidebar-projects");
+    await waitFor(() => {
+      expect(
+        within(projects).getAllByTestId("shell-sidebar-project")[0]?.getAttribute("title"),
+      ).toContain("/home/u/Videos/Harbour");
+    });
+
+    // Save As keeps project_id and name identical, moves workspaceDir, and
+    // prepends the new folder to recents.
+    const savedAsEntry: RecentEntry = {
+      path: "/home/u/Videos/Harbour v2",
+      name: "Harbour cut",
+      last_opened: "2026-09-10T12:00:00.000Z",
+      project_id: "proj-harbour",
+    };
+    mocks.recentsList.mockResolvedValue([savedAsEntry, ...RECENTS]);
+    mocks.workspaceDir.mockResolvedValue(savedAsEntry.path);
+
+    rerender(
+      <ShellHarness
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        refreshKey={1}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        within(projects).getAllByTestId("shell-sidebar-project")[0]?.getAttribute("title"),
+      ).toContain("/home/u/Videos/Harbour v2");
+    });
+    expect(
+      within(projects).getByTestId("shell-sidebar-projects-toggle").textContent,
+    ).toBe("Show all (5)");
+  });
+
+  it("drops a cached workspace path from a previous project id when workspaceDir rejects on project swap", async () => {
+    const { rerender } = render(
+      <ShellHarness
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+      />,
+    );
+
+    const projects = await screen.findByTestId("shell-sidebar-projects");
+    // Wait until both recentsList() and workspaceDir() have settled and populated
+    // the cached workspace path for proj-harbour before swapping projects.
+    await waitFor(() => {
+      const rows = within(projects).getAllByTestId("shell-sidebar-project");
+      expect(rows).toHaveLength(COLLAPSED_PROJECTS_COUNT);
+      expect(rows[0]?.getAttribute("title")).toContain("/home/u/Videos/Harbour");
+    });
+
+    mocks.workspaceDir.mockRejectedValue(new Error("ipc failed"));
+    rerender(
+      <ShellHarness
+        currentProjectId="proj-reel"
+        currentProjectName="Reel"
+      />,
+    );
+
+    // Must fall back to currentProjectId ("proj-reel") instead of keeping the
+    // stale Harbour path and mis-marking Harbour as Reel.
+    await waitFor(() => {
+      const rows = within(projects).getAllByTestId("shell-sidebar-project");
+      expect(rows[0]?.getAttribute("title")).toContain("/home/u/Videos/Reel");
+      expect(rows[0]?.getAttribute("data-current-project")).toBe("true");
+      expect(rows[1]?.getAttribute("title")).toContain("/home/u/Videos/Harbour");
+      expect(rows[1]?.getAttribute("data-current-project")).toBeNull();
+    });
+  });
+
+  it("returns focus to the sidebar focus region when a focused project button, toggle, or + button unmounts on collapse", async () => {
+    const onSelectProject = vi.fn();
+    const onNewProject = vi.fn();
+    const { rerender } = render(
+      <ShellHarness
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        onSelectProject={onSelectProject}
+        onNewProject={onNewProject}
+      />,
+    );
+
+    const sidebar = screen.getByTestId("shell-sidebar");
+    const projects = await screen.findByTestId("shell-sidebar-projects");
+    await waitFor(() => {
+      expect(within(projects).getAllByTestId("shell-sidebar-project")).toHaveLength(
+        COLLAPSED_PROJECTS_COUNT,
+      );
+    });
+
+    // Expand to 4 rows, focus the 4th button, then collapse to the 3-row icon rail.
+    fireEvent.click(within(projects).getByTestId("shell-sidebar-projects-toggle"));
+    const expandedRows = within(projects).getAllByTestId("shell-sidebar-project");
+    expect(expandedRows).toHaveLength(4);
+    const fourthButton = expandedRows[3] as HTMLButtonElement;
+    fourthButton.focus();
+    expect(document.activeElement).toBe(fourthButton);
+
+    rerender(
+      <ShellHarness
+        collapsed
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        onSelectProject={onSelectProject}
+        onNewProject={onNewProject}
+      />,
+    );
+    expect(within(projects).getAllByTestId("shell-sidebar-project")).toHaveLength(
+      COLLAPSED_PROJECTS_COUNT,
+    );
+    expect(document.activeElement).toBe(sidebar);
+
+    // Re-expand, focus the "+" header button, and collapse again.
+    rerender(
+      <ShellHarness
+        collapsed={false}
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        onSelectProject={onSelectProject}
+        onNewProject={onNewProject}
+      />,
+    );
+    const addButton = within(projects).getByTestId("shell-sidebar-new-project");
+    addButton.focus();
+    expect(document.activeElement).toBe(addButton);
+
+    rerender(
+      <ShellHarness
+        collapsed
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        onSelectProject={onSelectProject}
+        onNewProject={onNewProject}
+      />,
+    );
+    expect(document.activeElement).toBe(sidebar);
+
+    // Re-expand, focus the disclosure toggle, and collapse again.
+    rerender(
+      <ShellHarness
+        collapsed={false}
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        onSelectProject={onSelectProject}
+        onNewProject={onNewProject}
+      />,
+    );
+    const toggle = within(projects).getByTestId("shell-sidebar-projects-toggle");
+    toggle.focus();
+    expect(document.activeElement).toBe(toggle);
+
+    rerender(
+      <ShellHarness
+        collapsed
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        onSelectProject={onSelectProject}
+        onNewProject={onNewProject}
+      />,
+    );
+    expect(document.activeElement).toBe(sidebar);
+  });
+
   it("keeps the Projects CSS rules and App wiring in place without adding a nested focus region", () => {
     const shellCss = readFileSync(resolve(here, "../styles/shell.css"), "utf8");
     const appTsx = readFileSync(resolve(here, "../App.tsx"), "utf8");
@@ -504,6 +678,7 @@ describe("SidebarProjects", () => {
     expect(shellCss).toContain(".shell-sidebar-projects-list");
     expect(shellCss).toContain(".shell-sidebar-projects--collapsed");
     expect(appTsx).toContain("<SidebarProjects");
+    expect(appTsx).toContain("refreshKey={projectsRefreshKey}");
     expect(componentTsx).not.toContain("FOCUS_REGION_ATTR");
     expect(componentTsx).not.toContain("data-focus-region");
   });

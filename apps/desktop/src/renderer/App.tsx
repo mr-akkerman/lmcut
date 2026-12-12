@@ -228,6 +228,10 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // heading that says "Project".
   const rootComp = summary ? rootCompositionOf(summary) : null;
   const [busy, setBusy] = useState(false);
+  // Bumped after Save As so the sidebar Projects section re-reads recents and
+  // `workspaceDir()` even though `summary.project_id` and `summary.name` stay
+  // unchanged.
+  const [projectsRefreshKey, setProjectsRefreshKey] = useState(0);
   // Write-only: error text is surfaced through the status bar / log (see the
   // setError call sites), not rendered here, so we keep only the setter.
   const [, setError] = useState<string | null>(null);
@@ -575,7 +579,13 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
       ],
     });
     if (typeof path === "string") {
-      await run(() => projectSaveAs(path));
+      await run(async () => {
+        try {
+          await projectSaveAs(path);
+        } finally {
+          setProjectsRefreshKey((n) => n + 1);
+        }
+      });
     }
   }, [run, t]);
 
@@ -1215,6 +1225,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             collapsed={sidebarCollapsed}
             currentProjectId={summary?.project_id ?? null}
             currentProjectName={summary?.name ?? null}
+            refreshKey={projectsRefreshKey}
           />
         </>
       }

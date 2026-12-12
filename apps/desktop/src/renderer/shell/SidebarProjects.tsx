@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FilmIcon, PlusIcon } from "lucide-react";
@@ -25,6 +26,7 @@ import {
   sidebarProjectAgentStatus,
   sidebarProjectTooltip,
   visibleSidebarProjects,
+  type SidebarProjectItem,
 } from "./sidebarProjectsModel";
 
 export interface SidebarProjectsProps {
@@ -46,6 +48,10 @@ export interface SidebarProjectsProps {
   /** Disables project-switching and new-project actions while a transition or
    *  blocking operation is in progress. */
   switchDisabled?: boolean | undefined;
+  /** Monotonic counter bumped after workspace-relocating actions that keep the
+   *  same project id and name (e.g. Save As) so recents and `workspaceDir`
+   *  re-fetch without remounting the sidebar. */
+  refreshKey?: number | undefined;
 }
 
 /** Hands focus back to the enclosing focus region (`.shell-sidebar`) if a
@@ -77,14 +83,19 @@ export function SidebarProjects({
   onSelectProject,
   onNewProject,
   switchDisabled = false,
+  refreshKey = 0,
 }: SidebarProjectsProps = {}) {
   const { t } = useTranslation();
   const [recents, setRecents] = useState<RecentEntry[]>([]);
-  const [currentPath, setCurrentPath] = useState<string | null>(null);
+  const [workspaceState, setWorkspaceState] = useState<{
+    path: string | null;
+    projectId: string | null;
+  }>({ path: null, projectId: null });
   const [expanded, setExpanded] = useState(false);
 
-  // Refresh recents and current workspace path on mount and whenever the open
-  // project identity or display name changes (e.g. after Save As or rename).
+  // Refresh recents and current workspace path on mount, on project identity
+  // or name changes, and after Save As (`refreshKey`, where id and name stay
+  // unchanged while `workspaceDir` and `recents` move to the new folder).
   useEffect(() => {
     let cancelled = false;
     void Promise.allSettled([recentsList(), workspaceDir()]).then(
@@ -97,14 +108,27 @@ export function SidebarProjects({
           setRecents(recentsResult.value);
         }
         if (dirResult.status === "fulfilled") {
-          setCurrentPath(dirResult.value ?? null);
+          setWorkspaceState({
+            path: dirResult.value ?? null,
+            projectId: currentProjectId,
+          });
         }
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [currentProjectId, currentProjectName]);
+  }, [currentProjectId, currentProjectName, refreshKey]);
+
+  // Discard a cached path if it was fetched for a different non-null project
+  // id, so a slow or failed `workspaceDir()` never mis-marks the previous
+  // project while falling back to `currentProjectId`.
+  const currentPath =
+    workspaceState.projectId !== null &&
+    currentProjectId !== null &&
+    workspaceState.projectId !== currentProjectId
+      ? null
+      : workspaceState.path;
 
   const presence = useAgentPresence();
   const agentStatus = sidebarProjectAgentStatus(presence);
@@ -189,15 +213,13 @@ export function SidebarProjects({
             const entry = item.entry;
             return (
               <li key={item.key} className="shell-sidebar-projects-item">
-                <SidebarRow
-                  as="button"
+                <SidebarProjectButtonRow
+                  item={item}
+                  entry={entry}
                   icon={icon}
-                  label={item.name}
                   collapsed={collapsed}
                   disabled={switchDisabled}
-                  title={sidebarProjectTooltip(item)}
-                  data-testid="shell-sidebar-project"
-                  onClick={() => onSelectProject(entry)}
+                  onSelect={onSelectProject}
                 />
               </li>
             );
@@ -226,6 +248,38 @@ export function SidebarProjects({
         />
       )}
     </nav>
+  );
+}
+
+function SidebarProjectButtonRow({
+  item,
+  entry,
+  icon,
+  collapsed,
+  disabled,
+  onSelect,
+}: {
+  item: SidebarProjectItem;
+  entry: RecentEntry;
+  icon: ReactNode;
+  collapsed: boolean;
+  disabled: boolean;
+  onSelect: (entry: RecentEntry) => void;
+}) {
+  const ref = useReturnFocusOnUnmount<HTMLButtonElement>();
+
+  return (
+    <SidebarRow
+      ref={ref}
+      as="button"
+      icon={icon}
+      label={item.name}
+      collapsed={collapsed}
+      disabled={disabled}
+      title={sidebarProjectTooltip(item)}
+      data-testid="shell-sidebar-project"
+      onClick={() => onSelect(entry)}
+    />
   );
 }
 

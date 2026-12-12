@@ -172,6 +172,24 @@ describe("buildSidebarProjects", () => {
     });
     expect(deduped).toHaveLength(1);
     expect(deduped[0]?.current).toBe(true);
+
+    // An empty currentPath normalizes to null on a synthesized row instead of
+    // leaking "" into item.path.
+    const emptyPath = buildSidebarProjects({
+      recents: [],
+      currentPath: "",
+      currentProjectId: "proj-solo",
+      currentProjectName: "Solo cut",
+    });
+    expect(emptyPath).toEqual([
+      {
+        key: "current:proj-solo",
+        name: "Solo cut",
+        path: null,
+        current: true,
+        entry: null,
+      },
+    ]);
   });
 
   it("returns an empty list before either recents or the current project name is known", () => {
