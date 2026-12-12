@@ -172,6 +172,14 @@ function skillFolder(skillsDir: string): string {
   return `${skillsDir}${skillsDir.includes("\\") ? "\\" : "/"}lmcut`;
 }
 
+export interface AgentSectionProps {
+  /** Poll live MCP connections only while the Agent settings pane is active. */
+  active?: boolean;
+  /** Render project-scoped session and undo-lock controls only while a project
+   *  is open (the startup screen opens Settings with no workspace). */
+  hasProject?: boolean;
+}
+
 /// MCP connection info for external agents. Two connection paths: the stdio
 /// shim (primary — survives app restarts, port changes, token rotations, and
 /// the app being closed) and HTTP-direct (advanced — for clients without
@@ -186,7 +194,10 @@ function skillFolder(skillsDir: string): string {
 /// something being broken. Lives in the
 /// Settings "Agent" tab; like the other panes it stays mounted across tab
 /// switches, so the poll below runs once.
-export function AgentSection() {
+export function AgentSection({
+  active = true,
+  hasProject = true,
+}: AgentSectionProps = {}) {
   const { t } = useTranslation();
   const [info, setInfo] = useState<McpInfoView | null>(null);
   const [client, setClient] = useState<ClientId>("codex");
@@ -199,7 +210,7 @@ export function AgentSection() {
   const [retryingSkill, setRetryingSkill] = useState(false);
   const actionPending = useRef(false);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
-  const connections = useAgentConnections(undefined, info !== null);
+  const connections = useAgentConnections(undefined, info !== null && active);
   const snapshot = useAgentActivity((s) => s.snapshot);
 
   // Poll until the MCP server is up. Once we have info, stop polling.
@@ -408,11 +419,12 @@ export function AgentSection() {
     return <p className="settings-status">{t("connect.starting")}</p>;
   }
 
-  const session = snapshot?.session ?? null;
+  const session = hasProject ? (snapshot?.session ?? null) : null;
   const sessionOps = session
     ? (snapshot?.activities ?? []).filter((a) => a.session_id === session.id).length
     : 0;
-  const locked = snapshot?.lock_reason != null;
+  const locked = hasProject && snapshot?.lock_reason != null;
+  const connectedClients = connections?.available ? connections.connections : [];
   const statusDotClass =
     connections === null
       ? "connect-status-dot"
@@ -573,17 +585,17 @@ export function AgentSection() {
             )}
           </span>
           <code className="connect-status-url">
-            {connections?.url || info.url}
+            {(connections?.available && connections.url) || info.url}
           </code>
         </div>
         {connections !== null && (
-          connections.connections.length > 0 ? (
+          connectedClients.length > 0 ? (
             <div className="connect-status-clients">
               <p className="connect-status-subheading">
                 {t("connect.status_clients")}
               </p>
               <ul className="connect-status-client-list">
-                {connections.connections.map((c) => (
+                {connectedClients.map((c) => (
                   <li key={c.id} className="connect-status-client">
                     <strong>
                       {c.client} {c.version}

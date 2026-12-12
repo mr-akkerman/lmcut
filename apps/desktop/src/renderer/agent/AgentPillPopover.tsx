@@ -44,6 +44,8 @@ export function AgentPillPopover({
   const running = activities.filter(a => a.state === 'running').length
   const sessionOps = session ? activities.filter(a => a.session_id === session.id).length : 0
   const locked = snapshot?.lock_reason != null
+  const connectedClients = connections?.available ? connections.connections : []
+  const offline = connections !== null && !connections.available
   const disconnected = noAgentConnected(connections, session !== null)
 
   const runAction = async (key: string, fn: () => Promise<unknown>) => {
@@ -92,7 +94,7 @@ export function AgentPillPopover({
           <span className={dotClass} aria-hidden="true" />
           <span className="agent-popover-service-label">{serviceLabel}</span>
         </div>
-        {connections?.url && (
+        {connections?.available && connections.url && (
           <code className="agent-popover-url">{connections.url}</code>
         )}
       </section>
@@ -169,11 +171,11 @@ export function AgentPillPopover({
               {t('agent_panel.connect')}
             </Button>
           </div>
-        ) : connections && connections.connections.length > 0 ? (
+        ) : connectedClients.length > 0 ? (
           <>
             <p className="agent-popover-section-label">{t('agent_pill.popover.clients_heading')}</p>
             <ul className="agent-popover-client-list">
-              {connections.connections.map(c => (
+              {connectedClients.map(c => (
                 <li key={c.id} className="agent-popover-client">
                   <strong>{c.client} {c.version}</strong>
                   <small>{t('agent_panel.last_activity', { time: formatClock(c.last_activity_at) })}</small>
@@ -182,7 +184,7 @@ export function AgentPillPopover({
             </ul>
             <p className="agent-popover-note">{t('agent_panel.connection_note')}</p>
           </>
-        ) : connections !== null ? (
+        ) : connections !== null && !offline ? (
           <>
             <p className="agent-popover-muted">{t('agent_panel.no_connections')}</p>
             <p className="agent-popover-note">{t('agent_panel.connection_note')}</p>

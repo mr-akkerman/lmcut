@@ -38,8 +38,9 @@ export function useAgentConnections(
   return connections
 }
 
-/** Whether to offer connecting an agent: main answered, no client is
- *  registered and no work session is open. Unknown is not "none". */
+/** Whether to offer connecting an agent: main answered with an available MCP
+ *  host, no client is registered and no work session is open. Unknown or
+ *  offline is not "no agent connected". */
 export function noAgentConnected(connections: AgentConnectionSnapshot | null, sessionOpen: boolean): boolean {
-  return connections !== null && connections.connections.length === 0 && !sessionOpen
+  return connections !== null && connections.available && connections.connections.length === 0 && !sessionOpen
 }

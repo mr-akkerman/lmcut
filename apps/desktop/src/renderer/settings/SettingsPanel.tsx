@@ -547,7 +547,10 @@ export function SettingsPanel({
             className="settings-pane"
           >
             <PageHeader title={t("settings.cat_agent")} description={t("settings.page_desc_agent")} />
-            <AgentSection />
+            <AgentSection
+              active={category === "agent"}
+              hasProject={showProjectCategory}
+            />
           </div>
         </div>
       </div>

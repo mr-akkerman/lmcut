@@ -190,8 +190,10 @@ button.agent-pill:is([data-state="idle"], [data-state="absent"], [data-state="re
 .agent-pill-brief::before, .agent-pill-brief-status::before, .agent-pill-step::before, .agent-pill-state::before { content: "· "; color: var(--muted-foreground); }
 /* Agent pill popover (`AgentPillPopover.tsx`, ADR 0169, ADR 0170): MCP service
    status, endpoint URL, registered clients, active work session, Undo lock and
-   navigation to Directing or Settings → Agent. */
-.agent-pill-popover { width: min(calc(320 * var(--ui-px)), calc(100vw - calc(24 * var(--ui-px)))); max-height: var(--available-height); overflow-y: auto; padding: 0; box-shadow: var(--shadow-popover); }
+   navigation to Directing or Settings → Agent. Compound selector: activity.css
+   is imported before styles/menu.css, so a lone .agent-pill-popover loses
+   padding and box-shadow to .app-menu-list. */
+.app-menu-list.agent-pill-popover { width: min(calc(320 * var(--ui-px)), calc(100vw - calc(24 * var(--ui-px)))); max-height: var(--available-height); overflow-y: auto; padding: 0; box-shadow: var(--shadow-popover); }
 .agent-pill-popover-body { display: flex; flex-direction: column; font-size: var(--font-size-body); color: var(--foreground); }
 .agent-popover-section { display: flex; flex-direction: column; gap: calc(6 * var(--ui-px)); padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px)); border-bottom: 1px solid var(--border-soft); }
 .agent-popover-section:last-child { border-bottom: 0; }

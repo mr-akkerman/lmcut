@@ -82,7 +82,8 @@ export function AgentPill({
     const session = s.snapshot?.session
     return presence && session?.id === presence.session_id ? session.started_at : undefined
   })
-  const locked = useAgentActivity(s => s.snapshot?.lock_reason != null)
+  const lockReason = useAgentActivity(s => s.snapshot?.lock_reason ?? null)
+  const locked = lockReason !== null
   const noMotion = useSyncExternalStore(subscribeReducedMotion, reducedMotion, () => false)
 
   const handleOpenChange = useCallback(
@@ -124,7 +125,12 @@ export function AgentPill({
         : t('agent_pill.no_agent')
   const brief = briefText ? truncateBrief(briefText) : null
   const step = presence?.step ? toolLabel(t, presence.step) : null
-  const tooltip = presence
+  const lockLabel = locked
+    ? lockReason
+      ? `${t('agent_panel.locked')}: ${lockReason}`
+      : t('agent_panel.locked')
+    : null
+  const baseTooltip = presence
     ? [
         t('agent_pill.tooltip_client', { client }),
         t('agent_pill.tooltip_connection', { id: presence.connection_id }),
@@ -138,6 +144,7 @@ export function AgentPill({
         : popoverMode
           ? t('agent_pill.no_agent_popover_hint')
           : t('agent_pill.no_agent_hint')
+  const tooltip = popoverMode && lockLabel ? `${baseTooltip}\n${lockLabel}` : baseTooltip
   const pulse = state === 'working' && !noMotion
   const interactive = popoverMode || onOpen !== undefined
 
@@ -148,16 +155,25 @@ export function AgentPill({
     {brief && briefStatus && <span className="agent-pill-brief-status">{t(`agent_pill.brief_status.${briefStatus}`)}</span>}
     {step && <span className="agent-pill-step">{step}</span>}
     {/* In the button the state is part of its name; in the status span the
-        live region below already reads it. */}
+        live region below already reads it. Outside a work session, a ready
+        pill names only the client visually, so append the state for screen
+        readers. */}
     {presence && <span className="agent-pill-state" aria-hidden={!interactive}>{stateLabel}</span>}
+    {!presence && popoverMode && state === 'ready' && (
+      <span className="sr-only"> · {stateLabel}</span>
+    )}
     {popoverMode && locked && (
-      <AppIcon icon={Lock} size="caption" className="agent-pill-lock" aria-hidden />
+      <>
+        <AppIcon icon={Lock} size="caption" className="agent-pill-lock" aria-hidden />
+        <span className="sr-only"> · {lockLabel}</span>
+      </>
     )}
   </>
   // Only the state is live: the step changes with every call and would flood
   // a screen reader. The region sits beside the pill, never inside a button,
   // whose children are presentational and may not announce.
-  const live = <span className="sr-only" role="status" aria-live="polite">{presence ? stateLabel : ''}</span>
+  const liveState = presence || (popoverMode && connections !== null) ? stateLabel : ''
+  const live = <span className="sr-only" role="status" aria-live="polite">{liveState}</span>
   const classes = `agent-pill${className ? ` ${className}` : ''}`
 
   if (onOpenSettings !== undefined) {
