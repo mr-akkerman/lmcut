@@ -5,6 +5,13 @@ import { open as openDialog } from "@/bridge/dialog";
 import { invoke } from "@/bridge/ipc";
 import { documentDir, join } from "@/bridge/path";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  AudioLinesIcon,
+  CaptionsIcon,
+  FilmIcon,
+  SlidersHorizontalIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { exportSettingsGet, exportSettingsSet, workspaceDir, type MediaSummary } from "../ipc";
@@ -15,11 +22,15 @@ import {
   useRangeOutUs,
 } from "../state/rangeStore";
 import { AppDialog } from "../components/AppDialog";
+import { AppIcon } from "@/components/AppIcon";
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
-import { AppCheckbox } from "../components/AppCheckbox";
 import { AppSelect } from "../components/AppSelect";
+import { AppSwitch } from "../components/AppSwitch";
 import { AppTimecodeField } from "../components/AppTimecodeField";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
+import { SegmentedControl } from "../components/SegmentedControl";
+import { SidebarRow } from "../components/SidebarRow";
 import { Button } from "@/components/ui/button";
 import { smokeEncode } from "../render/exportCodecProbe";
 import {
@@ -33,7 +44,10 @@ import {
   useDecodeComponentAvailable,
   useDecodeComponentReason,
 } from "../settings/decodeComponentStore";
-import { decodeEngineOptions } from "../settings/decodeEngineOptions";
+import {
+  DECODE_ENGINE_DESC_KEYS,
+  decodeEngineSegmentOptions,
+} from "../settings/decodeEngineOptions";
 import { setAppSettings, useAppSettingsLoaded, useAppSettingsStore, useExportAutoOverwrite } from "../settings/appSettingsStore";
 import {
   type BitDepth,
@@ -78,12 +92,25 @@ type ExportCategory = "general" | "video" | "audio" | "subtitle";
 
 /// Sidebar order for the export dialog. Every pane stays mounted
 /// (toggled via `hidden`) so in-progress edits survive a tab switch.
-const EXPORT_CATEGORIES: ReadonlyArray<{ id: ExportCategory; labelKey: string }> = [
-  { id: "general", labelKey: "export_dialog.cat_general" },
-  { id: "video", labelKey: "export_dialog.cat_video" },
-  { id: "audio", labelKey: "export_dialog.cat_audio" },
-  { id: "subtitle", labelKey: "export_dialog.cat_subtitle" },
+const EXPORT_CATEGORIES: ReadonlyArray<{
+  id: ExportCategory;
+  labelKey: string;
+  icon: LucideIcon;
+}> = [
+  { id: "general", labelKey: "export_dialog.cat_general", icon: SlidersHorizontalIcon },
+  { id: "video", labelKey: "export_dialog.cat_video", icon: FilmIcon },
+  { id: "audio", labelKey: "export_dialog.cat_audio", icon: AudioLinesIcon },
+  { id: "subtitle", labelKey: "export_dialog.cat_subtitle", icon: CaptionsIcon },
 ];
+
+function PageHeader({ title, description }: { title: string; description: string }) {
+  return (
+    <header className="settings-page-header">
+      <h3 className="settings-page-title">{title}</h3>
+      <p className="settings-page-desc">{description}</p>
+    </header>
+  );
+}
 
 interface Comp {
   width: number;
@@ -458,47 +485,61 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     // rather than after the motif bake and a spawned ffmpeg.
     bitrateIssue === null;
 
+  const encoderPathHint = settings
+    ? settings.encoderEngine !== "webcodecs"
+      ? t("export_dialog.path_native")
+      : webcodecsOk === null
+        ? t("export_dialog.checking_codec")
+        : webcodecsOk === false
+          ? undefined
+          : t("export_dialog.path_webcodecs")
+    : undefined;
+
   return (
     <>
     <AppDialog
       title={t("export_dialog.title")}
       onClose={onCancel}
-      panelClassName="settings-panel settings-panel--nav"
+      panelClassName="settings-panel settings-panel--nav settings-panel--prefs export-settings-panel"
       headerExtra={settings && <ExportPresetControl settings={settings} comp={comp}
         onApply={next => { userTouchedBitDepth.current = true; setSettings(next); }} />}
     >
       <div className="settings-layout">
-        <div
-          className="settings-nav"
-          role="tablist"
-          aria-orientation="vertical"
-          aria-label={t("export_dialog.title")}
-          onKeyDown={onNavKeyDown}
-        >
-          {EXPORT_CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              ref={(el) => {
-                tabRefs.current[c.id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`export-tab-${c.id}`}
-              aria-selected={category === c.id}
-              aria-controls={`export-panel-${c.id}`}
-              tabIndex={category === c.id ? 0 : -1}
-              className={[
-                "settings-nav-item",
-                category === c.id ? "is-active" : "",
-                tabExcluded(c.id) ? "is-dim" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              onClick={() => setCategory(c.id)}
-            >
-              <span className="settings-nav-label">{t(c.labelKey)}</span>
-            </button>
-          ))}
+        <div className="settings-sidebar">
+          <div
+            className="settings-nav"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label={t("export_dialog.title")}
+            onKeyDown={onNavKeyDown}
+          >
+            {EXPORT_CATEGORIES.map((c) => {
+              const isActive = category === c.id;
+              const isDim = tabExcluded(c.id);
+              return (
+                <SidebarRow
+                  key={c.id}
+                  ref={(el) => {
+                    tabRefs.current[c.id] = el;
+                  }}
+                  role="tab"
+                  id={`export-tab-${c.id}`}
+                  label={t(c.labelKey)}
+                  ariaLabel={t(c.labelKey)}
+                  aria-selected={isActive}
+                  aria-controls={`export-panel-${c.id}`}
+                  tabIndex={isActive ? 0 : -1}
+                  active={isActive}
+                  muted={isDim}
+                  icon={<AppIcon icon={c.icon} size="heading" strokeWidth={1.75} aria-hidden />}
+                  iconTone={isActive ? "default" : "muted"}
+                  releaseFocusOnMouseClick={false}
+                  className={isDim ? "settings-sidebar-row is-dim" : "settings-sidebar-row"}
+                  onClick={() => setCategory(c.id)}
+                />
+              );
+            })}
+          </div>
         </div>
 
         <div className="settings-content">
@@ -513,211 +554,220 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                 hidden={category !== "general"}
                 className="settings-pane"
               >
-                <div className="settings-pane-title">
-                  {t("export_dialog.cat_general")}
-                </div>
+                <PageHeader
+                  title={t("export_dialog.cat_general")}
+                  description={t("export_dialog.page_desc_general")}
+                />
 
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.filename")}
-                  </span>
-                  <span className="export-filename">
-                    <AppInput
-                      value={filename}
-                      onValueChange={setFilename}
-                      mono
-                      spellCheck={false}
-                      className="export-filename-input"
-                      ariaLabel={t("export_dialog.filename")}
-                    />
-                    <span className="settings-slider-unit">
-                      .{exportOutputExtension(settings)}
+                <CardGroup title={t("export_dialog.section_output")} className="settings-section">
+                  <CardGroupRow label={t("export_dialog.filename")}>
+                    <span className="export-filename">
+                      <AppInput
+                        value={filename}
+                        onValueChange={setFilename}
+                        mono
+                        spellCheck={false}
+                        className="export-filename-input"
+                        ariaLabel={t("export_dialog.filename")}
+                      />
+                      <span className="settings-slider-unit">
+                        .{exportOutputExtension(settings)}
+                      </span>
                     </span>
-                  </span>
-                </div>
+                  </CardGroupRow>
 
-                <div className="export-row export-path-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.location")}
-                  </span>
-                  <span className="export-path">
-                    <AppInput
-                      value={location}
-                      onValueChange={() => {}}
-                      readOnly
-                      mono
-                      title={location}
-                      className="export-path-input"
-                      ariaLabel={t("export_dialog.location")}
+                  <CardGroupRow label={t("export_dialog.location")}>
+                    <span className="export-path">
+                      <AppInput
+                        value={location}
+                        onValueChange={() => {}}
+                        readOnly
+                        mono
+                        title={location}
+                        className="export-path-input"
+                        ariaLabel={t("export_dialog.location")}
+                      />
+                      <Button variant="secondary" onClick={() => void onBrowse()}>
+                        {t("export_dialog.browse")}
+                      </Button>
+                    </span>
+                  </CardGroupRow>
+
+                  {(pathCheck === "error" || (pathCheck === "exists" && !overwrite)) && (
+                    <div className="export-path-status" data-state={pathCheck}>
+                      <div className="export-path-status-line">
+                        <p role="status">
+                          {t(
+                            pathCheck === "error"
+                              ? "export_dialog.path_check_failed"
+                              : "export_dialog.file_exists",
+                          )}
+                        </p>
+                        {pathCheck === "error" && (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => setPathCheckRevision((revision) => revision + 1)}
+                          >
+                            {t("export_dialog.check_again")}
+                          </Button>
+                        )}
+                        {pathCheck === "exists" && suggestedName && (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            className="export-use-name"
+                            title={t("export_dialog.use_available_name", {
+                              name: suggestedName,
+                            })}
+                            onClick={() => setFilename(suggestedName)}
+                          >
+                            {t("export_dialog.use_available_name", { name: suggestedName })}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <CardGroupRow
+                    as="label"
+                    label={t("export_dialog.overwrite_completed")}
+                    disabled={!preferencesLoaded || savingOverwrite}
+                  >
+                    <AppSwitch
+                      checked={overwrite}
+                      disabled={!preferencesLoaded || savingOverwrite}
+                      ariaLabel={t("export_dialog.overwrite_completed")}
+                      onCheckedChange={(next) => void saveOverwrite(next)}
                     />
-                    <Button onClick={() => void onBrowse()}>
-                      {t("export_dialog.browse")}
-                    </Button>
-                  </span>
-                </div>
+                  </CardGroupRow>
+                  {overwriteSaveFailed && (
+                    <div className="export-card-callout">
+                      <p role="alert" className="settings-error">
+                        {t("export_dialog.overwrite_save_failed")}
+                      </p>
+                    </div>
+                  )}
 
-                <div className="export-path-status" data-state={pathCheck}>
-                  {(pathCheck === 'error' || (pathCheck === 'exists' && !overwrite)) && <div className="export-path-status-line">
-                    <p role="status">
-                      {t(pathCheck === 'error' ? 'export_dialog.path_check_failed' : 'export_dialog.file_exists')}
+                  {settings.includeVideo && (
+                    <CardGroupRow label={t("export_dialog.container")}>
+                      <SegmentedControl<Container>
+                        ariaLabel={t("export_dialog.container")}
+                        value={settings.container}
+                        onValueChange={(container) => {
+                          const audio = isAudioCodecContainerValid(
+                            settings.audio.codec,
+                            container,
+                          )
+                            ? settings.audio
+                            : { ...settings.audio, codec: "aac" as AudioCodecId };
+                          patch({ container, audio });
+                        }}
+                        options={containersForCodec(settings.codec).map((c) => ({
+                          value: c,
+                          label: c.toUpperCase(),
+                        }))}
+                      />
+                    </CardGroupRow>
+                  )}
+                </CardGroup>
+
+                <CardGroup title={t("export_dialog.section_range")} className="settings-section">
+                  <CardGroupRow label={t("export_dialog.range")}>
+                    <SegmentedControl<RangeMode>
+                      ariaLabel={t("export_dialog.range")}
+                      value={rangeMode}
+                      onValueChange={setRangeMode}
+                      options={[
+                        { value: "full", label: t("export_dialog.range_full") },
+                        {
+                          value: "marked",
+                          label: t("export_dialog.range_marked"),
+                          // Nothing to export from an unmarked timeline, and a
+                          // selectable option that resolves to nothing would just
+                          // dead-end on a disabled Export button.
+                          disabled: markedRange === null,
+                        },
+                        { value: "custom", label: t("export_dialog.range_custom") },
+                      ]}
+                    />
+                  </CardGroupRow>
+                  {rangeMode === "marked" && markedRange && (
+                    // Read-only: marks are edited on the timeline, where the
+                    // playhead and the clips are visible.
+                    <CardGroupRow label={t("export_dialog.range_marked")}>
+                      <span className="export-readout-mono">
+                        {formatTimecode(markedRange.startUs, comp.fps_num, comp.fps_den)}
+                        {" → "}
+                        {formatTimecode(markedRange.endUs, comp.fps_num, comp.fps_den)}
+                      </span>
+                    </CardGroupRow>
+                  )}
+                  {rangeMode === "custom" && (
+                    <>
+                      <CardGroupRow label={t("export_dialog.range_in")}>
+                        <span className="export-range-field">
+                          <AppTimecodeField
+                            valueUs={rangeStartUs}
+                            fpsNum={comp.fps_num}
+                            fpsDen={comp.fps_den}
+                            ariaLabel={t("export_dialog.range_in")}
+                            onCommit={setRangeStartUs}
+                          />
+                        </span>
+                      </CardGroupRow>
+                      <CardGroupRow label={t("export_dialog.range_out")}>
+                        <span className="export-range-field">
+                          <AppTimecodeField
+                            valueUs={rangeEndUs}
+                            fpsNum={comp.fps_num}
+                            fpsDen={comp.fps_den}
+                            ariaLabel={t("export_dialog.range_out")}
+                            onCommit={setRangeEndUs}
+                          />
+                        </span>
+                      </CardGroupRow>
+                    </>
+                  )}
+                  {/* Only an unresolvable range gets a callout: it is the sole
+                      explanation for a disabled Export button. */}
+                  {chosenRange === null && (
+                    <div className="export-card-callout">
+                      <p className="settings-warn">
+                        {rangeMode === "marked"
+                          ? t("export_dialog.range_marked_none")
+                          : t("export_dialog.range_invalid")}
+                      </p>
+                    </div>
+                  )}
+                </CardGroup>
+
+                <CardGroup title={t("export_dialog.content")} className="settings-section">
+                  <CardGroupRow as="label" label={t("export_dialog.include_video")}>
+                    <AppSwitch
+                      checked={settings.includeVideo}
+                      ariaLabel={t("export_dialog.include_video")}
+                      onCheckedChange={(next) => patch({ includeVideo: next })}
+                    />
+                  </CardGroupRow>
+                  <CardGroupRow as="label" label={t("export_dialog.include_audio")}>
+                    <AppSwitch
+                      checked={settings.includeAudio}
+                      ariaLabel={t("export_dialog.include_audio")}
+                      onCheckedChange={(next) =>
+                        patch({
+                          includeAudio: next,
+                          audio: { ...settings.audio, include: next },
+                        })
+                      }
+                    />
+                  </CardGroupRow>
+                  {!settings.includeVideo && !settings.includeAudio && (
+                    <p className="settings-card-note">
+                      {t("export_dialog.content_none")}
                     </p>
-                    {pathCheck === 'error' && <Button variant="ghost" size="xs" onClick={() => setPathCheckRevision(revision => revision + 1)}>
-                      {t('export_dialog.check_again')}
-                    </Button>}
-                    {pathCheck === 'exists' && suggestedName && <Button variant="ghost" size="xs"
-                      className="export-use-name" title={t('export_dialog.use_available_name', { name: suggestedName })}
-                      onClick={() => setFilename(suggestedName)}>
-                      {t('export_dialog.use_available_name', { name: suggestedName })}
-                    </Button>}
-                  </div>}
-                  <label className="export-check">
-                    <AppCheckbox checked={overwrite} disabled={!preferencesLoaded || savingOverwrite} onCheckedChange={next => void saveOverwrite(next)} />
-                    {t('export_dialog.overwrite_completed')}
-                  </label>
-                  {overwriteSaveFailed && <p role="alert">{t('export_dialog.overwrite_save_failed')}</p>}
-                </div>
-                {settings.includeVideo && (
-                  <div className="export-row">
-                    <span className="settings-toggle-label">
-                      {t("export_dialog.container")}
-                    </span>
-                    <AppSelect
-                      className="export-select"
-                      ariaLabel={t("export_dialog.container")}
-                      value={settings.container}
-                      onValueChange={(v) => {
-                        const container = v as Container;
-                        const audio = isAudioCodecContainerValid(
-                          settings.audio.codec,
-                          container,
-                        )
-                          ? settings.audio
-                          : { ...settings.audio, codec: "aac" as AudioCodecId };
-                        patch({ container, audio });
-                      }}
-                      options={containersForCodec(settings.codec).map((c) => ({
-                        value: c,
-                        label: c.toUpperCase(),
-                      }))}
-                    />
-                  </div>
-                )}
-
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.range")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.range")}
-                    value={rangeMode}
-                    onValueChange={(v) => setRangeMode(v as RangeMode)}
-                    options={[
-                      { value: "full", label: t("export_dialog.range_full") },
-                      {
-                        value: "marked",
-                        label: t("export_dialog.range_marked"),
-                        // Nothing to export from an unmarked timeline, and a
-                        // selectable option that resolves to nothing would just
-                        // dead-end on a disabled Export button.
-                        disabled: markedRange === null,
-                      },
-                      { value: "custom", label: t("export_dialog.range_custom") },
-                    ]}
-                  />
-                </div>
-                {rangeMode === "marked" && markedRange && (
-                  // Read-only: marks are edited on the timeline, where the
-                  // playhead and the clips are visible.
-                  <div className="export-row">
-                    <span className="settings-toggle-label">
-                      {t("export_dialog.range_marked")}
-                    </span>
-                    <span className="settings-toggle-hint">
-                      {formatTimecode(markedRange.startUs, comp.fps_num, comp.fps_den)}
-                      {" → "}
-                      {formatTimecode(markedRange.endUs, comp.fps_num, comp.fps_den)}
-                    </span>
-                  </div>
-                )}
-                {rangeMode === "custom" && (
-                  <>
-                    <div className="export-row">
-                      <span className="settings-toggle-label">
-                        {t("export_dialog.range_in")}
-                      </span>
-                      <span className="export-range-field">
-                        <AppTimecodeField
-                          valueUs={rangeStartUs}
-                          fpsNum={comp.fps_num}
-                          fpsDen={comp.fps_den}
-                          ariaLabel={t("export_dialog.range_in")}
-                          onCommit={setRangeStartUs}
-                        />
-                      </span>
-                    </div>
-                    <div className="export-row">
-                      <span className="settings-toggle-label">
-                        {t("export_dialog.range_out")}
-                      </span>
-                      <span className="export-range-field">
-                        <AppTimecodeField
-                          valueUs={rangeEndUs}
-                          fpsNum={comp.fps_num}
-                          fpsDen={comp.fps_den}
-                          ariaLabel={t("export_dialog.range_out")}
-                          onCommit={setRangeEndUs}
-                        />
-                      </span>
-                    </div>
-                  </>
-                )}
-
-                {/* Only an unresolvable range gets a row: it is the sole
-                    explanation for a disabled Export button. */}
-                {chosenRange === null && (
-                  <p className="settings-warn">
-                    {rangeMode === "marked"
-                      ? t("export_dialog.range_marked_none")
-                      : t("export_dialog.range_invalid")}
-                  </p>
-                )}
-
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.content")}
-                  </span>
-                  <span className="export-content-checks">
-                    <label className="export-check">
-                      <AppCheckbox
-                        checked={settings.includeVideo}
-                        ariaLabel={t("export_dialog.include_video")}
-                        onCheckedChange={(next) =>
-                          patch({ includeVideo: next })
-                        }
-                      />
-                      <span>{t("export_dialog.include_video")}</span>
-                    </label>
-                    <label className="export-check">
-                      <AppCheckbox
-                        checked={settings.includeAudio}
-                        ariaLabel={t("export_dialog.include_audio")}
-                        onCheckedChange={(next) =>
-                          patch({
-                            includeAudio: next,
-                            audio: { ...settings.audio, include: next },
-                          })
-                        }
-                      />
-                      <span>{t("export_dialog.include_audio")}</span>
-                    </label>
-                  </span>
-                </div>
-                {!settings.includeVideo && !settings.includeAudio && (
-                  <p className="settings-blurb">
-                    {t("export_dialog.content_none")}
-                  </p>
-                )}
+                  )}
+                </CardGroup>
               </div>
 
               <div
@@ -727,517 +777,543 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                 hidden={category !== "video"}
                 className="settings-pane"
               >
-                <div className="settings-pane-title">
-                  {t("export_dialog.cat_video")}
-                </div>
+                <PageHeader
+                  title={t("export_dialog.cat_video")}
+                  description={t("export_dialog.page_desc_video")}
+                />
 
                 {!exportIncludesVideo(settings) ? (
-                  <p className="settings-blurb">
-                    {t("export_dialog.video_excluded")}
-                  </p>
+                  <CardGroup className="settings-section" ariaLabel={t("export_dialog.cat_video")}>
+                    <p className="settings-card-note">
+                      {t("export_dialog.video_excluded")}
+                    </p>
+                  </CardGroup>
                 ) : (
                   <>
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.resolution")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.resolution")}
-                    value={String(settings.resolutionHeight ?? "")}
-                    onValueChange={(v) =>
-                      patch({ resolutionHeight: v ? Number(v) : null })
-                    }
-                    options={[
-                      {
-                        value: "",
-                        label: `${t("export_dialog.follow_comp")} (${comp.width}×${comp.height})`,
-                      },
-                      ...[...new Set([...downscaleHeightOptions(comp.height), ...(settings.resolutionHeight == null ? [] : [settings.resolutionHeight])])].sort((a, b) => b - a).map((h) => ({
-                        value: String(h),
-                        label: `${h}p`,
-                      })),
-                    ]}
-                  />
-                </div>
+                    <CardGroup title={t("export_dialog.section_format")} className="settings-section">
+                      <CardGroupRow label={t("export_dialog.resolution")}>
+                        <AppSelect
+                          className="export-select"
+                          ariaLabel={t("export_dialog.resolution")}
+                          value={String(settings.resolutionHeight ?? "")}
+                          onValueChange={(v) =>
+                            patch({ resolutionHeight: v ? Number(v) : null })
+                          }
+                          options={[
+                            {
+                              value: "",
+                              label: `${t("export_dialog.follow_comp")} (${comp.width}×${comp.height})`,
+                            },
+                            ...[
+                              ...new Set([
+                                ...downscaleHeightOptions(comp.height),
+                                ...(settings.resolutionHeight == null
+                                  ? []
+                                  : [settings.resolutionHeight]),
+                              ]),
+                            ]
+                              .sort((a, b) => b - a)
+                              .map((h) => ({
+                                value: String(h),
+                                label: `${h}p`,
+                              })),
+                          ]}
+                        />
+                      </CardGroupRow>
 
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.fps")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.fps")}
-                    value={String(settings.fps ?? "")}
-                    onValueChange={(v) => patch({ fps: v ? Number(v) : null })}
-                    options={[
-                      {
-                        value: "",
-                        label: `${t("export_dialog.follow_comp")} (${compFps.toFixed(2)})`,
-                      },
-                      ...[...new Set([...downscaleFpsOptions(compFps), ...(settings.fps == null ? [] : [settings.fps])])].sort((a, b) => b - a).map((f) => ({
-                        value: String(f),
-                        label: `${f} fps`,
-                      })),
-                    ]}
-                  />
-                </div>
+                      <CardGroupRow label={t("export_dialog.fps")}>
+                        <AppSelect
+                          className="export-select"
+                          ariaLabel={t("export_dialog.fps")}
+                          value={String(settings.fps ?? "")}
+                          onValueChange={(v) => patch({ fps: v ? Number(v) : null })}
+                          options={[
+                            {
+                              value: "",
+                              label: `${t("export_dialog.follow_comp")} (${compFps.toFixed(2)})`,
+                            },
+                            ...[
+                              ...new Set([
+                                ...downscaleFpsOptions(compFps),
+                                ...(settings.fps == null ? [] : [settings.fps]),
+                              ]),
+                            ]
+                              .sort((a, b) => b - a)
+                              .map((f) => ({
+                                value: String(f),
+                                label: `${f} fps`,
+                              })),
+                          ]}
+                        />
+                      </CardGroupRow>
 
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.encoder_engine")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.encoder_engine")}
-                    value={settings.encoderEngine}
-                    onValueChange={(v) => {
-                      const engine = v as EncoderEngine;
-                      // Snap rateMode: quality (CRF) is native-only — pinning
-                      // WebCodecs while holding it would leave the dialog on a
-                      // combo the export silently ignores.
-                      patch({
-                        encoderEngine: engine,
-                        ...(engine === "webcodecs" && settings.rateMode === "quality"
-                          ? { rateMode: "vbr" as RateMode }
-                          : {}),
-                      });
-                    }}
-                    options={[
-                      { value: "auto", label: t("export_dialog.engine_auto") },
-                      { value: "native", label: t("export_dialog.engine_native") },
-                      {
-                        value: "webcodecs",
-                        label: t("export_dialog.engine_webcodecs"),
-                        disabled: isIntermediateCodec(settings.codec) || settings.bitDepth === 10,
-                      },
-                    ]}
-                  />
-                </div>
+                      <CardGroupRow label={t("export_dialog.codec")}>
+                        <SegmentedControl<CodecId>
+                          ariaLabel={t("export_dialog.codec")}
+                          value={settings.codec}
+                          onValueChange={(codec) => {
+                            // Snap bitDepth: intermediates imply depth by profile
+                            // (ProRes=10, DNxHR=8); H.264 cannot produce Hi10P
+                            // output; other delivery codecs keep the existing
+                            // smart-default (auto-10 on a 10-bit-capable source,
+                            // once, until the user touches the selector) —
+                            // suppressed under an explicit WebCodecs pin, which is
+                            // 8-bit-only (would auto-snap into an invalid combo).
+                            const bitDepth: BitDepth = isIntermediateCodec(codec)
+                              ? codec === "prores"
+                                ? 10
+                                : 8
+                              : codec === "h264"
+                                ? 8
+                                : !userTouchedBitDepth.current &&
+                                    hasTenBitSource &&
+                                    settings.encoderEngine !== "webcodecs"
+                                  ? 10
+                                  : settings.bitDepth;
+                            const container: Container = isIntermediateCodec(codec)
+                              ? "mov"
+                              : !isCodecContainerValid(codec, settings.container)
+                                ? containersForCodec(codec)[0]!
+                                : settings.container;
+                            // Falls back to MP4/MOV → Opus (MKV-only) must also reset.
+                            const audio =
+                              container !== settings.container &&
+                              !isAudioCodecContainerValid(settings.audio.codec, container)
+                                ? { ...settings.audio, codec: "aac" as AudioCodecId }
+                                : settings.audio;
+                            patch({
+                              codec,
+                              bitDepth,
+                              container,
+                              audio,
+                              ...(isIntermediateCodec(codec)
+                                ? { rateMode: "vbr" as RateMode }
+                                : {}),
+                            });
+                          }}
+                          options={[
+                            { value: "h264", label: "H.264" },
+                            { value: "av1", label: "AV1" },
+                            { value: "hevc", label: "HEVC" },
+                            {
+                              value: "prores",
+                              label: "ProRes 422",
+                              disabled: settings.encoderEngine === "webcodecs",
+                            },
+                            {
+                              value: "dnxhr",
+                              label: "DNxHR",
+                              disabled: settings.encoderEngine === "webcodecs",
+                            },
+                          ]}
+                        />
+                      </CardGroupRow>
 
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.decode_engine")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.decode_engine")}
-                    value={settings.decodeEngine}
-                    onValueChange={(v) => {
-                      // Mirrors the disabled option defensively — a Standard
-                      // pin without the component would only degrade back to
-                      // auto at resolve time anyway.
-                      if (v === "ffmpeg" && !decodeComponentAvailable) return;
-                      patch({ decodeEngine: v as ExportDecodeEngine });
-                    }}
-                    options={decodeEngineOptions(t, decodeComponentAvailable)}
-                  />
-                </div>
-                {!decodeComponentAvailable && (
-                  <p className="settings-blurb">
-                    {t("settings.decode_engine_unavailable", {
-                      reason: decodeComponentReason ?? "",
-                    })}
-                  </p>
-                )}
-                {decodeCounts && (
-                  <p className={decodeCounts.proxy > 0 ? "settings-warn" : "settings-blurb"}>
-                    {t("export_dialog.decode_summary", {
-                      originals: decodeCounts.originals,
-                      proxy: decodeCounts.proxy,
-                    })}
-                  </p>
-                )}
+                      {settings.codec === "prores" && (
+                        <CardGroupRow label={t("export_dialog.prores_profile")}>
+                          <SegmentedControl<ProresProfile>
+                            ariaLabel={t("export_dialog.prores_profile")}
+                            value={settings.proresProfile}
+                            onValueChange={(proresProfile) => patch({ proresProfile })}
+                            options={[
+                              { value: "proxy", label: "Proxy" },
+                              { value: "lt", label: "LT" },
+                              { value: "422", label: "422" },
+                              { value: "hq", label: "422 HQ" },
+                            ]}
+                          />
+                        </CardGroupRow>
+                      )}
 
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.codec")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.codec")}
-                    value={settings.codec}
-                    onValueChange={(v) => {
-                      const codec = v as CodecId;
-                      // Snap bitDepth: intermediates imply depth by profile
-                      // (ProRes=10, DNxHR=8); H.264 cannot produce Hi10P
-                      // output; other delivery codecs keep the existing
-                      // smart-default (auto-10 on a 10-bit-capable source,
-                      // once, until the user touches the selector) —
-                      // suppressed under an explicit WebCodecs pin, which is
-                      // 8-bit-only (would auto-snap into an invalid combo).
-                      const bitDepth: BitDepth = isIntermediateCodec(codec)
-                        ? codec === "prores"
-                          ? 10
-                          : 8
-                        : codec === "h264"
-                          ? 8
-                          : !userTouchedBitDepth.current &&
-                              hasTenBitSource &&
-                              settings.encoderEngine !== "webcodecs"
-                            ? 10
-                            : settings.bitDepth;
-                      const container: Container = isIntermediateCodec(codec)
-                        ? "mov"
-                        : !isCodecContainerValid(codec, settings.container)
-                          ? containersForCodec(codec)[0]!
-                          : settings.container;
-                      // Falls back to MP4/MOV → Opus (MKV-only) must also reset.
-                      const audio =
-                        container !== settings.container &&
-                        !isAudioCodecContainerValid(settings.audio.codec, container)
-                          ? { ...settings.audio, codec: "aac" as AudioCodecId }
-                          : settings.audio;
-                      patch({
-                        codec,
-                        bitDepth,
-                        container,
-                        audio,
-                        ...(isIntermediateCodec(codec)
-                          ? { rateMode: "vbr" as RateMode }
-                          : {}),
-                      });
-                    }}
-                    options={[
-                      { value: "h264", label: "H.264" },
-                      { value: "av1", label: "AV1" },
-                      { value: "hevc", label: "HEVC" },
-                      {
-                        value: "prores",
-                        label: "ProRes 422",
-                        disabled: settings.encoderEngine === "webcodecs",
-                      },
-                      {
-                        value: "dnxhr",
-                        label: "DNxHR",
-                        disabled: settings.encoderEngine === "webcodecs",
-                      },
-                    ]}
-                  />
-                </div>
-                {settings.codec === "prores" && (
-                  <div className="export-row">
-                    <span className="settings-toggle-label">{t("export_dialog.prores_profile")}</span>
-                    <AppSelect className="export-select"
-                      ariaLabel={t("export_dialog.prores_profile")}
-                      value={settings.proresProfile}
-                      onValueChange={(v) => patch({ proresProfile: v as ProresProfile })}
-                      options={[
-                        { value: "proxy", label: "Proxy" }, { value: "lt", label: "LT" },
-                        { value: "422", label: "422" }, { value: "hq", label: "422 HQ" },
-                      ]} />
-                  </div>
-                )}
-                {settings.codec === "dnxhr" && (
-                  <div className="export-row">
-                    <span className="settings-toggle-label">{t("export_dialog.dnxhr_profile")}</span>
-                    <AppSelect className="export-select"
-                      ariaLabel={t("export_dialog.dnxhr_profile")}
-                      value={settings.dnxhrProfile}
-                      onValueChange={(v) => patch({ dnxhrProfile: v as DnxhrProfile })}
-                      options={[
-                        { value: "lb", label: "LB" }, { value: "sq", label: "SQ" }, { value: "hq", label: "HQ" },
-                      ]} />
-                  </div>
-                )}
-                {/* Everything but an explicit WebCodecs pin shows the native
-                    wording — see `webcodecsOk`. */}
-                <p className="settings-blurb">
-                  {settings.encoderEngine !== "webcodecs"
-                    ? t("export_dialog.path_native")
-                    : webcodecsOk === null
-                      ? t("export_dialog.checking_codec")
-                      : webcodecsOk === false
-                        ? t("export_dialog.codec_unsupported", {
-                            codec: settings.codec.toUpperCase(),
-                          })
-                        : t("export_dialog.path_webcodecs")}
-                </p>
+                      {settings.codec === "dnxhr" && (
+                        <CardGroupRow label={t("export_dialog.dnxhr_profile")}>
+                          <SegmentedControl<DnxhrProfile>
+                            ariaLabel={t("export_dialog.dnxhr_profile")}
+                            value={settings.dnxhrProfile}
+                            onValueChange={(dnxhrProfile) => patch({ dnxhrProfile })}
+                            options={[
+                              { value: "lb", label: "LB" },
+                              { value: "sq", label: "SQ" },
+                              { value: "hq", label: "HQ" },
+                            ]}
+                          />
+                        </CardGroupRow>
+                      )}
 
-                {!isIntermediateCodec(settings.codec) && (
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.bit_depth")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.bit_depth")}
-                    value={String(settings.bitDepth)}
-                    onValueChange={(v) => {
-                      userTouchedBitDepth.current = true;
-                      patch({ bitDepth: Number(v) as BitDepth });
-                    }}
-                    options={[
-                      { value: "8", label: t("export_dialog.bit_depth_8") },
-                      {
-                        value: "10",
-                        label: t("export_dialog.bit_depth_10"),
-                        // 10-bit is native-only — mirrors the engine row
-                        // disabling its webcodecs option at 10-bit.
-                        disabled:
-                          !isBitDepthValid(settings.codec, 10) ||
-                          settings.encoderEngine === "webcodecs",
-                      },
-                    ]}
-                  />
-                </div>
-                )}
-                {!isIntermediateCodec(settings.codec) &&
-                  hasTenBitSource &&
-                  settings.bitDepth === 8 && (
-                    <p className="settings-blurb">
-                      {t("export_dialog.bit_depth_hint")}
-                    </p>
-                  )}
-                {!isIntermediateCodec(settings.codec) && settings.bitDepth === 10 && (
-                  <p className="settings-warn">
-                    {t("export_dialog.bit_depth_experimental_warning")}
-                  </p>
-                )}
+                      {!isIntermediateCodec(settings.codec) && (
+                        <CardGroupRow
+                          label={t("export_dialog.bit_depth")}
+                          hint={
+                            hasTenBitSource && settings.bitDepth === 8
+                              ? t("export_dialog.bit_depth_hint")
+                              : undefined
+                          }
+                        >
+                          <SegmentedControl<"8" | "10">
+                            ariaLabel={t("export_dialog.bit_depth")}
+                            value={String(settings.bitDepth) as "8" | "10"}
+                            onValueChange={(v) => {
+                              userTouchedBitDepth.current = true;
+                              patch({ bitDepth: Number(v) as BitDepth });
+                            }}
+                            options={[
+                              { value: "8", label: t("export_dialog.bit_depth_8") },
+                              {
+                                value: "10",
+                                label: t("export_dialog.bit_depth_10_short"),
+                                title: t("export_dialog.bit_depth_10"),
+                                // 10-bit is native-only — mirrors the engine row
+                                // disabling its webcodecs option at 10-bit.
+                                disabled:
+                                  !isBitDepthValid(settings.codec, 10) ||
+                                  settings.encoderEngine === "webcodecs",
+                              },
+                            ]}
+                          />
+                        </CardGroupRow>
+                      )}
+                      {!isIntermediateCodec(settings.codec) && settings.bitDepth === 10 && (
+                        <div className="export-card-callout">
+                          <p className="settings-warn">
+                            {t("export_dialog.bit_depth_experimental_warning")}
+                          </p>
+                        </div>
+                      )}
+                    </CardGroup>
 
-                {!isIntermediateCodec(settings.codec) && (
-                  <>
-                {/* Rate control leads the group: it decides whether the rows
-                    below are bitrate targets or a CRF, so a mode chosen after
-                    them would keep re-labelling what was just set. */}
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.rate_mode")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.rate_mode")}
-                    value={settings.rateMode}
-                    onValueChange={(v) => patch({ rateMode: v as RateMode })}
-                    options={[
-                      { value: "vbr", label: t("export_dialog.rate_vbr") },
-                      { value: "cbr", label: t("export_dialog.rate_cbr") },
-                      {
-                        value: "quality", label: t("export_dialog.rate_quality"),
-                        disabled: settings.encoderEngine === "webcodecs" || isIntermediateCodec(settings.codec),
-                      },
-                    ]}
-                  />
-                </div>
+                    {!isIntermediateCodec(settings.codec) && (
+                      <CardGroup title={t("export_dialog.section_rate")} className="settings-section">
+                        {/* Rate control leads the group: it decides whether the rows
+                            below are bitrate targets or a CRF, so a mode chosen after
+                            them would keep re-labelling what was just set. */}
+                        <CardGroupRow label={t("export_dialog.rate_mode")}>
+                          <SegmentedControl<RateMode>
+                            ariaLabel={t("export_dialog.rate_mode")}
+                            value={settings.rateMode}
+                            onValueChange={(rateMode) => patch({ rateMode })}
+                            options={[
+                              { value: "vbr", label: t("export_dialog.rate_vbr") },
+                              { value: "cbr", label: t("export_dialog.rate_cbr") },
+                              {
+                                value: "quality",
+                                label: t("export_dialog.rate_quality"),
+                                disabled:
+                                  settings.encoderEngine === "webcodecs" ||
+                                  isIntermediateCodec(settings.codec),
+                              },
+                            ]}
+                          />
+                        </CardGroupRow>
 
-                {isBitrateRateMode(settings.rateMode) ? (
-                  <>
-                {/* The preset is a shortcut that SEEDS the target bitrate below,
-                    not a parallel control — under CRF it decides nothing, which
-                    is why it lives inside this branch. */}
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.quality")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.quality")}
-                    value={settings.quality}
-                    onValueChange={(v) => {
-                      const quality = v as QualityPreset;
-                      // Preset → drop the stale override so the bpp heuristic
-                      // drives the number again. Custom → seed from what is
-                      // already on screen, so the field is a value to nudge
-                      // rather than a blank the export can't run without.
-                      patch({
-                        quality,
-                        customBitrate: quality === "custom" ? effectiveBitrate : null,
-                      });
-                    }}
-                    options={[
-                      { value: "low", label: t("export_dialog.quality_low") },
-                      { value: "medium", label: t("export_dialog.quality_medium") },
-                      { value: "high", label: t("export_dialog.quality_high") },
-                      { value: "custom", label: t("export_dialog.quality_custom") },
-                    ]}
-                  />
-                </div>
-                {/* Always visible, never preset-gated: this IS the bitrate the
-                    export runs at, and under CBR it is the whole setting. Under
-                    a preset it shows the heuristic's value (rounded to 10 kbps
-                    for display — the run uses the exact figure); typing takes
-                    the number over by flipping the preset to Custom. */}
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.target_bitrate")}
-                  </span>
-                  <span className="export-bitrate">
-                    <AppNumberField
-                      value={Number((effectiveBitrate / 1_000_000).toFixed(2))}
-                      min={0.1}
-                      step={1}
-                      align="center"
-                      className="settings-input-narrow"
-                      ariaLabel={t("export_dialog.target_bitrate")}
-                      onValueChange={(v) =>
-                        patch({
-                          quality: "custom",
-                          customBitrate: Math.max(1, Math.round(v * 1_000_000)),
-                        })
-                      }
-                    />
-                    <span className="settings-slider-unit">
-                      {t("export_dialog.mbps")}
-                    </span>
-                  </span>
-                </div>
-                {settings.rateMode === "cbr" && (
-                  <p className="settings-blurb">{t("export_dialog.cbr_hint")}</p>
-                )}
+                        {isBitrateRateMode(settings.rateMode) ? (
+                          <>
+                            {/* The preset is a shortcut that SEEDS the target bitrate below,
+                                not a parallel control — under CRF it decides nothing, which
+                                is why it lives inside this branch. */}
+                            <CardGroupRow label={t("export_dialog.quality")}>
+                              <SegmentedControl<QualityPreset>
+                                ariaLabel={t("export_dialog.quality")}
+                                value={settings.quality}
+                                onValueChange={(quality) => {
+                                  // Preset → drop the stale override so the bpp heuristic
+                                  // drives the number again. Custom → seed from what is
+                                  // already on screen, so the field is a value to nudge
+                                  // rather than a blank the export can't run without.
+                                  patch({
+                                    quality,
+                                    customBitrate:
+                                      quality === "custom" ? effectiveBitrate : null,
+                                  });
+                                }}
+                                options={[
+                                  { value: "low", label: t("export_dialog.quality_low") },
+                                  { value: "medium", label: t("export_dialog.quality_medium") },
+                                  { value: "high", label: t("export_dialog.quality_high") },
+                                  { value: "custom", label: t("export_dialog.quality_custom") },
+                                ]}
+                              />
+                            </CardGroupRow>
 
-                {maxBitrateApplies(settings) && (
-                  <div className="export-row">
-                    <span className="settings-toggle-label">
-                      {t("export_dialog.max_bitrate")}
-                    </span>
-                    <span className="export-bitrate">
-                      <AppNumberField
-                        value={
-                          settings.maxBitrate != null
-                            ? Number((settings.maxBitrate / 1_000_000).toFixed(2))
-                            : null
+                            {/* Always visible, never preset-gated: this IS the bitrate the
+                                export runs at, and under CBR it is the whole setting. Under
+                                a preset it shows the heuristic's value (rounded to 10 kbps
+                                for display — the run uses the exact figure); typing takes
+                                the number over by flipping the preset to Custom. */}
+                            <CardGroupRow
+                              label={t("export_dialog.target_bitrate")}
+                              hint={
+                                settings.rateMode === "cbr"
+                                  ? t("export_dialog.cbr_hint")
+                                  : undefined
+                              }
+                            >
+                              <span className="export-bitrate">
+                                <AppNumberField
+                                  value={Number((effectiveBitrate / 1_000_000).toFixed(2))}
+                                  min={0.1}
+                                  step={1}
+                                  align="center"
+                                  className="settings-input-narrow"
+                                  ariaLabel={t("export_dialog.target_bitrate")}
+                                  onValueChange={(v) =>
+                                    patch({
+                                      quality: "custom",
+                                      customBitrate: Math.max(1, Math.round(v * 1_000_000)),
+                                    })
+                                  }
+                                />
+                                <span className="settings-slider-unit">
+                                  {t("export_dialog.mbps")}
+                                </span>
+                              </span>
+                            </CardGroupRow>
+
+                            {maxBitrateApplies(settings) && (
+                              <CardGroupRow
+                                label={t("export_dialog.max_bitrate")}
+                                hint={
+                                  settings.maxBitrate == null
+                                    ? t("export_dialog.max_bitrate_unlimited")
+                                    : undefined
+                                }
+                              >
+                                <span className="export-bitrate">
+                                  <AppNumberField
+                                    value={
+                                      settings.maxBitrate != null
+                                        ? Number((settings.maxBitrate / 1_000_000).toFixed(2))
+                                        : null
+                                    }
+                                    min={0.1}
+                                    step={1}
+                                    align="center"
+                                    className="settings-input-narrow"
+                                    ariaLabel={t("export_dialog.max_bitrate")}
+                                    onValueChange={(v) =>
+                                      patch({ maxBitrate: Math.max(1, Math.round(v * 1_000_000)) })
+                                    }
+                                    // Clearing the field is the only way back to uncapped
+                                    // ABR — the shipped default — so it must reach null,
+                                    // not fall back to the last typed number.
+                                    onClear={() => patch({ maxBitrate: null })}
+                                  />
+                                  <span className="settings-slider-unit">
+                                    {t("export_dialog.mbps")}
+                                  </span>
+                                </span>
+                              </CardGroupRow>
+                            )}
+                            {bitrateIssue === "max_below_target" && (
+                              <div className="export-card-callout">
+                                <p className="settings-warn" role="alert">
+                                  {t("export_dialog.max_bitrate_below_target")}
+                                </p>
+                              </div>
+                            )}
+                            {/* A peak/buffer has no field on a WebCodecs VideoEncoderConfig
+                                (bitrate + bitrateMode is the whole surface), so the rows are
+                                absent rather than dead under that pin — say why. */}
+                            {settings.rateMode === "vbr" &&
+                              settings.encoderEngine === "webcodecs" && (
+                                <p className="settings-card-note">
+                                  {t("export_dialog.rate_constraints_native_only")}
+                                </p>
+                              )}
+
+                            {bufferSizeApplies(settings) && (
+                              <CardGroupRow
+                                label={t("export_dialog.buffer_size")}
+                                hint={
+                                  settings.bufferSize == null
+                                    ? t("export_dialog.buffer_size_auto")
+                                    : undefined
+                                }
+                              >
+                                <span className="export-bitrate">
+                                  <AppNumberField
+                                    value={
+                                      settings.bufferSize != null
+                                        ? Number((settings.bufferSize / 1_000_000).toFixed(2))
+                                        : null
+                                    }
+                                    min={0.1}
+                                    step={1}
+                                    align="center"
+                                    className="settings-input-narrow"
+                                    ariaLabel={t("export_dialog.buffer_size")}
+                                    onValueChange={(v) =>
+                                      patch({ bufferSize: Math.max(1, Math.round(v * 1_000_000)) })
+                                    }
+                                    onClear={() => patch({ bufferSize: null })}
+                                  />
+                                  <span className="settings-slider-unit">
+                                    {t("export_dialog.mbit")}
+                                  </span>
+                                </span>
+                              </CardGroupRow>
+                            )}
+                          </>
+                        ) : (
+                          <CardGroupRow label={t("export_dialog.crf")}>
+                            <AppNumberField
+                              value={settings.crf ?? defaultCrf(settings.codec)}
+                              min={0}
+                              max={51}
+                              step={1}
+                              align="center"
+                              className="settings-input-narrow"
+                              ariaLabel={t("export_dialog.crf")}
+                              onValueChange={(v) => patch({ crf: Math.round(v) })}
+                              onClear={() => patch({ crf: null })}
+                            />
+                          </CardGroupRow>
+                        )}
+                      </CardGroup>
+                    )}
+
+                    <CardGroup title={t("export_dialog.section_encoder")} className="settings-section">
+                      {/* Everything but an explicit WebCodecs pin shows the native
+                          wording — see `webcodecsOk`. */}
+                      <CardGroupRow
+                        label={t("export_dialog.encoder_engine")}
+                        hint={encoderPathHint}
+                      >
+                        <SegmentedControl<EncoderEngine>
+                          ariaLabel={t("export_dialog.encoder_engine")}
+                          value={settings.encoderEngine}
+                          onValueChange={(engine) => {
+                            // Snap rateMode: quality (CRF) is native-only — pinning
+                            // WebCodecs while holding it would leave the dialog on a
+                            // combo the export silently ignores.
+                            patch({
+                              encoderEngine: engine,
+                              ...(engine === "webcodecs" && settings.rateMode === "quality"
+                                ? { rateMode: "vbr" as RateMode }
+                                : {}),
+                            });
+                          }}
+                          options={[
+                            { value: "auto", label: t("export_dialog.engine_auto") },
+                            { value: "native", label: t("export_dialog.engine_native") },
+                            {
+                              value: "webcodecs",
+                              label: t("export_dialog.engine_webcodecs"),
+                              disabled:
+                                isIntermediateCodec(settings.codec) || settings.bitDepth === 10,
+                            },
+                          ]}
+                        />
+                      </CardGroupRow>
+                      {settings.encoderEngine === "webcodecs" && webcodecsOk === false && (
+                        <div className="export-card-callout">
+                          <p className="settings-warn">
+                            {t("export_dialog.codec_unsupported", {
+                              codec: settings.codec.toUpperCase(),
+                            })}
+                          </p>
+                        </div>
+                      )}
+
+                      <CardGroupRow
+                        label={t("export_dialog.decode_engine")}
+                        hint={
+                          <>
+                            <span>{t(DECODE_ENGINE_DESC_KEYS[settings.decodeEngine])}</span>
+                            {!decodeComponentAvailable && (
+                              <span className="settings-row-subnote">
+                                {t("settings.decode_engine_unavailable", {
+                                  reason: decodeComponentReason ?? "",
+                                })}
+                              </span>
+                            )}
+                          </>
                         }
-                        min={0.1}
-                        step={1}
-                        align="center"
-                        className="settings-input-narrow"
-                        ariaLabel={t("export_dialog.max_bitrate")}
-                        onValueChange={(v) =>
-                          patch({ maxBitrate: Math.max(1, Math.round(v * 1_000_000)) })
-                        }
-                        // Clearing the field is the only way back to uncapped
-                        // ABR — the shipped default — so it must reach null,
-                        // not fall back to the last typed number.
-                        onClear={() => patch({ maxBitrate: null })}
-                      />
-                      <span className="settings-slider-unit">
-                        {t("export_dialog.mbps")}
-                      </span>
-                    </span>
-                  </div>
-                )}
-                {maxBitrateApplies(settings) && settings.maxBitrate == null && (
-                  <p className="settings-blurb">
-                    {t("export_dialog.max_bitrate_unlimited")}
-                  </p>
-                )}
-                {bitrateIssue === "max_below_target" && (
-                  <p className="settings-warn">
-                    {t("export_dialog.max_bitrate_below_target")}
-                  </p>
-                )}
-                {/* A peak/buffer has no field on a WebCodecs VideoEncoderConfig
-                    (bitrate + bitrateMode is the whole surface), so the rows are
-                    absent rather than dead under that pin — say why. */}
-                {settings.rateMode === "vbr" &&
-                  settings.encoderEngine === "webcodecs" && (
-                    <p className="settings-blurb">
-                      {t("export_dialog.rate_constraints_native_only")}
-                    </p>
-                  )}
+                      >
+                        <SegmentedControl<ExportDecodeEngine>
+                          ariaLabel={t("export_dialog.decode_engine")}
+                          value={settings.decodeEngine}
+                          onValueChange={(v) => {
+                            // Mirrors the disabled option defensively — a Standard
+                            // pin without the component would only degrade back to
+                            // auto at resolve time anyway.
+                            if (v === "ffmpeg" && !decodeComponentAvailable) return;
+                            patch({ decodeEngine: v });
+                          }}
+                          options={decodeEngineSegmentOptions(
+                            t,
+                            decodeComponentAvailable,
+                            decodeComponentReason,
+                          )}
+                        />
+                      </CardGroupRow>
+                      {decodeCounts &&
+                        (decodeCounts.proxy > 0 ? (
+                          <div className="export-card-callout">
+                            <p className="settings-warn">
+                              {t("export_dialog.decode_summary", {
+                                originals: decodeCounts.originals,
+                                proxy: decodeCounts.proxy,
+                              })}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="settings-card-note">
+                            {t("export_dialog.decode_summary", {
+                              originals: decodeCounts.originals,
+                              proxy: decodeCounts.proxy,
+                            })}
+                          </p>
+                        ))}
 
-                {bufferSizeApplies(settings) && (
-                  <div className="export-row">
-                    <span className="settings-toggle-label">
-                      {t("export_dialog.buffer_size")}
-                    </span>
-                    <span className="export-bitrate">
-                      <AppNumberField
-                        value={
-                          settings.bufferSize != null
-                            ? Number((settings.bufferSize / 1_000_000).toFixed(2))
-                            : null
-                        }
-                        min={0.1}
-                        step={1}
-                        align="center"
-                        className="settings-input-narrow"
-                        ariaLabel={t("export_dialog.buffer_size")}
-                        onValueChange={(v) =>
-                          patch({ bufferSize: Math.max(1, Math.round(v * 1_000_000)) })
-                        }
-                        onClear={() => patch({ bufferSize: null })}
-                      />
-                      <span className="settings-slider-unit">
-                        {t("export_dialog.mbit")}
-                      </span>
-                    </span>
-                  </div>
-                )}
-                {bufferSizeApplies(settings) && settings.bufferSize == null && (
-                  <p className="settings-blurb">
-                    {t("export_dialog.buffer_size_auto")}
-                  </p>
-                )}
-                  </>
-                ) : (
-                  <div className="export-row">
-                    <span className="settings-toggle-label">{t("export_dialog.crf")}</span>
-                    <AppNumberField
-                      value={settings.crf ?? defaultCrf(settings.codec)}
-                      min={0} max={51} step={1} align="center"
-                      className="settings-input-narrow"
-                      ariaLabel={t("export_dialog.crf")}
-                      onValueChange={(v) => patch({ crf: Math.round(v) })}
-                      onClear={() => patch({ crf: null })}
-                    />
-                  </div>
-                )}
+                      {!isIntermediateCodec(settings.codec) && (
+                        <>
+                          <CardGroupRow label={t("export_dialog.encoder_accel")}>
+                            <SegmentedControl<"auto" | "software">
+                              ariaLabel={t("export_dialog.encoder_accel")}
+                              value={settings.hwAccel}
+                              onValueChange={(hwAccel) => patch({ hwAccel })}
+                              options={[
+                                { value: "auto", label: t("export_dialog.encoder_auto") },
+                                {
+                                  value: "software",
+                                  label: t("export_dialog.encoder_software"),
+                                },
+                              ]}
+                            />
+                          </CardGroupRow>
 
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.keyframe_interval")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.keyframe_interval")}
-                    value={String(settings.keyframeIntervalSec)}
-                    onValueChange={(v) =>
-                      patch({ keyframeIntervalSec: Number(v) })
-                    }
-                    options={KEYFRAME_INTERVALS.map((s) => ({
-                      value: String(s),
-                      label: `${s}s`,
-                    }))}
-                  />
-                </div>
+                          <CardGroupRow
+                            label={t("export_dialog.speed_preset")}
+                            hint={t("export_dialog.speed_preset_hint")}
+                          >
+                            <SegmentedControl<SpeedPreset>
+                              ariaLabel={t("export_dialog.speed_preset")}
+                              value={settings.preset}
+                              onValueChange={(preset) => patch({ preset })}
+                              options={[
+                                { value: "fast", label: t("export_dialog.preset_fast") },
+                                { value: "medium", label: t("export_dialog.preset_medium") },
+                                { value: "slow", label: t("export_dialog.preset_slow") },
+                              ]}
+                            />
+                          </CardGroupRow>
 
-                <div className="export-row">
-                  <span className="settings-toggle-label">
-                    {t("export_dialog.encoder_accel")}
-                  </span>
-                  <AppSelect
-                    className="export-select"
-                    ariaLabel={t("export_dialog.encoder_accel")}
-                    value={settings.hwAccel}
-                    onValueChange={(v) =>
-                      patch({ hwAccel: v as "auto" | "software" })
-                    }
-                    options={[
-                      { value: "auto", label: t("export_dialog.encoder_auto") },
-                      {
-                        value: "software",
-                        label: t("export_dialog.encoder_software"),
-                      },
-                    ]}
-                  />
-                </div>
-                  </>
-                )}
-                {!isIntermediateCodec(settings.codec) && (
-                  <div className="export-row">
-                    <span className="settings-toggle-label">{t("export_dialog.speed_preset")}</span>
-                    <AppSelect className="export-select"
-                      ariaLabel={t("export_dialog.speed_preset")}
-                      value={settings.preset}
-                      onValueChange={(v) => patch({ preset: v as SpeedPreset })}
-                      options={[
-                        { value: "fast", label: t("export_dialog.preset_fast") },
-                        { value: "medium", label: t("export_dialog.preset_medium") },
-                        { value: "slow", label: t("export_dialog.preset_slow") },
-                      ]} />
-                  </div>
-                )}
+                          <CardGroupRow label={t("export_dialog.keyframe_interval")}>
+                            <SegmentedControl<string>
+                              ariaLabel={t("export_dialog.keyframe_interval")}
+                              value={String(settings.keyframeIntervalSec)}
+                              onValueChange={(v) =>
+                                patch({ keyframeIntervalSec: Number(v) })
+                              }
+                              options={KEYFRAME_INTERVALS.map((s) => ({
+                                value: String(s),
+                                label: `${s}s`,
+                              }))}
+                            />
+                          </CardGroupRow>
+                        </>
+                      )}
+                    </CardGroup>
                   </>
                 )}
               </div>
@@ -1249,38 +1325,36 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                 hidden={category !== "audio"}
                 className="settings-pane"
               >
-                <div className="settings-pane-title">
-                  {t("export_dialog.cat_audio")}
-                </div>
+                <PageHeader
+                  title={t("export_dialog.cat_audio")}
+                  description={t("export_dialog.page_desc_audio")}
+                />
 
                 {!exportIncludesAudio(settings) ? (
-                  <p className="settings-blurb">
-                    {t("export_dialog.audio_excluded")}
-                  </p>
+                  <CardGroup className="settings-section" ariaLabel={t("export_dialog.cat_audio")}>
+                    <p className="settings-card-note">
+                      {t("export_dialog.audio_excluded")}
+                    </p>
+                  </CardGroup>
                 ) : (
-                  <>
-                    <div className="export-row">
-                      <span className="settings-toggle-label">
-                        {t("export_dialog.audio_codec")}
-                      </span>
-                      <AppSelect
-                        className="export-select"
+                  <CardGroup className="settings-section" ariaLabel={t("export_dialog.cat_audio")}>
+                    <CardGroupRow label={t("export_dialog.audio_codec")}>
+                      <SegmentedControl<AudioCodecId>
                         ariaLabel={t("export_dialog.audio_codec")}
                         value={settings.audio.codec}
-                        onValueChange={(v) =>
+                        onValueChange={(codec) =>
                           patch({
-                            audio: { ...settings.audio, codec: v as AudioCodecId },
+                            audio: { ...settings.audio, codec },
                           })
                         }
-                        options={audioCodecsForContainer(settings.container).map(
-                          (c) => ({ value: c, label: c.toUpperCase() }),
-                        )}
+                        options={audioCodecsForContainer(settings.container).map((c) => ({
+                          value: c,
+                          label: c.toUpperCase(),
+                        }))}
                       />
-                    </div>
-                    <div className="export-row">
-                      <span className="settings-toggle-label">
-                        {t("export_dialog.audio_bitrate")}
-                      </span>
+                    </CardGroupRow>
+
+                    <CardGroupRow label={t("export_dialog.audio_bitrate")}>
                       <AppSelect
                         className="export-select"
                         ariaLabel={t("export_dialog.audio_bitrate")}
@@ -1295,25 +1369,26 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                           label: `${b / 1000} kbps`,
                         }))}
                       />
-                    </div>
-                    <div className="export-row">
-                      <span className="settings-toggle-label">
-                        {t("export_dialog.audio_channels")}
-                      </span>
-                      <AppSelect
-                        className="export-select"
+                    </CardGroupRow>
+
+                    <CardGroupRow label={t("export_dialog.audio_channels")}>
+                      <SegmentedControl<string>
                         ariaLabel={t("export_dialog.audio_channels")}
-                        value={String(settings.audio.channels ?? "")}
+                        value={
+                          settings.audio.channels == null
+                            ? "comp"
+                            : String(settings.audio.channels)
+                        }
                         onValueChange={(v) =>
                           patch({
                             audio: {
                               ...settings.audio,
-                              channels: v ? Number(v) : null,
+                              channels: v === "comp" ? null : Number(v),
                             },
                           })
                         }
                         options={[
-                          { value: "", label: t("export_dialog.follow_comp") },
+                          { value: "comp", label: t("export_dialog.follow_comp") },
                           ...AUDIO_CHANNELS.map((c) => ({
                             value: String(c),
                             label:
@@ -1323,33 +1398,34 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                           })),
                         ]}
                       />
-                    </div>
-                    <div className="export-row">
-                      <span className="settings-toggle-label">
-                        {t("export_dialog.audio_sample_rate")}
-                      </span>
-                      <AppSelect
-                        className="export-select"
+                    </CardGroupRow>
+
+                    <CardGroupRow label={t("export_dialog.audio_sample_rate")}>
+                      <SegmentedControl<string>
                         ariaLabel={t("export_dialog.audio_sample_rate")}
-                        value={String(settings.audio.sampleRate ?? "")}
+                        value={
+                          settings.audio.sampleRate == null
+                            ? "comp"
+                            : String(settings.audio.sampleRate)
+                        }
                         onValueChange={(v) =>
                           patch({
                             audio: {
                               ...settings.audio,
-                              sampleRate: v ? Number(v) : null,
+                              sampleRate: v === "comp" ? null : Number(v),
                             },
                           })
                         }
                         options={[
-                          { value: "", label: t("export_dialog.follow_comp") },
+                          { value: "comp", label: t("export_dialog.follow_comp") },
                           ...AUDIO_SAMPLE_RATES.map((r) => ({
                             value: String(r),
                             label: `${(r / 1000).toFixed(1)} kHz`,
                           })),
                         ]}
                       />
-                    </div>
-                  </>
+                    </CardGroupRow>
+                  </CardGroup>
                 )}
               </div>
 
@@ -1360,21 +1436,28 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                 hidden={category !== "subtitle"}
                 className="settings-pane"
               >
-                <div className="settings-pane-title">
-                  {t("export_dialog.cat_subtitle")}
-                </div>
-                <p className="settings-blurb">
-                  {t("export_dialog.subtitle_placeholder")}
-                </p>
+                <PageHeader
+                  title={t("export_dialog.cat_subtitle")}
+                  description={t("export_dialog.page_desc_subtitle")}
+                />
+                <CardGroup className="settings-section" ariaLabel={t("export_dialog.cat_subtitle")}>
+                  <p className="settings-card-note">
+                    {t("export_dialog.subtitle_placeholder")}
+                  </p>
+                </CardGroup>
               </div>
             </>
           )}
         </div>
       </div>
 
-      {compatibilityIssue && <p role="alert" className="settings-warn export-validation-hint">{t('export_presets.invalid', { reason: compatibilityIssue })}</p>}
+      {compatibilityIssue && (
+        <p role="alert" className="settings-warn export-validation-hint">
+          {t("export_presets.invalid", { reason: compatibilityIssue })}
+        </p>
+      )}
       <div className="export-footer">
-        <Button size="lg" onClick={onCancel}>
+        <Button variant="secondary" size="lg" onClick={onCancel}>
           {t("export_dialog.cancel")}
         </Button>
         <Button
@@ -1393,29 +1476,31 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
         onClose={() => setConfirmExperimental(false)}
         panelClassName="settings-panel export-experimental-confirm"
       >
-        <div className="settings-body">
-          <div className="settings-card">
-            <p className="settings-blurb">
-              {t("export_dialog.experimental_body")}
-            </p>
-            <ul className="export-experimental-points">
-              <li>{t("export_dialog.experimental_point_preview")}</li>
-              <li>{t("export_dialog.experimental_point_slow")}</li>
-              <li>{t("export_dialog.experimental_point_reliability")}</li>
-            </ul>
-            <div className="export-actions">
-              <Button size="lg" onClick={() => setConfirmExperimental(false)}>
-                {t("export_dialog.cancel")}
-              </Button>
-              <Button
-                variant="default"
-                size="lg"
-                onClick={() => void doExport()}
-              >
-                {t("export_dialog.experimental_proceed")}
-              </Button>
+        <div className="settings-body export-experimental-body">
+          <CardGroup>
+            <div className="settings-card-body">
+              <p className="settings-blurb">
+                {t("export_dialog.experimental_body")}
+              </p>
+              <ul className="export-experimental-points">
+                <li>{t("export_dialog.experimental_point_preview")}</li>
+                <li>{t("export_dialog.experimental_point_slow")}</li>
+                <li>{t("export_dialog.experimental_point_reliability")}</li>
+              </ul>
             </div>
-          </div>
+          </CardGroup>
+        </div>
+        <div className="export-footer">
+          <Button variant="secondary" size="lg" onClick={() => setConfirmExperimental(false)}>
+            {t("export_dialog.cancel")}
+          </Button>
+          <Button
+            variant="default"
+            size="lg"
+            onClick={() => void doExport()}
+          >
+            {t("export_dialog.experimental_proceed")}
+          </Button>
         </div>
       </AppDialog>
     )}

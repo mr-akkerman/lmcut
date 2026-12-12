@@ -551,11 +551,11 @@
   margin-bottom: 0;
 }
 
-/* --- Sidebar (nav) variant of the settings dialog -------------------- */
+/* --- Sidebar (nav) variant of settings / export dialogs -------------- */
 /*
- * Only SettingsPanel opts in, via `.settings-panel--nav`. The bare
- * `.settings-panel` chrome (shared with Export / close-guard / progress)
- * keeps its 560px width + single-column body untouched.
+ * SettingsPanel and ExportSettingsDialog opt in via `.settings-panel--nav`
+ * paired with `.settings-panel--prefs`. Bare `.settings-panel` dialogs keep
+ * the single-column body chrome.
  */
 .settings-panel--nav {
   width: min(var(--dialog-width-settings), calc(100vw - calc(32 * var(--ui-px))));
@@ -582,52 +582,6 @@
   border-right: 1px solid var(--border-soft);
 }
 
-.settings-nav-item {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--ui-px));
-  min-width: 0;
-  max-width: 100%;
-  appearance: none;
-  border: none;
-  background: transparent;
-  border-radius: var(--radius-control);
-  padding: calc(7 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-size: var(--font-size-label);
-  font-weight: 500;
-  text-align: left;
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-
-.settings-nav-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settings-nav-item:hover {
-  color: var(--foreground);
-}
-
-.settings-nav-item.is-active {
-  background: var(--selection-bg);
-  box-shadow: inset 3px 0 0 var(--primary);
-  color: var(--accent-foreground);
-}
-
-.settings-nav-item:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-
-/* Stream-excluded category (export dialog: Video when audio-only, Audio when
- * video-only) — dimmed but still navigable; its pane shows an "excluded" note. */
-.settings-nav-item.is-dim {
-  opacity: 0.45;
-}
-
 .settings-content {
   flex: 1 1 auto;
   min-width: 0;
@@ -639,15 +593,6 @@
 
 .settings-pane > :first-child {
   margin-top: 0;
-}
-
-.settings-pane-title {
-  margin: 0 0 calc(14 * var(--ui-px));
-  padding-bottom: calc(8 * var(--ui-px));
-  font-size: var(--font-size-heading);
-  font-weight: 700;
-  color: var(--foreground);
-  border-bottom: 1px solid var(--border-soft);
 }
 
 /*
@@ -1004,11 +949,7 @@
 .settings-model-candidate > strong { font-size: var(--font-size-label); }
 .settings-model-swap { display: flex; justify-content: center; color: var(--muted-foreground); }
 
-/* --- Preferences (SettingsPanel): floating sidebar, grouped SidebarRows, CardGroups --- */
-/*
- * Only SettingsPanel opts in, via `.settings-panel--prefs`. Export reuses the
- * nav dialog chrome above and keeps it.
- */
+/* --- Floating sidebar + CardGroup layout (SettingsPanel & ExportSettingsDialog) --- */
 .settings-panel--prefs {
   width: min(var(--dialog-width-preferences), calc(100vw - calc(32 * var(--ui-px))));
   background: var(--background);

@@ -838,20 +838,35 @@ Transcription, Video understanding). Справа открытая страни�
 7. **Video understanding:** VLM-модель и секция параметров анализа (`CardGroup`: Sample fps и
    Focus на `SegmentedControl`).
 
-### 5.4 Export settings (внутренняя структура)
-- **Сайдбар:** General, Video, Audio, Subtitle.
-- **General:** Filename, Location, Range (Full / Marked / Custom In–Out), Content
-  (Video / Audio), движок (Auto / Native / WebCodecs).
+### 5.4 Export settings (`panels/ExportSettingsDialog.tsx`, `panels/ExportPanel.tsx`, `settings/ExportPresets.tsx`)
+Собирается по тому же шаблону, что и Settings (ADR 0170): плавающий скруглённый сайдбар
+(`.settings-sidebar`), вкладки-строки `SidebarRow` со значками (отключённые потоки приглушены,
+но открываются с пояснением), заголовок страницы с однострочным описанием, секции `CardGroup` /
+`CardGroupRow` на фоне `--background`, `SegmentedControl` для одиночного выбора, `AppSwitch` для
+включателей и закреплённый футер Cancel / Export. Меню пресетов (`ExportPresetControl`) остаётся
+в шапке диалога; диалоги имени пресета и подтверждения 10-битного экспорта используют тот же
+карточный шаблон с `CardGroup` и закреплённым футером.
+- **Сайдбар:** General, Video, Audio, Subtitle (вертикальный `tablist` со значками).
+- **General:**
+  - Output (`CardGroup`): Filename, Location, статус конфликта имени, «Automatically overwrite…»
+    (`AppSwitch`), Container (`SegmentedControl`);
+  - Export range (`CardGroup`): Range (`SegmentedControl`: Whole project / In-out range / Custom),
+    поля In / Out (`AppTimecodeField`);
+  - Export content (`CardGroup`): Include video и Include audio (`AppSwitch`).
 - **Video:**
-  - Container, Codec, профили ProRes / DNxHR, Resolution, FPS (Follow comp);
-  - Bit depth (10-bit experimental, с отдельным предупреждающим диалогом);
-  - Quality (Low / Medium / High / Custom);
-  - Rate mode (Quality / CBR / VBR), Target / Max bitrate, Buffer;
-  - Keyframe interval, Speed preset, Encoder (Auto / HW / Software).
-- **Audio:** Codec, Bitrate, Sample rate, Channels.
-- **Subtitle:** подключение субтитров.
-- **После старта:** окно Export с фазами Prepare / Encode, кнопками Cancel / Retry /
-  Reveal / Play и техническими деталями.
+  - Format (`CardGroup`): Resolution и Frame rate (`AppSelect`), Codec, профили ProRes / DNxHR и
+    Bit depth (`SegmentedControl`; 10-bit experimental с предупреждением и диалогом подтверждения);
+  - Bitrate & quality (`CardGroup`): Rate control и Quality (`SegmentedControl`), Target / Max
+    bitrate, Buffer или CRF (`AppNumberField`);
+  - Encoder (`CardGroup`): Encoder engine, Decode engine (общий с Settings → General → Preview),
+    Video encoder, Encoder preset и Keyframe interval (`SegmentedControl`).
+- **Audio:** `CardGroup` — Audio codec, Channels и Sample rate (`SegmentedControl`), Audio bitrate
+  (`AppSelect`).
+- **Subtitle:** `CardGroup` с заглушкой будущего экспорта субтитров.
+- **После старта (`ExportPanel`):** модальный лист на `--background` с карточками `CardGroup` для
+  фазы и прогресс-бара, предупреждения об ошибке, итогового файла (со встроенным переименованием
+  при повторе) и раскрывающихся технических подробностей, плюс закреплённый футер Cancel / Retry /
+  Discard / Open settings / Reveal / Play / Dismiss.
 
 ---
 

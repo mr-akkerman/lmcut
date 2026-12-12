@@ -1,27 +1,8 @@
-
-
-/* Two side-by-side "include" checkboxes in the export dialog's General pane. */
-.export-content-checks {
-  display: flex;
-  align-items: center;
-  gap: calc(18 * var(--ui-px));
-}
-
-.export-check {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(6 * var(--ui-px));
-  cursor: pointer;
-  font-size: var(--font-size-label);
-  color: var(--foreground);
-}
-
-
-
-
-
-
-
+/* Export settings, preset naming, experimental confirmation, and progress
+ * dialogs. Shares `.settings-panel--prefs` (floating sidebar + CardGroup rows
+ * on `--background`) with SettingsPanel; compound `.settings-panel.export-*`
+ * selectors outrank `.settings-panel` because export.css imports before
+ * settings.css. */
 
 .export-panel {
   position: fixed;
@@ -55,15 +36,36 @@
   font-family: inherit;
 }
 
-/* Compact the reused settings-panel skin down to a confirmation size. Compound
-   selector on purpose: export.css is imported before settings.css, so a lone
-   .export-experimental-confirm loses the width to .settings-panel. */
-.settings-panel.export-experimental-confirm {
+/* Compact secondary export dialogs (10-bit confirmation, preset naming) use
+   the same `--background` + `CardGroup` + pinned footer layout as Settings. */
+.settings-panel.export-experimental-confirm,
+.settings-panel.export-preset-name {
   width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));
+  background: var(--background);
+}
+
+.settings-panel.export-experimental-confirm > header,
+.settings-panel.export-preset-name > header,
+.settings-panel.export-progress-panel > header {
+  padding: calc(14 * var(--ui-px)) calc(18 * var(--ui-px));
+  background: var(--background);
+}
+
+.export-dialog-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.export-experimental-body,
+.export-preset-name-body {
+  padding: calc(18 * var(--ui-px)) calc(20 * var(--ui-px));
+  background: var(--background);
 }
 
 .export-experimental-points {
-  margin: 0 0 calc(12 * var(--ui-px));
+  margin: 0;
   padding-left: calc(18 * var(--ui-px));
   font-size: var(--font-size-body);
   color: var(--muted-foreground);
@@ -74,19 +76,7 @@
   margin: calc(4 * var(--ui-px)) 0;
 }
 
-/* Export settings dialog — reuses the settings popup chrome
- * (.settings-panel / .settings-body / .settings-card inside AppDialog);
- * these rules style the per-field label/control rows + footer actions. */
-.export-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(12 * var(--ui-px));
-  padding: calc(7 * var(--ui-px)) 0;
-}
-
-/* Export-dialog context: AppSelect triggers here keep the wide field
- * footprint native selects had (.app-select carries the shared skin). */
+/* Export-dialog context: AppSelect triggers keep a comfortable wide footprint. */
 .export-select {
   min-width: calc(180 * var(--ui-px));
 }
@@ -97,25 +87,16 @@
   gap: calc(6 * var(--ui-px));
 }
 
-.export-estimate {
-  margin: calc(14 * var(--ui-px)) 0 0;
-  font-size: var(--font-size-label);
-  font-weight: 500;
-  color: var(--color-gray-300);
-}
-
-.export-path-row {
-  align-items: flex-start;
-}
-
 .export-path {
   display: flex;
   align-items: center;
   gap: calc(8 * var(--ui-px));
+  max-width: 100%;
 }
 
 .export-path-input {
   width: calc(220 * var(--ui-px));
+  max-width: 100%;
   text-align: left;
   font-size: var(--font-size-caption);
 }
@@ -124,36 +105,45 @@
   display: flex;
   align-items: center;
   gap: calc(6 * var(--ui-px));
+  max-width: 100%;
 }
 
 .export-filename-input {
   width: calc(180 * var(--ui-px));
+  max-width: 100%;
   text-align: left;
 }
 
+.export-readout-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+/* Inset status / warning bands inside CardGroup sections. */
 .export-path-status {
-  margin: calc(4 * var(--ui-px)) 0 calc(12 * var(--ui-px));
+  padding: calc(10 * var(--ui-px)) 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-caption);
   line-height: 1.5;
-  text-align: right;
+}
+
+.app-card-group > :not([hidden]) ~ .export-path-status:not([hidden]),
+.app-card-group > :not([hidden]) ~ .export-card-callout:not([hidden]) {
+  border-top: 1px solid var(--border-soft);
 }
 
 .export-path-status-line {
   display: flex;
   align-items: baseline;
-  justify-content: flex-end;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: calc(4 * var(--ui-px)) calc(8 * var(--ui-px));
 }
 
 .export-path-status p {
   margin: 0;
-}
-
-.export-path-status .export-check {
-  margin-top: calc(8 * var(--ui-px));
-  font-size: var(--font-size-body);
 }
 
 .export-use-name {
@@ -164,7 +154,18 @@
   text-align: right;
 }
 
+.export-card-callout {
+  padding: calc(10 * var(--ui-px)) 0;
+}
 
+.export-card-callout > .settings-warn,
+.export-card-callout > .settings-error {
+  margin: 0;
+}
+
+.export-card-callout > .settings-warn + .settings-warn {
+  margin-top: calc(8 * var(--ui-px));
+}
 
 .export-actions {
   display: flex;
@@ -175,36 +176,39 @@
   border-top: 1px solid var(--border-soft);
 }
 
-/* Pinned footer for the export dialog — sits below the scrolling
- * `.settings-layout` (flex sibling, not inside it), so Cancel/Export stay
- * reachable regardless of scroll position. */
+/* Pinned footer for export dialogs — flex sibling below the scrolling body so
+   actions stay reachable regardless of scroll position. */
 .export-footer {
   flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: calc(8 * var(--ui-px));
-  padding: calc(12 * var(--ui-px)) calc(16 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(18 * var(--ui-px));
+  background: var(--background);
   border-top: 1px solid var(--border-soft);
 }
 
-
-
-
-/* Status, destination, optional details, fixed actions. Independent of the
- * settings form's card and row spacing. */
+/* Progress dialog (`ExportPanel`): CardGroup blocks on `--background` with a
+   pinned action footer. */
 .settings-panel.export-progress-panel {
   width: min(calc(480 * var(--ui-px)), calc(100vw - calc(32 * var(--ui-px))));
+  background: var(--background);
 }
 
 .export-progress-body {
   min-height: 0;
   overflow-y: auto;
-  padding: calc(20 * var(--ui-px));
+  padding: calc(18 * var(--ui-px)) calc(20 * var(--ui-px));
   display: flex;
   flex-direction: column;
-  gap: calc(16 * var(--ui-px));
+  gap: calc(12 * var(--ui-px));
+  background: var(--background);
   font-size: var(--font-size-body);
   line-height: 1.5;
+}
+
+.export-work-inner {
+  padding: calc(14 * var(--ui-px)) 0;
 }
 
 .export-phase-row {
@@ -235,7 +239,7 @@
 }
 
 .export-progress-detail {
-  margin: calc(8 * var(--ui-px)) 0 0;
+  margin: calc(6 * var(--ui-px)) 0 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
   font-variant-numeric: tabular-nums;
@@ -247,22 +251,39 @@
   user-select: text;
 }
 
+.export-destination-summary {
+  padding: calc(12 * var(--ui-px)) 0;
+}
+
 .export-output-name {
-  margin: calc(4 * var(--ui-px)) 0;
+  margin: 0 0 calc(2 * var(--ui-px));
   font-size: var(--font-size-label);
   font-weight: 500;
+  color: var(--foreground);
   overflow-wrap: anywhere;
 }
 
 .export-output-directory {
   margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-caption);
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
+}
+
+.export-failure-card {
+  padding-top: calc(12 * var(--ui-px));
+  padding-bottom: calc(12 * var(--ui-px));
 }
 
 .export-failure {
   padding-left: calc(12 * var(--ui-px));
   border-left: calc(2 * var(--ui-px)) solid var(--warning);
+}
+
+.export-error-details-card {
+  padding-top: calc(10 * var(--ui-px));
+  padding-bottom: calc(10 * var(--ui-px));
 }
 
 .export-error-details {
@@ -299,7 +320,8 @@
 }
 
 .export-rename {
-  margin-top: calc(8 * var(--ui-px));
+  padding: calc(10 * var(--ui-px)) 0;
+  border-top: 1px solid var(--border-soft);
 }
 
 .export-rename > button {
@@ -313,22 +335,33 @@
   margin-top: calc(8 * var(--ui-px));
 }
 
+.export-rename-field label {
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
 .export-rename-field p {
   margin: 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-caption);
 }
 
-.export-action-error {
+/* Recessed inputs inside export CardGroups match `.settings-panel--prefs`. */
+.export-progress-panel .app-card-group .app-input,
+.export-preset-name .app-card-group .app-input {
+  background: var(--surface-sunken);
+}
+
+.settings-error.export-action-error {
   margin: 0;
-  color: var(--destructive);
   overflow-wrap: anywhere;
 }
 
 .export-progress-panel .progress-track {
   height: calc(6 * var(--ui-px));
   margin-top: calc(10 * var(--ui-px));
-  border-radius: var(--radius-control);
+  border-radius: 999px;
   overflow: hidden;
 }
 
@@ -362,6 +395,7 @@
   flex-wrap: wrap;
   margin: 0;
   padding: calc(12 * var(--ui-px)) calc(20 * var(--ui-px));
+  background: var(--background);
 }
 
 /* Preset menus share the heading row without occupying space in the form. */
@@ -371,11 +405,10 @@
 .export-preset-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .export-preset-modified, .export-preset-trigger > svg { flex-shrink: 0; }
 .export-preset-modified { color: var(--muted-foreground); font-size: var(--font-size-caption); }
-.export-preset-actions { display: flex; flex-wrap: wrap; gap: calc(8 * var(--ui-px)); margin-top: calc(8 * var(--ui-px)); }
-.export-preset-name { max-width: min(calc(480 * var(--ui-px)), 95vw); }
-.export-preset-name-count { margin: calc(4 * var(--ui-px)) 0 0; text-align: right; color: var(--muted-foreground); font-size: var(--font-size-caption); }
+.export-preset-name-field { display: flex; flex-direction: column; gap: calc(4 * var(--ui-px)); width: 100%; }
+.export-preset-name-count { margin: 0; text-align: right; color: var(--muted-foreground); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
 .export-preset-name-tooltip { max-width: min(calc(360 * var(--ui-px)), var(--available-width)); padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px)); background: var(--card); border: 1px solid var(--border-soft); border-radius: var(--radius-control); box-shadow: var(--shadow-menu); color: var(--foreground); font-size: var(--font-size-body); white-space: normal; overflow-wrap: anywhere; }
-.export-validation-hint { padding: calc(8 * var(--ui-px)) calc(20 * var(--ui-px)); }
+.settings-warn.export-validation-hint { margin: 0 calc(18 * var(--ui-px)) calc(12 * var(--ui-px)); }
 
 .export-preset-menu { width: calc(320 * var(--ui-px)); min-width: 0; max-width: min(var(--available-width), calc(100vw - calc(24 * var(--ui-px)))); }
 .export-preset-menu .app-menu-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

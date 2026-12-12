@@ -1,13 +1,14 @@
 import { useId, useState } from "react";
-import { AppInput } from "../components/AppInput";
-import { AppIcon } from "../components/AppIcon";
-import { LoaderCircle } from "lucide-react";
-import { resourceFailureReason } from '../../shared/export-resources';
+import { LoaderCircleIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AppDialog } from "../components/AppDialog";
+import { AppIcon } from "../components/AppIcon";
+import { AppInput } from "../components/AppInput";
+import { CardGroup } from "../components/CardGroup";
 import { Button } from "@/components/ui/button";
 import { rendererOS, type RendererOS } from "@/platform";
+import { resourceFailureReason } from "../../shared/export-resources";
 import { isResourceCapacityError } from "../../shared/resource-policy";
 import { isFfmpegStallError } from "../../shared/ffmpeg-stall";
 
@@ -124,57 +125,108 @@ export function ExportPanel({
       panelClassName="settings-panel export-progress-panel">
       <div className="export-progress-body">
         {!dismissable && (
-          <section className="export-work" aria-label={phase}>
-            <div className="export-phase-row">
-              <p className="export-progress-status" role="status">
-                {percent === undefined && <span className="export-wait" role="progressbar" aria-label={phase}>
-                  <AppIcon icon={LoaderCircle} size="body" className="export-spinner" aria-hidden />
-                </span>}
-                {phase}
-              </p>
-              {percent !== undefined && <span className="export-percent">{percent}%</span>}
+          <CardGroup className="export-work" ariaLabel={phase}>
+            <div className="export-work-inner">
+              <div className="export-phase-row">
+                <p className="export-progress-status" role="status">
+                  {percent === undefined && (
+                    <span className="export-wait" role="progressbar" aria-label={phase}>
+                      <AppIcon icon={LoaderCircleIcon} size="body" className="export-spinner" aria-hidden />
+                    </span>
+                  )}
+                  {phase}
+                </p>
+                {percent !== undefined && <span className="export-percent">{percent}%</span>}
+              </div>
+              {percent !== undefined && (
+                <div
+                  className="progress-track"
+                  role="progressbar"
+                  aria-label={phase}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={percent}
+                >
+                  <div className="progress-fill" style={{ width: `${percent}%` }} />
+                </div>
+              )}
             </div>
-            {percent !== undefined && <div className="progress-track"
-              role="progressbar" aria-label={phase} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-              <div className="progress-fill" style={percent === undefined ? undefined : { width: `${percent}%` }} />
-            </div>}
-          </section>
+          </CardGroup>
         )}
         {!cancelling && state.kind === "error" && (
-          <div className="export-failure" role="alert">
-            <p className="export-progress-status">{resourceError ? t(resourceMessage) : stalled ? t("export.encoder_stalled")
-              : t(retryable ? "export.retry_hint" : "export.failure_hint")}</p>
-            {resourceError && retryable && <p className="export-progress-detail">{t("export.retry_hint")}</p>}
-            {stalled && <p className="export-progress-detail">{t(retryable ? "export.retry_hint" : "export.encoder_stalled_hint")}</p>}
-          </div>
+          <CardGroup className="export-failure-card">
+            <div className="export-failure" role="alert">
+              <p className="export-progress-status">
+                {resourceError
+                  ? t(resourceMessage)
+                  : stalled
+                    ? t("export.encoder_stalled")
+                    : t(retryable ? "export.retry_hint" : "export.failure_hint")}
+              </p>
+              {resourceError && retryable && (
+                <p className="export-progress-detail">{t("export.retry_hint")}</p>
+              )}
+              {stalled && (
+                <p className="export-progress-detail">
+                  {t(retryable ? "export.retry_hint" : "export.encoder_stalled_hint")}
+                </p>
+              )}
+            </div>
+          </CardGroup>
         )}
         {filename && (
-          <div className="export-destination">
-            <p className="export-output-name">{filename}</p>
-            {directory && <p className="export-output-directory">{directory}</p>}
+          <CardGroup className="export-destination">
+            <div className="export-destination-summary">
+              <p className="export-output-name">{filename}</p>
+              {directory && <p className="export-output-directory">{directory}</p>}
+            </div>
             {retryable && (
               <div className="export-rename">
-                <Button variant="ghost" size="sm" aria-expanded={renaming} aria-controls={renameId}
-                  disabled={pendingAction} onClick={() => { setRenaming(!renaming); setRetryFilename(filename); }}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={renaming}
+                  aria-controls={renameId}
+                  disabled={pendingAction}
+                  onClick={() => {
+                    setRenaming(!renaming);
+                    setRetryFilename(filename);
+                  }}
+                >
                   {t(renaming ? "export.keep_filename" : "export.change_filename")}
                 </Button>
-                {renaming && <div id={renameId} className="export-rename-field">
-                  <label htmlFor={`${renameId}-input`}>{t("export.new_filename")}</label>
-                  <AppInput id={`${renameId}-input`} value={retryFilename} onValueChange={setRetryFilename}
-                    disabled={pendingAction} aria-describedby={`${renameId}-hint`} autoFocus />
-                  <p id={`${renameId}-hint`}>{t("export.filename_hint")}</p>
-                </div>}
+                {renaming && (
+                  <div id={renameId} className="export-rename-field">
+                    <label htmlFor={`${renameId}-input`}>{t("export.new_filename")}</label>
+                    <AppInput
+                      id={`${renameId}-input`}
+                      value={retryFilename}
+                      onValueChange={setRetryFilename}
+                      mono
+                      disabled={pendingAction}
+                      aria-describedby={`${renameId}-hint`}
+                      autoFocus
+                    />
+                    <p id={`${renameId}-hint`}>{t("export.filename_hint")}</p>
+                  </div>
+                )}
               </div>
             )}
-          </div>
+          </CardGroup>
         )}
         {!cancelling && state.kind === "error" && (
-          <details className="export-error-details">
-            <summary>{t("export.technical_details")}</summary>
-            <pre>{actionError || state.detail}</pre>
-          </details>
+          <CardGroup className="export-error-details-card">
+            <details className="export-error-details">
+              <summary>{t("export.technical_details")}</summary>
+              <pre>{actionError || state.detail}</pre>
+            </details>
+          </CardGroup>
         )}
-        {!cancelling && actionError && <p className="export-action-error" role="alert">{t("export.action_failed")}</p>}
+        {!cancelling && actionError && (
+          <p className="settings-error export-action-error" role="alert">
+            {t("export.action_failed")}
+          </p>
+        )}
       </div>
       {!cancelling && (state.onCancel || dismissable) && (
         <div className="export-actions export-progress-footer">

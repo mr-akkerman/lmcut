@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Tooltip } from '@base-ui/react/tooltip';
-import { Check, ChevronDown } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon } from 'lucide-react';
 import { AppIcon } from '../components/AppIcon';
 import { AppMenuPositioner } from '../components/PopupPositioner';
 import type { AppSettingsPatch } from '../../shared/app-settings';
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { AppDialog } from '../components/AppDialog';
 import { AppInput } from '../components/AppInput';
+import { CardGroup, CardGroupRow } from '../components/CardGroup';
 import { Button } from '../components/ui/button';
 import { setAppSettings, useAppSettingsLoaded, useAppSettingsStore } from './appSettingsStore';
 import { type CompDims, type ExportSettings } from '../../shared/exportSettings';
@@ -56,6 +57,7 @@ function NameDialog({ initialName = '', excludeId, onSave, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
+  const inputId = useId();
   const countId = useId();
   const duplicate = exportPresetLibrary(prefs).some(p => p.id !== excludeId
     && exportPresetNameKey(exportPresetLabel(p, t)) === exportPresetNameKey(name));
@@ -67,14 +69,26 @@ function NameDialog({ initialName = '', excludeId, onSave, onClose }: {
     finally { pending.current = false; setBusy(false); }
   }
   return <AppDialog title={t('export_presets.name')} onClose={busy ? undefined : onClose} panelClassName="settings-panel export-preset-name">
-    <form className="settings-body settings-card" onSubmit={e => { e.preventDefault(); void save(); }}>
-      <AppInput ariaLabel={t('export_presets.name')} aria-describedby={countId} value={name} onValueChange={setName} maxLength={EXPORT_PRESET_NAME_LIMIT} autoFocus disabled={busy} />
-      <p id={countId} className="export-preset-name-count">{name.length}/{EXPORT_PRESET_NAME_LIMIT}</p>
-      {duplicate && <p role="alert" className="settings-warn">{t('export_presets.duplicate_name')}</p>}
-      {error && <p role="alert" className="settings-warn">{error}</p>}
-      <div className="export-preset-actions">
-        <Button type="button" disabled={busy} onClick={onClose}>{t('export_dialog.cancel')}</Button>
-        <Button type="submit" disabled={busy || duplicate || !name.trim()}>{t('export_presets.save')}</Button>
+    <form className="export-dialog-form" onSubmit={e => { e.preventDefault(); void save(); }}>
+      <div className="settings-body export-preset-name-body">
+        <CardGroup>
+          <CardGroupRow stacked label={t('export_presets.name')} htmlFor={inputId}>
+            <div className="export-preset-name-field">
+              <AppInput id={inputId} ariaLabel={t('export_presets.name')} aria-describedby={countId} value={name} onValueChange={setName} maxLength={EXPORT_PRESET_NAME_LIMIT} autoFocus disabled={busy} />
+              <p id={countId} className="export-preset-name-count">{name.length}/{EXPORT_PRESET_NAME_LIMIT}</p>
+            </div>
+          </CardGroupRow>
+          {(duplicate || error) && (
+            <div className="export-card-callout">
+              {duplicate && <p role="alert" className="settings-warn">{t('export_presets.duplicate_name')}</p>}
+              {error && <p role="alert" className="settings-warn">{error}</p>}
+            </div>
+          )}
+        </CardGroup>
+      </div>
+      <div className="export-footer">
+        <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={onClose}>{t('export_dialog.cancel')}</Button>
+        <Button type="submit" variant="default" size="lg" disabled={busy || duplicate || !name.trim()}>{t('export_presets.save')}</Button>
       </div>
     </form>
   </AppDialog>;
@@ -91,7 +105,7 @@ function PresetMenu({ library, active, caption, modified, defaultId, disabled, d
       <Menu.Trigger className="app-select export-preset-trigger" aria-label={t('export_presets.preset')} disabled={disabled}>
         <span ref={labelRef} className="export-preset-label">{caption}</span>
         {modified && <span className="export-preset-modified">{t('export_presets.modified_badge')}</span>}
-        <AppIcon icon={ChevronDown} size="caption" aria-hidden />
+        <AppIcon icon={ChevronDownIcon} size="caption" aria-hidden />
       </Menu.Trigger>
     }</PresetNameTooltip>
     <Menu.Portal><AppMenuPositioner align="start" sideOffset={4} className="app-popup-positioner">
@@ -102,7 +116,7 @@ function PresetMenu({ library, active, caption, modified, defaultId, disabled, d
               <Menu.GroupLabel className="menu-heading">{t(builtin ? 'export_presets.builtins' : 'export_presets.personal')}</Menu.GroupLabel>
               {library.filter(p => p.id.startsWith('builtin:') === builtin).map(p => <PresetNameTooltip key={p.id} text={exportPresetLabel(p, t)} side="right">{labelRef => <Menu.RadioItem
                 value={p.id} label={exportPresetLabel(p, t)} closeOnClick className="app-menu-item" onClick={() => onChoose(p)}>
-                <span className="app-menu-item-check" aria-hidden><Menu.RadioItemIndicator><AppIcon icon={Check} size="body" /></Menu.RadioItemIndicator></span>
+                <span className="app-menu-item-check" aria-hidden><Menu.RadioItemIndicator><AppIcon icon={CheckIcon} size="body" /></Menu.RadioItemIndicator></span>
                 <span ref={labelRef} className="app-menu-item-label">{exportPresetLabel(p, t)}</span>
                 {p.id === defaultId && <span className="export-preset-default">{t('export_presets.default_badge')}</span>}
               </Menu.RadioItem>}</PresetNameTooltip>)}

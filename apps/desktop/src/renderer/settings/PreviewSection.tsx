@@ -11,8 +11,12 @@ import {
   useDecodeComponentAvailable,
   useDecodeComponentReason,
 } from "./decodeComponentStore";
+import {
+  DECODE_ENGINE_DESC_KEYS,
+  decodeEngineSegmentOptions,
+  type DecodeEngineTier,
+} from "./decodeEngineOptions";
 
-type DecodeEngine = AppSettings["decode_engine"];
 type PlaybackResolution = AppSettings["playback_resolution"];
 
 /// "Preview" section of the General settings pane — the two dials that
@@ -33,14 +37,6 @@ export function PreviewSection({
   );
 }
 
-/// Per-engine one-liner shown as the row's active hint and each segment's
-/// tooltip.
-const ENGINE_DESC_KEYS: Record<DecodeEngine, string> = {
-  auto: "settings.decode_engine_auto_desc",
-  ffmpeg: "settings.decode_engine_ffmpeg_desc",
-  webcodecs: "settings.decode_engine_webcodecs_desc",
-};
-
 /// Decode engine single-select: Automatic / Standard / Lite. Disables Standard
 /// with the reason shown underneath when its native component isn't installed.
 function DecodeEngineControl({ onError }: { onError: (msg: string) => void }) {
@@ -51,7 +47,7 @@ function DecodeEngineControl({ onError }: { onError: (msg: string) => void }) {
 
   const hint = (
     <>
-      <span>{t(ENGINE_DESC_KEYS[engine])}</span>
+      <span>{t(DECODE_ENGINE_DESC_KEYS[engine])}</span>
       {!componentAvailable && (
         <span className="settings-row-subnote">
           {t("settings.decode_engine_unavailable", {
@@ -64,7 +60,7 @@ function DecodeEngineControl({ onError }: { onError: (msg: string) => void }) {
 
   return (
     <CardGroupRow label={t("settings.decode_engine")} hint={hint}>
-      <SegmentedControl<DecodeEngine>
+      <SegmentedControl<DecodeEngineTier>
         value={engine}
         ariaLabel={t("settings.decode_engine")}
         onValueChange={async (next) => {
@@ -75,28 +71,7 @@ function DecodeEngineControl({ onError }: { onError: (msg: string) => void }) {
             onError(String(err));
           }
         }}
-        options={[
-          {
-            value: "auto",
-            label: t("settings.decode_engine_auto"),
-            title: t("settings.decode_engine_auto_desc"),
-          },
-          {
-            value: "ffmpeg",
-            label: t("settings.decode_engine_ffmpeg"),
-            disabled: !componentAvailable,
-            title: componentAvailable
-              ? t("settings.decode_engine_ffmpeg_desc")
-              : t("settings.decode_engine_unavailable", {
-                  reason: componentReason ?? "",
-                }),
-          },
-          {
-            value: "webcodecs",
-            label: t("settings.decode_engine_webcodecs"),
-            title: t("settings.decode_engine_webcodecs_desc"),
-          },
-        ]}
+        options={decodeEngineSegmentOptions(t, componentAvailable, componentReason)}
       />
     </CardGroupRow>
   );

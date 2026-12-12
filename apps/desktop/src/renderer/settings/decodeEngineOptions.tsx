@@ -1,45 +1,46 @@
-// The decode-engine tier options (Automatic / Standard / Lite), shared by the
-// preview picker (SettingsPanel's PreviewSection radio cards) and the export
-// dialog so the two surfaces can't drift apart in wording or in the
-// grayed-with-reason pattern (spec decision 10: "preview's exact pattern").
+// Shared decode-engine tier options (`Automatic` / `Standard` / `Lite`) for
+// both Settings → General → Preview (`PreviewSection`) and Export → Video
+// (`ExportSettingsDialog`), so wording, tooltips, and the disabled-with-reason
+// pattern stay identical across both surfaces.
 import type { TFunction } from "i18next";
-import type { ReactNode } from "react";
-import type { AppSelectOption } from "../components/AppSelect";
+import type { AppSettings } from "../../shared/app-settings";
+import type { SegmentedControlOption } from "../components/SegmentedControl";
 
-function engineTag(t: TFunction, key: string): ReactNode {
-  return (
-    <span style={{ marginLeft: 6, fontSize: "var(--font-size-body)", color: "var(--muted-foreground)" }}>
-      {t(key)}
-    </span>
-  );
-}
+export type DecodeEngineTier = AppSettings["decode_engine"];
 
-export function decodeEngineOptions(
+/// Per-engine one-line description shown as the active row hint and each
+/// segment's tooltip.
+export const DECODE_ENGINE_DESC_KEYS: Record<DecodeEngineTier, string> = {
+  auto: "settings.decode_engine_auto_desc",
+  ffmpeg: "settings.decode_engine_ffmpeg_desc",
+  webcodecs: "settings.decode_engine_webcodecs_desc",
+};
+
+export function decodeEngineSegmentOptions(
   t: TFunction,
   componentAvailable: boolean,
-): AppSelectOption[] {
+  componentReason: string | null,
+): SegmentedControlOption<DecodeEngineTier>[] {
   return [
-    { value: "auto", label: t("settings.decode_engine_auto") },
+    {
+      value: "auto",
+      label: t("settings.decode_engine_auto"),
+      title: t("settings.decode_engine_auto_desc"),
+    },
     {
       value: "ffmpeg",
-      label: (
-        <>
-          {t("settings.decode_engine_ffmpeg")}
-          {engineTag(t, "settings.decode_engine_ffmpeg_tag")}
-          {!componentAvailable &&
-            ` — ${t("settings.decode_engine_unavailable_suffix")}`}
-        </>
-      ),
+      label: t("settings.decode_engine_ffmpeg"),
       disabled: !componentAvailable,
+      title: componentAvailable
+        ? t("settings.decode_engine_ffmpeg_desc")
+        : t("settings.decode_engine_unavailable", {
+            reason: componentReason ?? "",
+          }),
     },
     {
       value: "webcodecs",
-      label: (
-        <>
-          {t("settings.decode_engine_webcodecs")}
-          {engineTag(t, "settings.decode_engine_webcodecs_tag")}
-        </>
-      ),
+      label: t("settings.decode_engine_webcodecs"),
+      title: t("settings.decode_engine_webcodecs_desc"),
     },
   ];
 }
