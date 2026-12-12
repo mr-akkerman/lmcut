@@ -771,12 +771,13 @@
 }
 
 .screening-brief-place {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: calc(5 * var(--ui-px));
   height: calc(28 * var(--ui-px));
-  max-width: calc(220 * var(--ui-px));
+  max-width: min(calc(220 * var(--ui-px)), 48%);
   padding: 0 calc(10 * var(--ui-px));
   border: 1px solid var(--border-soft);
   border-radius: 999px;
@@ -816,6 +817,10 @@
   cursor: default;
 }
 
+.screening-brief-place > .app-icon {
+  flex: none;
+}
+
 .screening-brief-place-label {
   min-width: 0;
   overflow: hidden;
@@ -829,7 +834,7 @@
 
 .screening-brief-input {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: calc(64 * var(--ui-px));
   height: calc(28 * var(--ui-px));
   padding: 0 calc(4 * var(--ui-px));
   border: 0;
@@ -2101,6 +2106,8 @@
   color: var(--foreground);
 }
 
+/* Replies and question bodies stay selectable; brief/question titles live
+   inside the clickable `.brief-card-head` row button. */
 .brief-card-reply-text {
   user-select: text;
 }

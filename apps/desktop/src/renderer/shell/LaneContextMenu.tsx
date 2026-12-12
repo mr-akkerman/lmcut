@@ -39,8 +39,8 @@ export function LaneContextMenu({ at, onClose }: { at: LaneMenuAt; onClose: () =
               actionId="newBrief"
               onSelect={() => {
                 onClose();
-                // After the menu has handed focus back, so the popover's
-                // focus trap is not undone by it.
+                // Wait until the closing menu finishes handing focus back so
+                // it does not pull focus off the inline brief bar's input.
                 requestAnimationFrame(() => openBriefComposer({ anchor: at.inRange ? "range" : "frame" }));
               }}
             />

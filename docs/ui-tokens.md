@@ -76,8 +76,8 @@ rule and 10% wash of a reply, the status text of a taken brief or a question,
 the selected outline of a question row or the border of an agent's checkpoint
 (45% mixed into `--border-soft`), and Versions' line saying Restore is
 unavailable while an agent session holds the history. The lane strip's Changes
-row uses the review hues; its selected range is `--review-focus` (12% fill, 60%
-hairline); its playhead is `--ring`.
+row uses the review hues; its selected range is `--primary` (16% fill, `--primary`
+edge hairlines); its playhead is `--ring`.
 
 One-off categorical palettes (log category pills, kind badges, motif status
 badges) may stay literal or use the pinned `--color-*` shades; promote to a role
@@ -177,9 +177,10 @@ saved values read as `1080p-standard`; invalid writes are rejected. Recipes in
   sizes (Editing's drawer, inspector and timeline, in `shell.json`) persist in
   baseline units, so a dragged size keeps its proportion across themes.
 - Component-local custom properties stay in their component's CSS and are not
-  roles: the lane strip's row heights (`--lane-ruler`, `--lane-briefs`,
-  `--lane-edit`, `--lane-changes` on `.screening-lane-strip`) are `--ui-px`
-  multiples shared by the row heads and the rows.
+  roles: the lane strip's row heights (`--lane-ruler`, `--lane-markers`,
+  `--lane-briefs`, `--lane-film`, `--lane-audio`, `--lane-changes` on
+  `.screening-lane-strip`) are `--ui-px` multiples shared by the row heads and
+  the rows.
 - Never themed: composition and time-axis coordinates, render tiles, stroke
   widths, borders, shadows, native window chrome. No global zoom on canvas or
   timeline.

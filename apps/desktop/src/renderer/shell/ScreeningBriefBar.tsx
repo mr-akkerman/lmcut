@@ -80,6 +80,8 @@ export function ScreeningBriefBar({ hasContent }: { hasContent?: boolean } = {})
   const inputRef = useRef<HTMLInputElement | null>(null);
   const armedHere = useRef(false);
   const mounted = useRef(true);
+  // Synchronous guard against double-submitting before React commits `busy`.
+  const submittingRef = useRef<object | null>(null);
   const focusInputAfterMenu = useRef(false);
   const menuCloseReason = useRef<string | null>(null);
 
@@ -89,6 +91,7 @@ export function ScreeningBriefBar({ hasContent }: { hasContent?: boolean } = {})
   useEffect(() => {
     if (lastProjectId.current === projectId) return;
     lastProjectId.current = projectId;
+    submittingRef.current = null;
     setText("");
     setExplicitKind(null);
     setError(null);
@@ -278,8 +281,11 @@ export function ScreeningBriefBar({ hasContent }: { hasContent?: boolean } = {})
   const canSubmit = !busy && trimmed !== "" && trimmed.length <= BRIEF_TEXT_LIMIT && place !== null;
 
   const submit = async () => {
+    if (submittingRef.current !== null) return;
     const at = livePlace();
     if (!canSubmit || at === null) return;
+    const attempt = {};
+    submittingRef.current = attempt;
     setBusy(true);
     setError(null);
     // An async IPC response can settle after a project switch or unmount:
@@ -298,8 +304,8 @@ export function ScreeningBriefBar({ hasContent }: { hasContent?: boolean } = {})
       setExplicitKind(null);
       setError(null);
       setBusy(false);
-      // Release focus from the bar after placing so playback and single-letter
-      // shortcuts (Space, J/K/L, I/O, N) work again immediately.
+      // Release focus from the bar after placing so playback and single-key
+      // shortcuts (Space, I/O, N) work again immediately.
       const active = document.activeElement;
       if (active instanceof HTMLElement && barRef.current?.contains(active)) {
         active.blur();
@@ -309,6 +315,8 @@ export function ScreeningBriefBar({ hasContent }: { hasContent?: boolean } = {})
       if (useProjectStore.getState().summary?.project_id !== submitProjectId) return;
       setError(briefRefusalText(e, t, "shell.new_brief.failed"));
       setBusy(false);
+    } finally {
+      if (submittingRef.current === attempt) submittingRef.current = null;
     }
   };
 
@@ -371,6 +379,7 @@ export function ScreeningBriefBar({ hasContent }: { hasContent?: boolean } = {})
             data-place-kind={kind}
             data-picking={picking || undefined}
             aria-label={t("shell.new_brief.place_label", { place: currentPill })}
+            title={currentPill}
             disabled={busy || summary === null}
           >
             <AppIcon icon={ANCHOR_ICON[kind]} size="caption" aria-hidden />

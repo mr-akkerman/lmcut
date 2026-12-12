@@ -11,6 +11,8 @@
 
 import {
   Children,
+  Fragment,
+  isValidElement,
   useId,
   useLayoutEffect,
   useRef,
@@ -141,9 +143,13 @@ function trimmedOrUndefined(value: string | undefined): string | undefined {
 }
 
 function hasRenderableNode(node: ReactNode): boolean {
-  return Children.toArray(node).some((child) =>
-    typeof child === "string" ? child.trim() !== "" : true,
-  );
+  return Children.toArray(node).some((child) => {
+    if (typeof child === "string") return child.trim() !== "";
+    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) {
+      return hasRenderableNode(child.props.children);
+    }
+    return true;
+  });
 }
 
 /// Shared icon button chrome for `RightPanel`'s header actions (e.g. search or
