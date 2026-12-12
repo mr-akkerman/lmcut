@@ -24,8 +24,7 @@
     │   кнопка «Ссылка для агента», пилюля агента, язык, кнопки окна
     ├── Режим «Просмотр» (Screening): плеер, лента, колонка Задачи / Версии / Действия
     ├── Режим «Монтаж» (Editing): ящик, превью, инспектор, таймлайн
-    ├── Статус-бар (в обоих режимах)
-    └── Слой оверлеев: модалки, поповер задачи, палитра поиска, консоль логов, уведомления
+    └── Слой оверлеев: модалки, поповер задачи, палитра поиска, консоль логов (⌘`), уведомления
 Вторичные окна: Performance Monitor, Render & Play, экранная пипетка, калибровка (dev)
 Скрытые окна: растеризация SVG, захват кадров Motif
 ```
@@ -110,8 +109,6 @@ main атомарно заменяет рабочую область (`replaceWo
 │ │ Задачи, Монтаж, Правки   │               │ │ │а│ [вкладки…      действия ⋯]    │ │
 │ │                          │               │ │ │ │ Таймлайн + ряд «Задачи»       │ │
 │ └──────────────────────────┴───────────────┘ │ └─┴───────────────────────────────┘ │
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ ● 12:01 последний лог…  [User]          Links off · Jobs · Agent · ⚠ · System · ⬆ · Logs │ ← StatusBar
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -338,27 +335,15 @@ main атомарно заменяет рабочую область (`replaceWo
 вкладку «Действия» «Просмотра»; в «Просмотре» Agent ведёт в «Действия», History — в
 «Версии», остальное никуда.
 
-### 2.4 Статус-бар `logs/StatusBar.tsx` и строки состояния внизу боковой панели
-Внизу боковой панели редактора (`ShellFrame.sidebarFooter`, ADR 0170) показываются компактные строки `SidebarRow`, которые скрыты целиком, пока нечего сообщать (`.shell-sidebar-footer:empty`):
+### 2.4 Строки состояния внизу боковой панели и журнал действий
+Постоянной полосы статус-бара внизу окна больше нет (ADR 0170). Внизу боковой панели редактора (`ShellFrame.sidebarFooter`) показываются компактные строки `SidebarRow`, которые скрыты целиком, пока нечего сообщать (`.shell-sidebar-footer:empty`):
+- **режим «Без связей»** (`shell/SidebarStatusRows.tsx` `SidebarLinkOverrideRow`): появляется, пока включён `linkOverride` (`Alt+Shift+G` / View ▸ Link override); клик выключает режим;
 - **фоновые задачи** (`shell/SidebarBackgroundJobs.tsx`, `shell/sidebarBackgroundJobsModel.ts`): производные файлы медиа из `state/derivativeJobsStore.ts`, compute-задачи клипов из `compute/computeJobsStore.ts` и выполняющиеся операции агента из `agent/activityStore.ts` (с дедупликацией compute-вызовов агента по `job_id`); показывает число задач, ведущую фазу на второй строке и подробный список во всплывающей подсказке; клик открывает вкладку «Действия» в «Режиссуре», если среди задач есть работа агента, иначе журнал действий;
 - **ошибки** (`shell/SidebarStatusRows.tsx` `SidebarErrorsRow`, `shell/sidebarStatusModel.ts`): число ошибок из `logs/store.ts` и текст последней ошибки на второй строке; клик открывает журнал действий; невидимый регион `aria-live="polite"` (`LogErrorAnnouncer`) смонтирован в оверлеях редактора;
 - **состояние системы** (`shell/SidebarStatusRows.tsx` `SidebarSystemStatusRow`): уведомления окружения из `components/useAppNotices.ts` с уровнем важности (`error` / `warn` / `info`) и заголовком главного уведомления на второй строке; клик открывает `SystemStatusPanel`;
 - **обновление приложения** (`app/UpdateButton.tsx`, `app/updateStatus.ts`): единая со стартовым экраном строка для всех фаз обновления, включая самообновление macOS через Squirrel.Mac (доступно, загрузка с процентами и пульсирующей точкой, готово к установке, подготовлено к установке при выходе `staged: true`, сохранение и перезапуск, ошибка загрузки); в редакторе видна только при наличии обновления и открывает общий `UpdateDialog`.
 
-Полоса `logs/StatusBar.tsx` пока остаётся в обоих режимах для остальных индикаторов:
-- **Слева:** последняя запись лога: точка уровня, время, текст и пилюля источника
-  (User / Agent · client / System). Если записей нет, «No activity yet».
-- **Справа по порядку:**
-  - «Links off»;
-  - «Generating N derivatives…»;
-  - пилюля compute-задач;
-  - «Agent: N running»;
-  - бейдж «N unreviewed changes», открывает вкладку «Действия» «Просмотра» на
-    Changes;
-  - бейджи ошибок и выполняющихся задач, открывают Logs;
-  - «System N», открывает System Status;
-  - UpdateIndicator;
-  - тумблер Logs.
+Журнал действий (`logs/LogConsole.tsx`) открывается как выезжающий снизу оверлей в `.shell-content` по `` ⌘` `` / `` Ctrl+` `` (поиск по журналу — `` ⌘⇧` `` / `` Ctrl+Shift+` ``), из меню **View ▸ Activity log** (в системной строке macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по клику на строки ошибок или фоновых задач в боковой панели.
 
 ---
 
@@ -700,6 +685,8 @@ In/Out там работают с отрезком ленты, и Copy range for
 - ---
 - Screening `⌘1` · Editing `⌘2` (две строки с галочкой на текущем режиме)
 - ---
+- Collapse / Expand sidebar `⇧⌘B`
+- Activity log `` ⌘` `` (с галочкой, пока открыт журнал действий)
 - Reset layout (размеры и свёрнутость зон и вкладка ящика по умолчанию, режим не
   меняется)
 
@@ -758,8 +745,8 @@ In/Out там работают с отрезком ленты, и Copy range for
   - Esc отступает на уровень назад;
   - в «Просмотре» команды правки стоят серыми и не запускаются (то же правило, что
     у меню, §4.1); Undo и Redo работают.
-- **Log Console** (`logs/LogConsole.tsx`, `` ⌘` ``):
-  - выезжающая панель, по умолчанию 40vh;
+- **Log Console** (`logs/LogConsole.tsx`, `` ⌘` ``, View ▸ Activity log):
+  - выезжающая панель от нижнего края области контента, по умолчанию 40vh;
   - фильтры: уровень, категория (Shortcut, MCP, Job, Export, Import, Project, System,
     Agent), источник, поиск;
   - кнопки: Autoscroll, Copy, Clear, Open log folder.
@@ -767,7 +754,6 @@ In/Out там работают с отрезком ленты, и Copy range for
   предупреждений (ключи API, движок декодирования, Agent Skill и т.п.).
 - **ComputeJobNotice:** угловая карточка, которая появляется по завершении compute-задачи.
 - **CornerNotice:** базовая угловая немодальная панель; на ней сделан MotifStaleDialog.
-- **UpdateIndicator:** пилюля «Update available» с кольцом прогресса.
 - **PickOverlayHost:** пипетка цвета (по превью или по всему экрану).
 
 ### 5.2 Модальные диалоги
@@ -798,7 +784,7 @@ About, обновлений (включая окно сохранения пер
 | Text correction | `speech/TextCorrectionDialog.tsx` | панель Caption |
 | Agent connection settings | `agent/AgentConnectHint.tsx`, `agent/AgentPanel.tsx` | шестерёнка в Agent, карточка подключения в «Просмотре» |
 | About LMCut | `app/AboutDialog.tsx` | Help |
-| Check for Updates | `app/UpdateDialog.tsx`, `UpdateActions.tsx` | Help, UpdateIndicator |
+| Check for Updates | `app/UpdateDialog.tsx`, `UpdateActions.tsx` | Help, строка обновления в боковой панели |
 | Report an Issue / crash report | `app/DiagnosticReport.tsx` | Help, после краша |
 | Hardware diagnostics | `settings/HardwareDiagnosticsDialog.tsx` | Settings → Performance |
 | Add custom model | `settings/ModelSection.tsx` | Settings → Transcription |
@@ -971,8 +957,8 @@ Transcription, Video understanding). Справа открытая страни�
 | Чекпоинты | Edit → Create Checkpoint, вкладка History ящика, «Версии» |
 | Новая задача | `N`, строка новой задачи под лентой, «Add a new brief…» в колонке «Задачи», контекстное меню ленты, «New agent task» на панели у выделения |
 | Ссылка для агента | кнопка в шапке, поповер задачи, карточка задачи, меню клипа / Ruler / Preview, палитра |
-| Агент | «Действия» в «Просмотре», пилюля агента, палитра (Go to Screening, `⌘1`), статус-бар (unreviewed changes), полоса Tacks, History |
-| Логи и статус | статус-бар, Log Console, System Status, ComputeJobNotice |
+| Агент | «Действия» в «Просмотре», пилюля агента (включая непросмотренные изменения), палитра (Go to Screening, `⌘1`), полоса Tacks, History |
+| Логи и статус | строки состояния боковой панели (фоновые задачи, ошибки, System, обновления, Links off), Log Console (`` ⌘` ``, View ▸ Activity log), System Status, ComputeJobNotice |
 
 ---
 

@@ -8,6 +8,7 @@ import {
   subscribeCommandRegistry,
 } from "../commands/registry";
 import { useAgentActivity } from "../agent/activityStore";
+import { useLogStore } from "../logs/store";
 import { useShellMode, useSidebarCollapsed } from "../shell/shellStore";
 import { Menu, MenuHeading, MenuItem, MenuSeparator } from "../menu/Menu";
 import {
@@ -44,6 +45,9 @@ export function ViewMenuItems({
   const safeAreaGuides = useSafeAreaGuidesVisible();
   const reviewOverlay = useAgentActivity((s) => s.reviewOverlay);
   const sidebarCollapsed = useSidebarCollapsed();
+  // Subscribe to the console toggle so open View menus refresh their checkmark
+  // without reacting to high-frequency log entries.
+  useLogStore((s) => s.consoleOpen);
 
   const settingChecked: Record<Exclude<ViewCheckedSource, "command">, boolean> = {
     abRoll: mode === "AbRoll",

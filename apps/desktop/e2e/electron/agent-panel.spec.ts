@@ -230,11 +230,12 @@ test('changes: an agent edit is listed, highlighted and counted until reverted o
     await page.getByRole('button', { name: 'Editing', exact: true }).click()
     await expect(page.locator('.screening-shell')).toHaveCount(0)
 
-    // Editor: the clip carries the added mark, and the status bar counts it.
+    // Editor: the clip carries the added mark, and the agent pill counts it.
     await expect(page.locator('[data-testid="review-clip-mark"][data-review-mark="added"]')).toHaveCount(1)
-    const status = page.getByTestId('status-bar-review')
-    await expect(status).toHaveText('1 to review')
-    await status.click()
+    const reviewBadge = page.getByTestId('agent-pill-review')
+    await expect(reviewBadge).toHaveText('1 to review')
+    await page.getByTestId('agent-pill').click()
+    await page.getByTestId('agent-popover-review-button').click()
     await expect(agentPanel(page)).toHaveCount(1)
     await expect(page.getByRole('tab', { name: /Changes/ })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('tab', { name: /Changes/ })).toHaveText('Changes1')
@@ -256,7 +257,7 @@ test('changes: an agent edit is listed, highlighted and counted until reverted o
     await toScreening(page)
     await page.getByRole('button', { name: 'Revert all' }).click()
     await expect(page.locator('.agent-change')).toHaveCount(0)
-    await expect(page.getByTestId('status-bar-review')).toHaveCount(0)
+    await expect(page.getByTestId('agent-pill-review')).toHaveCount(0)
     await toEditing(page)
     await expect(page.getByTestId('review-clip-mark')).toHaveCount(0)
     // Undo brings the clip back, unreviewed as before.
@@ -270,7 +271,7 @@ test('changes: an agent edit is listed, highlighted and counted until reverted o
     await expect(page.locator('.agent-change')).toHaveCount(0)
     await toEditing(page)
     await expect(page.getByTestId('review-clip-mark')).toHaveCount(0)
-    await expect(page.getByTestId('status-bar-review')).toHaveCount(0)
+    await expect(page.getByTestId('agent-pill-review')).toHaveCount(0)
   } finally {
     await client?.close()
     await app.close()

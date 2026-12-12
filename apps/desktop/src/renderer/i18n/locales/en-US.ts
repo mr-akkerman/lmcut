@@ -564,6 +564,7 @@ const enUS = {
     review_overlay: "Review overlay",
     clip_snapping: "Clip snapping",
     link_override: "Link override",
+    activity_log: "Activity log",
   },
   disabled_reasons: {
     // Disabled-row reasons: name the precondition rather than restate a label
@@ -2935,17 +2936,8 @@ const enUS = {
     deciding: "Saving…",
   },
   status_bar: {
-    label: "Activity log",
-    empty: "No activity yet",
-    toggle_label: "Logs",
-    toggle_hint: "Show / hide activity log",
-    source_user: "User",
     source_agent: "Agent · {{client}}",
-    source_system: "System",
-    error_badge_hint: "{{count}} error(s) — click to view",
-    running_badge_hint: "{{count}} running operation(s) — click to view",
     agent_running: "Agent: {{count}} running",
-    agent_running_hint: "Agent operations are still finishing in the background.",
     announce_error_prefix: "Error",
     links_off: "Links off",
     links_off_hint: "Link override is on (Alt+Shift+G): edits act on single clips",

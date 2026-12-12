@@ -221,6 +221,7 @@ const VIEW_MENU_COMMANDS: Record<string, string> = {
   Editing: 'goToEditing',
   'Collapse sidebar': 'toggleSidebar',
   'Expand sidebar': 'toggleSidebar',
+  'Activity log': 'toggleLog',
   'Reset layout': 'resetLayout',
 }
 

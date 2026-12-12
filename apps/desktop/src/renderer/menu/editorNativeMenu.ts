@@ -4,6 +4,7 @@
 import { useAgentActivity } from "../agent/activityStore";
 import { useDescriptionsStore } from "../describe/descriptionsStore";
 import { useKeyframeSelectionStore } from "../keyframe/selectionStore";
+import { useLogStore } from "../logs/store";
 import {
   displayMode,
   followPlayheadEnabled,
@@ -76,6 +77,10 @@ export function subscribeEditorMenuStores(onChange: () => void): () => void {
     useCompositionAnchorStore.subscribe(schedule),
     useTranscribeRunStore.subscribe(schedule),
     useDescriptionsStore.subscribe(schedule),
+    // Only resync when the console overlay opens or closes; never on log appends.
+    useLogStore.subscribe((state, prev) => {
+      if (state.consoleOpen !== prev.consoleOpen) schedule();
+    }),
   ];
   return () => {
     disposed = true;

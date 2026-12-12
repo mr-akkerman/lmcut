@@ -11,7 +11,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(28 * var(--ui-px)); /* sit on top of the status bar inside .shell-content */
+  bottom: 0; /* anchor to the bottom edge of .shell-content */
   height: 40vh;
   min-height: min(calc(200 * var(--ui-px)), 80vh);
   max-height: 80vh;

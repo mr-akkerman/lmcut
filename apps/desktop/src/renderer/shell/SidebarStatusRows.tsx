@@ -1,11 +1,16 @@
-// Bottom status rows in the editor's floating sidebar (ADR 0170): logged
-// errors (opening the Log Console), system capability notices (toggling
-// SystemStatusPanel), plus the visually hidden error live-region announcer
-// mounted outside the sidebar footer so `.shell-sidebar-footer:empty` stays
-// accurate when idle.
+// Bottom status rows in the editor's floating sidebar (ADR 0170): link
+// override indicator, logged errors (opening the Log Console), system
+// capability notices (toggling SystemStatusPanel), plus the visually hidden
+// error live-region announcer mounted outside the sidebar footer so
+// `.shell-sidebar-footer:empty` stays accurate when idle.
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, InfoIcon, OctagonAlertIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  InfoIcon,
+  OctagonAlertIcon,
+  Unlink as UnlinkIcon,
+} from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
 import { SidebarRow } from "@/components/SidebarRow";
@@ -14,12 +19,50 @@ import { getCommand } from "../commands/registry";
 import { useReturnFocusOnUnmount } from "../focus/useReturnFocusOnUnmount";
 import { renderLogMessage } from "../logs/renderMessage";
 import { useLogStore } from "../logs/store";
+import { toggleLinkOverride, useLinkOverride } from "../state/linkOverrideStore";
 import {
   buildSidebarErrorsView,
   buildSidebarSystemStatusView,
   type SidebarErrorsView,
   type SidebarSystemStatusView,
 } from "./sidebarStatusModel";
+
+export interface SidebarLinkOverrideRowProps {
+  /** Icon-rail mode: collapses to centered icon with corner status dot and tooltip. */
+  collapsed?: boolean | undefined;
+}
+
+/** Compact indicator in the sidebar footer while Link override is active
+ *  (ADR 0170). Hidden when off so an idle sidebar footer stays empty; clicking
+ *  turns link override back off. */
+export function SidebarLinkOverrideRow({
+  collapsed = false,
+}: SidebarLinkOverrideRowProps = {}) {
+  const linkOverride = useLinkOverride();
+  if (!linkOverride) return null;
+  return <SidebarLinkOverrideButton collapsed={collapsed} />;
+}
+
+function SidebarLinkOverrideButton({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation();
+  const ref = useReturnFocusOnUnmount<HTMLButtonElement>();
+
+  return (
+    <SidebarRow
+      ref={ref}
+      as="button"
+      className="shell-sidebar-link-override"
+      icon={<AppIcon icon={UnlinkIcon} size="heading" aria-hidden />}
+      iconTone="warning"
+      label={t("status_bar.links_off")}
+      dot="warning"
+      collapsed={collapsed}
+      title={t("status_bar.links_off_hint")}
+      data-testid="link-override-chip"
+      onClick={toggleLinkOverride}
+    />
+  );
+}
 
 export interface SidebarErrorsRowProps {
   /** Icon-rail mode: collapses to centered icon with corner status dot and tooltip. */

@@ -1,11 +1,14 @@
 # Status / Log System
 
-A status strip pinned to the bottom of the editor plus an expandable console
-overlay that lifts over the editor (drag-resizable, does not push it up). It
-records command results, long operations, MCP activity and errors. The agent
-panel's activity stream is separate (see the last section). The
-`derivatives-pill` in the strip is the liveness signal for background derivative
-jobs; `ExportPanel` and `QueuePanel` own export progress.
+Compact status rows in the floating sidebar footer (background jobs, errors,
+system capability notices, app updates and link override), unreviewed-change
+counts in the header's agent pill, and an expandable console overlay that lifts
+over the editor content column (drag-resizable, does not push it up; opened via
+`` Mod+` ``, `` Mod+Shift+` ``, **View ▸ Activity log**, the command palette or
+sidebar status rows). It records command results, long operations, MCP activity
+and errors. The agent panel's activity stream is separate (see the last
+section). `SidebarBackgroundJobs` is the liveness signal for background
+derivative and clip-compute jobs; `ExportPanel` owns export progress.
 
 ## Backend
 
@@ -148,32 +151,41 @@ next splash ("did not exit normally"). Storage failures never block startup.
 `renderer/logs/store.ts` mirrors the ring (1000), seeded by `log_list` and fed by
 `log:entry`.
 
-### Bar
+### Sidebar status rows and announcements
 
-```
-[●] 14:32  Added 3 layers to track v1 · agent  [N to review] [⚠2] [↻1] [System N] [Update] [Logs ▾]
-```
+Compact `SidebarRow` indicators live in the editor's floating sidebar footer
+(`shell/SidebarBackgroundJobs.tsx`, `shell/SidebarStatusRows.tsx`,
+`app/UpdateButton.tsx`, ADR 0170) and render nothing when idle:
 
-- Latest `Info+` message with time and source; an `Error` sticks 10 s
-  (`ERROR_STICKY_MS`); the error badge pulses once (1.5 s) on increment.
-- Badges: unreviewed agent changes (ADR 0115; opens the agent panel's Changes
-  tab), errors, running ops, running clip-compute jobs, system notices (opens the
-  status panel with recovery cards), update offer (`docs/releases.md`).
-- A visually hidden `aria-live="polite"` region announces errors only.
+- Background jobs: pending media derivatives, clip-compute jobs and running
+  agent operations; clicks open Directing › Activity for agent work or the
+  console otherwise.
+- Errors: count plus latest error text (`ERROR_STICKY_MS` = 10 s keeps an error
+  as `latest` until acknowledged when opening the console); clicks open the
+  console.
+- System notices: capability notices opening `SystemStatusPanel`.
+- Link override: compact `Links off` indicator while active; clicks turn it off.
+- App updates (`docs/releases.md`).
+- Unreviewed agent changes live in the header's `AgentPill` / `AgentPillPopover`
+  (ADR 0115, ADR 0170).
+- A visually hidden `aria-live="polite"` region (`LogErrorAnnouncer`) mounted
+  in editor overlays announces errors only.
 
 ### Console
 
 - Filters: level (`Info+` default, `Warn+`, `Errors only`, `All`), category,
   source, free-text search over English message, translated rendering and
   `details`.
-- Actions: autoscroll toggle, Copy (filtered view), Open log folder. Clear clears
+- Actions: autoscroll toggle, Copy (filtered view), Clear, Open log folder. Clear clears
   history rows only; it never touches the system-status panel.
 - Rows: time, level, category and source pills, message; disclosure shows
   `details` JSON and `op_id`. Ops collapse to one row with a counter; progress ops
   show an inline bar. `role="log"`. Not virtualized (1000 rows render fine).
 - Footer: `showing N / M` and the logs folder path.
-- Keys: `toggleLog` `Mod+\``, `focusLogSearch` `Mod+Shift+\``. Escape in search
-  clears the query, then collapses; elsewhere in the console it collapses.
+- Entry points: `toggleLog` `` Mod+` ``, `focusLogSearch` `` Mod+Shift+` ``,
+  **View ▸ Activity log** (checked while open), command palette, and sidebar
+  errors/jobs rows. Escape in search clears the query, then collapses; elsewhere
+  in the console it collapses.
 
 ### Refusals
 

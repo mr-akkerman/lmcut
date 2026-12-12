@@ -6,6 +6,7 @@
 
 import { clearClipboard } from "../keyframe/clipboard";
 import { clearKeyframeSelection } from "../keyframe/selectionStore";
+import { useLogStore } from "../logs/store";
 import { restoreMaximizedZone } from "../shell/editingZones";
 import { clear as clearAudioFx } from "./audioFxStore";
 import { clearPendingPoint } from "./briefAnchorStore";
@@ -36,6 +37,7 @@ export function resetEditorSession(): void {
   setTool("select");
   resetPreviewView();
   setLinkOverride(false);
+  useLogStore.getState().setConsoleOpen(false);
   restoreMaximizedZone();
   clearAudioFx();
   resetDerivativeJobs();

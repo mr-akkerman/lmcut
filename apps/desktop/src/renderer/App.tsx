@@ -98,6 +98,7 @@ import { SidebarProjects } from "./shell/SidebarProjects";
 import {
   LogErrorAnnouncer,
   SidebarErrorsRow,
+  SidebarLinkOverrideRow,
   SidebarSystemStatusRow,
 } from "./shell/SidebarStatusRows";
 import {
@@ -148,7 +149,6 @@ import {
   readEditorViewMenuState,
   subscribeEditorMenuStores,
 } from "./menu/editorNativeMenu";
-import { StatusBar } from "./logs/StatusBar";
 import { LogConsole, type LogConsoleHandle } from "./logs/LogConsole";
 import { useLogStore } from "./logs/store";
 import { useCommandProvider } from "./commands/registry";
@@ -274,7 +274,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   const [settingsCategory, setSettingsCategory] =
     useState<SettingsCategory>("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [logConsoleOpen, setLogConsoleOpen] = useState(false);
+  const logConsoleOpen = useLogStore((state) => state.consoleOpen);
   const [systemStatusOpen, setSystemStatusOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
@@ -772,13 +772,12 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
 
   const toggleLogConsole = useCallback(() => {
     setSystemStatusOpen(false);
-    setLogConsoleOpen((open) => !open);
-    useLogStore.getState().acknowledgeErrorSticky();
+    useLogStore.getState().toggleConsole();
   }, []);
 
   const focusLogSearch = useCallback(() => {
     setSystemStatusOpen(false);
-    setLogConsoleOpen(true);
+    useLogStore.getState().setConsoleOpen(true);
     // Defer focus to after the console mounts.
     setTimeout(() => {
       logConsoleRef.current?.focusSearch();
@@ -786,13 +785,13 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   }, []);
 
   const toggleSystemStatus = useCallback(() => {
-    setLogConsoleOpen(false);
+    useLogStore.getState().setConsoleOpen(false);
     setSystemStatusOpen((open) => !open);
   }, []);
 
   const openSystemSettings = useCallback(
     (category: SystemSettingsTarget) => {
-      setLogConsoleOpen(false);
+      useLogStore.getState().setConsoleOpen(false);
       setSystemStatusOpen(false);
       openSettings(category);
     },
@@ -1279,6 +1278,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
       }
       sidebarFooter={
         <>
+          <SidebarLinkOverrideRow collapsed={sidebarCollapsed} />
           <SidebarBackgroundJobs
             collapsed={sidebarCollapsed}
             onOpenLogs={toggleLogConsole}
@@ -1317,19 +1317,12 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
         </div>
       }
       footer={
-        <>
-          <StatusBar
-            notices={systemNotices}
-            onOpenSystemStatus={toggleSystemStatus}
-            onToggleLogs={toggleLogConsole}
+        logConsoleOpen ? (
+          <LogConsole
+            ref={logConsoleRef}
+            onClose={() => useLogStore.getState().setConsoleOpen(false)}
           />
-          {logConsoleOpen && (
-            <LogConsole
-              ref={logConsoleRef}
-              onClose={() => setLogConsoleOpen(false)}
-            />
-          )}
-        </>
+        ) : null
       }
       overlays={
         <>

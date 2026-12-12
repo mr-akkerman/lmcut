@@ -6,8 +6,9 @@ import { LOG_EVENTS, logList, type LogEntry } from "../ipc";
 /// match the Rust ring. Seeded on mount via `log_list`; live-updated via
 /// the `log:entry` backend event.
 ///
-/// Consumers: the status bar reads `latest` / `errorCount` / `runningOps`
-/// (deriving its own running count); the console filters `entries` itself.
+/// Consumers: `SidebarErrorsRow` and `LogErrorAnnouncer` read `errorCount` /
+/// `latest`; `LogConsole` filters `entries` itself; `App`, `ViewMenu`, and the
+/// macOS native View menu observe `consoleOpen`.
 ///
 /// Pre-workspace: backend bus is `None`, so `log_list` returns `[]` and
 /// no `log:entry` events fire. The store sits idle until the user opens
@@ -15,25 +16,27 @@ import { LOG_EVENTS, logList, type LogEntry } from "../ipc";
 
 const RING_CAP = 1000;
 
-/// Latest-error sticky window: once an Error lands, the bar's latest
-/// slot resists overwrite by lower-severity entries for this many ms.
-/// Acknowledged when the log console is opened.
+/// Latest-error sticky window: once an Error lands, `latest` resists overwrite
+/// by lower-severity entries for this many ms. Acknowledged when the log
+/// console opens.
 export const ERROR_STICKY_MS = 10_000;
 
 export interface LogStoreState {
   entries: LogEntry[];
   errorCount: number;
   /// op_id → latest OpState. A non-terminal entry (`Started`/`Progress`)
-  /// adds; `Ok`/`Err` removes. Used by the bar's running-count badge.
+  /// adds; `Ok`/`Err` removes.
   runningOps: Record<string, "Started" | "Progress">;
-  /// The last entry shown in the bar's "latest" slot. May lag `entries[0]`
-  /// when an error is sticky.
+  /// Most recent user-visible (`Info+`) entry. May lag `entries[0]` while an
+  /// error is sticky.
   latest: LogEntry | null;
   /// Wall-clock ms at which the sticky-on-error window for `latest`
   /// expires. `0` when not sticky.
   latestStickyUntil: number;
   /// True after the initial `log_list` seed + subscription is wired.
   ready: boolean;
+  /// Whether the collapsible `LogConsole` overlay is currently open.
+  consoleOpen: boolean;
 }
 
 interface LogStoreActions {
@@ -41,6 +44,8 @@ interface LogStoreActions {
   seed: (initial: LogEntry[]) => void;
   clear: () => void;
   acknowledgeErrorSticky: () => void;
+  setConsoleOpen: (open: boolean) => void;
+  toggleConsole: () => void;
 }
 
 export const useLogStore = create<LogStoreState & LogStoreActions>(
@@ -51,6 +56,7 @@ export const useLogStore = create<LogStoreState & LogStoreActions>(
     latest: null,
     latestStickyUntil: 0,
     ready: false,
+    consoleOpen: false,
 
     append: (e) =>
       set((s) => {
@@ -122,6 +128,23 @@ export const useLogStore = create<LogStoreState & LogStoreActions>(
       if (s.latestStickyUntil > 0) {
         set({ latestStickyUntil: 0 });
       }
+    },
+
+    setConsoleOpen: (open) => {
+      const s = get();
+      if (open && s.latestStickyUntil > 0) {
+        set({ consoleOpen: true, latestStickyUntil: 0 });
+      } else if (s.consoleOpen !== open) {
+        set({ consoleOpen: open });
+      }
+    },
+
+    toggleConsole: () => {
+      const s = get();
+      set({
+        consoleOpen: !s.consoleOpen,
+        ...(s.latestStickyUntil > 0 ? { latestStickyUntil: 0 } : {}),
+      });
     },
   }),
 );

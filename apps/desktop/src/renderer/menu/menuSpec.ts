@@ -295,6 +295,15 @@ export const VIEW_MENU_ENTRIES: readonly ViewMenuSpecEntry[] = [
   },
   {
     kind: "command",
+    id: "toggleLog",
+    actionId: "toggleLog",
+    labelKey: "view.activity_log",
+    defaultLabel: "Activity log",
+    checkedFrom: "command",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
     id: "resetLayout",
     labelKey: "actions.reset_layout",
     keepWhenUnregistered: true,
