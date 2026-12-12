@@ -616,6 +616,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.screening-transport-meta-cell > .dropped-frames-indicator {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Give playback alerts and underrun counts priority over decorative canvas
+   metadata when the transport row narrows. */
+.screening-transport-meta-cell :is(.audio-playback-status, .dropped-frames-indicator) ~ .screening-transport-meta {
+  flex: 0 100 auto;
+}
+
 /* The film's timecode in Directing's transport (`shell/ScreeningTimecode.tsx`):
    where the playhead is, then the film's length. */
 .screening-timecode {
@@ -1118,6 +1129,21 @@
   background: var(--lane-marker-hue);
 }
 
+.screening-lane-marker.is-mark[data-edge="end"] {
+  transform: translateX(-100%);
+}
+
+.screening-lane-marker.is-mark[data-edge="end"]::before {
+  left: auto;
+  right: 0;
+}
+
+.screening-lane-marker.is-mark[data-edge="end"]::after {
+  left: auto;
+  right: 1px; /* fixed-px: the flag hangs off its pole */
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
 .screening-lane-marker.is-span {
   min-width: calc(4 * var(--ui-px));
   border-radius: calc(2 * var(--ui-px));
@@ -1165,6 +1191,8 @@
 }
 
 .screening-lane-brief-pin {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: calc(20 * var(--ui-px));
@@ -1183,6 +1211,31 @@
   width: 2px; /* fixed-px: stem weight */
   min-height: calc(4 * var(--ui-px));
   background: linear-gradient(var(--primary), color-mix(in srgb, var(--primary) 10%, transparent));
+}
+
+.screening-lane-brief.is-mark[data-edge="start"] {
+  transform: none;
+  align-items: flex-start;
+}
+
+.screening-lane-brief.is-mark[data-edge="end"] {
+  transform: translateX(-100%);
+  align-items: flex-end;
+}
+
+.screening-lane-brief.is-mark[data-edge="start"]::after,
+.screening-lane-brief.is-mark[data-edge="end"]::after {
+  position: absolute;
+  top: calc(10 * var(--ui-px));
+  bottom: 0;
+}
+
+.screening-lane-brief.is-mark[data-edge="start"]::after {
+  left: 0;
+}
+
+.screening-lane-brief.is-mark[data-edge="end"]::after {
+  right: 0;
 }
 
 .screening-lane-brief.is-span {
@@ -1249,6 +1302,14 @@
   min-width: calc(20 * var(--ui-px));
   transform: translateX(-50%);
   border-radius: 50%;
+}
+
+.screening-lane-tack.is-mark[data-edge="start"] {
+  transform: none;
+}
+
+.screening-lane-tack.is-mark[data-edge="end"] {
+  transform: translateX(-100%);
 }
 
 .screening-lane-tack.is-span {
@@ -1459,6 +1520,14 @@
 .screening-lane-range-bar-anchor[data-edge="start"] { justify-content: flex-start; }
 .screening-lane-range-bar-anchor[data-edge="end"] { justify-content: flex-end; }
 
+.screening-lane-range-bar-anchor[data-edge="start"] > .screening-lane-range-bar {
+  margin-left: calc(4 * var(--ui-px));
+}
+
+.screening-lane-range-bar-anchor[data-edge="end"] > .screening-lane-range-bar {
+  margin-right: calc(5 * var(--ui-px));
+}
+
 .screening-lane-range-bar {
   display: inline-flex;
   align-items: center;
@@ -1541,8 +1610,8 @@
   box-shadow: 0 calc(2 * var(--ui-px)) calc(6 * var(--ui-px)) rgba(0, 0, 0, 0.5);
 }
 
-.screening-lane-playhead-tc[data-edge="start"] { left: 0; transform: none; }
-.screening-lane-playhead-tc[data-edge="end"] { left: auto; right: 0; transform: none; }
+.screening-lane-playhead-tc[data-edge="start"] { left: calc(2 * var(--ui-px)); transform: none; }
+.screening-lane-playhead-tc[data-edge="end"] { left: auto; right: calc(5 * var(--ui-px)); transform: none; }
 
 .screening-lane-agent .agent-playhead-line {
   position: absolute;
@@ -1557,6 +1626,9 @@
   top: calc(var(--lane-ruler) - 2 * var(--ui-px));
   left: 50%;
   transform: translate(-50%, -100%);
+  max-width: calc(160 * var(--ui-px));
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: calc(1 * var(--ui-px)) calc(6 * var(--ui-px));
   border-radius: calc(var(--radius-control) / 2);
   background: color-mix(in srgb, var(--agent-presence) 25%, var(--card));
@@ -1567,8 +1639,8 @@
   white-space: nowrap;
 }
 
-.screening-lane-agent-tag[data-edge="start"] { left: 0; transform: translateY(-100%); }
-.screening-lane-agent-tag[data-edge="end"] { left: auto; right: 0; transform: translateY(-100%); }
+.screening-lane-agent-tag[data-edge="start"] { left: calc(2 * var(--ui-px)); transform: translateY(-100%); }
+.screening-lane-agent-tag[data-edge="end"] { left: auto; right: calc(5 * var(--ui-px)); transform: translateY(-100%); }
 
 .screening-lane-agent[data-state="viewing"] {
   opacity: 0.6;

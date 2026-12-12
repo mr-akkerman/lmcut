@@ -111,10 +111,11 @@ export function ScreeningTransport({
         </button>
         <button
           type="button"
-          className="screening-transport-button screening-transport-play"
+          className="screening-transport-button"
           data-testid="screening-transport-play"
           data-phase={phase}
           aria-label={playHint}
+          aria-pressed={phase === "playing" ? true : phase === "paused" ? false : undefined}
           title={playHint}
           disabled={!hasContent}
           aria-busy={phase === "preparing"}
