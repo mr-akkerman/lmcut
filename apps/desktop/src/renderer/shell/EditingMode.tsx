@@ -33,7 +33,8 @@ import {
 } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
-import type { PillTabItem } from "../components/PillTabs";
+import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
+import { PillTabs, type PillTabItem } from "../components/PillTabs";
 import { AppMenuPositioner } from "../components/PopupPositioner";
 import {
   SegmentedControl,
@@ -436,109 +437,153 @@ function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts;
   );
 }
 
-/** One tab per open composition while a Group is open: the root first, then
- *  the Groups in the order they were opened. A Group's tab closes it. */
+/** One pill tab per open composition while a Group is open (ADR 0053, ADR 0170):
+ *  the root first, then Groups in opening order. */
 function CompositionTabs({ summary, focusedId }: { summary: ProjectSummary | null; focusedId: string | null }) {
+  const anchors = useCompositionAnchorStore((s) => s.anchors);
+  if (anchors.size < 2 || summary === null) return null;
+  return <CompositionTabStrip summary={summary} focusedId={focusedId} />;
+}
+
+/** Pill-tab strip for open compositions: uses `PillTabs` for WAI-ARIA Tabs
+ *  keyboard navigation, attaches a sibling close button inside each Group pill,
+ *  and opens the tab's context menu on right-click or ContextMenu / Shift+F10. */
+function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; focusedId: string | null }) {
   const { t } = useTranslation();
   const anchors = useCompositionAnchorStore((s) => s.anchors);
   const ordinals = useGroupOrdinals();
-  const ids = [...anchors.keys()];
-  if (ids.length < 2 || summary === null) return null;
-  const rootTitle = t("panels.timeline");
-  const close = (id: string) => syncOpenCompositions(ids.filter((other) => other !== id));
-  return (
-    <div className="editing-composition-tabs" role="tablist" aria-label={t("shell.zone.compositions")}>
-      {ids.map((id) => (
-        <CompositionTab
-          key={id}
-          summary={summary}
-          compositionId={id}
-          label={timelineTabLabel(summary, id, ordinals, rootTitle, t)}
-          active={id === focusedId}
-          onClose={id === summary.root_id ? null : () => close(id)}
-        />
-      ))}
-    </div>
-  );
-}
+  const refCounts = useCompositionRefCounts();
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const pendingKeyboardFocusRef = useRef(false);
+  const [menu, setMenu] = useState<{ compositionId: string; x: number; y: number } | null>(null);
 
-/** One composition's tab: its name, the route it was opened along as the
- *  tooltip, and a menu — right-click, or ContextMenu / Shift+F10 on the
- *  focused tab — that offers `Switch instance` where the Group is placed more
- *  than once, and Close on a Group's tab. */
-function CompositionTab({
-  summary,
-  compositionId,
-  label,
-  active,
-  onClose,
-}: {
-  summary: ProjectSummary;
-  compositionId: string;
-  label: string;
-  active: boolean;
-  /** Null for the root's tab, which never closes. */
-  onClose: (() => void) | null;
-}) {
-  const { t } = useTranslation();
-  const ordinals = useGroupOrdinals();
-  const crumbs = useAnchorPath(compositionId);
-  const placedMoreThanOnce = (useCompositionRefCounts().get(compositionId) ?? 0) > 1;
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  // The root placed once has no row to offer.
-  const hasMenu = placedMoreThanOnce || onClose !== null;
+  const ids = [...anchors.keys()];
+  const rootTitle = t("panels.timeline");
+
+  // Clear stale context-menu state if its composition disappears externally (e.g. Undo).
+  useEffect(() => {
+    if (menu !== null && !anchors.has(menu.compositionId)) {
+      setMenu(null);
+    }
+  }, [anchors, menu]);
+
+  // Hand the keyboard to the timeline focus region if the tab strip unmounts
+  // while it owns focus (the last Group closed or was undone, ADR 0041).
+  useLayoutEffect(() => {
+    const el = stripRef.current;
+    return () => {
+      const heldFocus =
+        pendingKeyboardFocusRef.current || Boolean(el && el.contains(document.activeElement));
+      pendingKeyboardFocusRef.current = false;
+      if (!heldFocus) return;
+      el?.closest<HTMLElement>(`[${FOCUS_REGION_ATTR}]`)?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  // When a Group tab is closed with the keyboard while other tabs remain open,
+  // focus the surviving active tab rather than dropping focus to `<body>`.
+  useLayoutEffect(() => {
+    if (!pendingKeyboardFocusRef.current) return;
+    pendingKeyboardFocusRef.current = false;
+    const el = stripRef.current;
+    if (!el) return;
+    const activeTab = el.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+    if (activeTab) {
+      activeTab.focus({ preventScroll: true });
+    } else {
+      el.closest<HTMLElement>(`[${FOCUS_REGION_ATTR}]`)?.focus({ preventScroll: true });
+    }
+  }, [focusedId, ids.length]);
+
+  const close = (id: string) => {
+    setMenu((prev) => (prev?.compositionId === id ? null : prev));
+    syncOpenCompositions(ids.filter((other) => other !== id));
+  };
+
+  const tabs: PillTabItem<string>[] = ids.map((id) => {
+    const label = timelineTabLabel(summary, id, ordinals, rootTitle, t);
+    const crumbs = anchors.get(id) ?? [];
+    const isGroup = id !== summary.root_id;
+    const placedMoreThanOnce = (refCounts.get(id) ?? 0) > 1;
+    // The root placed once has no row to offer.
+    const hasMenu = placedMoreThanOnce || isGroup;
+
+    return {
+      value: id,
+      label,
+      title: compositionPathText(summary, crumbs, ordinals, t),
+      className: "editing-composition-tab",
+      dataAttributes: { "data-composition-id": id },
+      ariaHasPopup: hasMenu ? "menu" : undefined,
+      keyShortcuts: hasMenu ? "Shift+F10" : undefined,
+      onContextMenu: (event) => {
+        event.preventDefault();
+        if (hasMenu) setMenu({ compositionId: id, x: event.clientX, y: event.clientY });
+      },
+      // The same menu from the keyboard, as the media pool's rows open theirs.
+      onKeyDown: (event) => {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!hasMenu) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        setMenu({
+          compositionId: id,
+          x: rect.left + Math.min(32, rect.width / 2),
+          y: rect.top + Math.min(32, rect.height / 2),
+        });
+      },
+      trailingAction: isGroup
+        ? {
+            icon: <AppIcon icon={XIcon} size="fine" aria-hidden />,
+            ariaLabel: t("shell.zone.close_composition", { name: label }),
+            title: t("shell.zone.close_composition", { name: label }),
+            className: "editing-composition-tab-close",
+            onClick: (event) => {
+              const keyboard = (event.nativeEvent as UIEvent).detail === 0;
+              if (keyboard) pendingKeyboardFocusRef.current = true;
+              close(id);
+              if (!keyboard) blurAfterMouseActivation(event);
+            },
+          }
+        : undefined,
+    };
+  });
+
+  const activeMenu = menu !== null && anchors.has(menu.compositionId) ? menu : null;
+  const activeMenuLabel = activeMenu
+    ? timelineTabLabel(summary, activeMenu.compositionId, ordinals, rootTitle, t)
+    : "";
+  const activeMenuCloseTab =
+    activeMenu && activeMenu.compositionId !== summary.root_id
+      ? () => {
+          pendingKeyboardFocusRef.current = true;
+          close(activeMenu.compositionId);
+        }
+      : null;
+
   return (
-    <span
-      className="editing-composition-tab"
-      data-active={active ? "true" : undefined}
-      data-composition-id={compositionId}
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active}
-        className="editing-composition-tab-name"
-        title={compositionPathText(summary, crumbs, ordinals, t)}
-        onClick={() => focusComposition(compositionId)}
-        {...(hasMenu ? { "aria-haspopup": "menu" as const, "aria-keyshortcuts": "Shift+F10" } : {})}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          if (hasMenu) setMenuAt({ x: event.clientX, y: event.clientY });
-        }}
-        // The same menu from the keyboard, as the media pool's rows open theirs.
-        onKeyDown={(event) => {
-          if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (!hasMenu) return;
-          const rect = event.currentTarget.getBoundingClientRect();
-          setMenuAt({ x: rect.left + Math.min(32, rect.width / 2), y: rect.top + Math.min(32, rect.height / 2) });
-        }}
-      >
-        {label}
-      </button>
-      {onClose && (
-        <button
-          type="button"
-          className="editing-composition-tab-close"
-          aria-label={t("shell.zone.close_composition", { name: label })}
-          title={t("shell.zone.close_composition", { name: label })}
-          onClick={onClose}
-        >
-          <AppIcon icon={XIcon} size="fine" aria-hidden />
-        </button>
-      )}
-      {menuAt && (
+    <>
+      <PillTabs<string>
+        ref={stripRef}
+        value={focusedId}
+        onValueChange={focusComposition}
+        tabs={tabs}
+        ariaLabel={t("shell.zone.compositions")}
+        className="editing-composition-tabs"
+        data-testid="editing-composition-tabs"
+      />
+      {activeMenu && (
         <CompositionTabMenu
-          x={menuAt.x}
-          y={menuAt.y}
-          compositionId={compositionId}
-          label={label}
-          onClose={() => setMenuAt(null)}
-          onCloseTab={onClose}
+          x={activeMenu.x}
+          y={activeMenu.y}
+          compositionId={activeMenu.compositionId}
+          label={activeMenuLabel}
+          onClose={() => setMenu(null)}
+          onCloseTab={activeMenuCloseTab}
         />
       )}
-    </span>
+    </>
   );
 }
 

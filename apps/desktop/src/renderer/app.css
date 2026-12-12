@@ -108,7 +108,7 @@
 
 :root {
     /* Window-chrome band — ONE height for every caption bar the app shows: the
-       editor content header (.app-header), the startup strip (.startup-titlebar),
+       editor content header (.app-header), the startup header (.startup-header),
        and the floating sidebar's top alignment (9px outer gutter + border + 39px
        topbar = 48px, ADR 0170). Shared so the bar never
        jumps across surfaces or fullscreen transitions; max() keeps every bar

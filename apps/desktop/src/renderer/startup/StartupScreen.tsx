@@ -12,13 +12,13 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  LOCALE_LABELS,
-  SUPPORTED_LOCALES,
-  type Locale,
-} from "../i18n";
-import { setLocale } from "../settings/appSettingsStore";
+import { cn } from "@/lib/utils";
 import { useNativeMenu } from "../menu/nativeMenu";
+import {
+  ShortcutBindingsProvider,
+  useEffectiveBindings,
+} from "../shortcuts/bindings-context";
+import { ariaKeyShortcut, resolveAccelerator } from "../shortcuts/match";
 import {
   useShortcuts,
   type HandlerMap,
@@ -29,20 +29,28 @@ import { SettingsPanel } from "../settings/SettingsPanel";
 import { AppDialog } from "../components/AppDialog";
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
+import { SidebarRow } from "../components/SidebarRow";
 import { WindowControls } from "../components/WindowControls";
+import { ShellFrame } from "../shell/ShellFrame";
+import { SidebarCollapseButton } from "../shell/SidebarCollapseButton";
+import {
+  loadShell,
+  toggleSidebarCollapsed,
+  useSidebarCollapsed,
+} from "../shell/shellStore";
 import { DiagnosticReport } from '../app/DiagnosticReport';
 import { UpdateButton } from '../app/UpdateButton';
 import { Button } from "@/components/ui/button";
 import {
-  ChevronDownIcon,
   BugIcon,
-  ClapperboardIcon,
-  SearchIcon,
+  ChevronDownIcon,
   ChevronUpIcon,
+  ClapperboardIcon,
+  FilmIcon,
   FolderIcon,
   FolderOpenIcon,
-  GlobeIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
   XIcon,
 } from "lucide-react";
@@ -90,11 +98,12 @@ interface Props {
   onWorkspaceReady: () => void;
 }
 
-/// Top-level entry surface per workspace-redesign Q7. Every editor session
-/// starts here; the user must pick Create / Open / Recent to advance into
-/// the editor.
+/// Top-level entry surface on the shared floating-sidebar shell (ADR 0170).
+/// Every editor session starts here; the user picks New / Open / Recent or
+/// drops a project folder to advance into the editor.
 export function StartupScreen({ onWorkspaceReady }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const sidebarCollapsed = useSidebarCollapsed();
   const [recents, setRecents] = useState<RecentEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,31 +121,27 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
     writeRecentsExpanded(next);
   }, [recentsExpanded]);
 
-  // Settings is the only catalogued action this screen can run — there is no
-  // project yet to save or export — so it is the only one it dispatches and the
-  // only one it projects into the macOS App menu (the editor projects File as
-  // well). Both, because Cmd+, must work before any project exists: the
-  // dispatcher serves every platform, the menu adds the Mac convention.
+  // Read shell.json so the floating sidebar starts with the same collapsed
+  // state the editor will keep when a project opens (ADR 0170).
+  useEffect(() => {
+    void loadShell();
+  }, []);
+
+  // Settings and sidebar collapse are the catalogued actions this screen can
+  // run — there is no project yet to save or export — so only `openSettings`
+  // projects into the macOS App menu while both work via `useShortcuts`.
   // `keybindings` is a Record<string, string[]> from main; the cast narrows it
   // to the catalogue's ids, exactly as App.tsx does.
   const settingsHandlers = useMemo<HandlerMap>(
-    () => ({ openSettings: () => setSettingsOpen(true) }),
+    () => ({
+      openSettings: () => setSettingsOpen(true),
+      toggleSidebar: toggleSidebarCollapsed,
+    }),
     [],
   );
   const settingsOverrides = keybindings as OverrideMap;
   useShortcuts({ handlers: settingsHandlers, overrides: settingsOverrides });
   useNativeMenu({ handlers: settingsHandlers, overrides: settingsOverrides });
-
-  // A first-launch user on a foreign locale needs a way to switch *before*
-  // they can read any of the buttons. Mirrors the editor's header toggle.
-  const cycleLocale = useCallback(() => {
-    const current = i18n.language as Locale;
-    const idx = SUPPORTED_LOCALES.indexOf(current);
-    const next =
-      SUPPORTED_LOCALES[(idx + 1) % SUPPORTED_LOCALES.length] ?? "en-US";
-    // Persists to app_settings.json AND switches i18next (see setLocale).
-    setLocale(next);
-  }, [i18n]);
 
   const refreshRecents = useCallback(async () => {
     try {
@@ -244,6 +249,10 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
     }
     return recentsExpanded ? recents : recents.slice(0, COLLAPSED_RECENT_COUNT);
   }, [recents, recentQuery, recentsExpanded]);
+  const sidebarRecents = useMemo(() => {
+    if (recents === null) return [];
+    return recentsExpanded ? recents : recents.slice(0, COLLAPSED_RECENT_COUNT);
+  }, [recents, recentsExpanded]);
   const canSearchRecents = recents !== null && recents.length > COLLAPSED_RECENT_COUNT;
 
   const startNewProject = useCallback((format: CanvasFormatId | "custom" | null) => {
@@ -261,7 +270,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const mod = isMac ? e.metaKey : e.ctrlKey;
       if (!mod || e.altKey || e.shiftKey || e.repeat || busy) return;
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (hasOpenDialog()) return;
       if (e.code === "KeyN") {
         e.preventDefault();
         startNewProject(null);
@@ -278,6 +287,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   const openDroppedFolder = useCallback(
     async (dropped: string) => {
       setDropActive(false);
+      if (hasOpenDialog()) return;
       // A dropped project.json stands for the folder that holds it.
       const picked = /[\\/]project\.json$/i.test(dropped)
         ? dropped.replace(/[\\/]project\.json$/i, "")
@@ -314,274 +324,384 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   }, []);
   const isFileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
+  const newProjectShortcut = resolveAccelerator("Mod+N");
+  const newProjectKeyShortcuts = ariaKeyShortcut("Mod+N");
+  const openProjectShortcut = resolveAccelerator("Mod+O");
+  const openProjectKeyShortcuts = ariaKeyShortcut("Mod+O");
+
   return (
-    <div
-      className="startup-screen"
-      onDragEnter={(e) => {
-        if (!isFileDrag(e) || overlayOpen) return;
-        dragDepth.current += 1;
-        setDropActive(true);
-      }}
-      onDragLeave={(e) => {
-        if (!isFileDrag(e)) return;
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (dragDepth.current === 0) setDropActive(false);
-      }}
-      onDrop={() => {
-        dragDepth.current = 0;
-        setDropActive(false);
-      }}
-    >
-      {/* Frameless window: the startup screen has no app header, so a
-          slim strip along the top carries the drag region + caption
-          buttons. */}
-      <div className="startup-titlebar" data-drag-region>
-        {/* Top-left app-level affordances: settings apply below-project
-            scope, so they're reachable before a workspace exists. The
-            locale toggle + caption buttons stay on the right. */}
-        <div className="startup-titlebar-actions">
-          <button
-            type="button"
-            className="startup-settings-toggle"
-            onClick={() => setSettingsOpen(true)}
-            title={t("settings.heading")}
-            aria-label={t("settings.heading")}
-          >
-            <AppIcon icon={SettingsIcon} size="heading" strokeWidth={1.5} aria-hidden />
-          </button>
-          <button type="button" className="startup-report-toggle"
-            onClick={() => setReportOpen(true)} title={t('help.report_issue')} aria-label={t('help.report_issue')}>
-            <AppIcon icon={BugIcon} size="heading" strokeWidth={1.5} aria-hidden />
-          </button>
-          <UpdateButton />
-        </div>
-        {/* The shell header's brand (AppMenuBar's .app-brand), centred in the
-            strip because the strip's left edge belongs to the actions above.
-            Decorative: the <h1> below names the product. */}
-        <span className="startup-titlebar-brand" aria-hidden="true" data-drag-region>
-          <img
-            className="app-header-logo"
-            src="./icons/icon.svg"
-            alt=""
-            width={18}
-            height={18}
-            data-drag-region
-          />
-          <span className="startup-titlebar-wordmark" data-drag-region>
-            {t("app.title")}
-          </span>
-        </span>
-        <button
-          type="button"
-          className="startup-locale-toggle"
-          onClick={cycleLocale}
-          title={t("language.switch_label")}
-          aria-label={t("language.switch_label")}
-        >
-          <AppIcon icon={GlobeIcon} className="globe-icon" size="title" aria-hidden />
-          <span className="locale-toggle-label">
-            {LOCALE_LABELS[(i18n.resolvedLanguage ?? "en-US") as Locale] ??
-              "English"}
-          </span>
-        </button>
-        <WindowControls />
-      </div>
-
-      <div className="startup-home">
-        <div className="startup-home-inner">
-          <header className="startup-hero">
-            <div className="startup-hero-text">
-              <h1>{t("app.title")}</h1>
-              <p className="startup-subtitle">{t("startup.subtitle")}</p>
-            </div>
-            <div className="startup-actions">
-              <button
-                type="button"
-                className="startup-action"
-                onClick={openWorkspaceFolder}
-                disabled={busy}
+    <ShortcutBindingsProvider overrides={settingsOverrides}>
+      <div
+        className="startup-screen"
+        onDragEnter={(e) => {
+          if (!isFileDrag(e) || overlayOpen || hasOpenDialog()) return;
+          dragDepth.current += 1;
+          setDropActive(true);
+        }}
+        onDragLeave={(e) => {
+          if (!isFileDrag(e)) return;
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setDropActive(false);
+        }}
+        onDrop={() => {
+          dragDepth.current = 0;
+          setDropActive(false);
+        }}
+      >
+        <ShellFrame
+          className="startup-shell"
+          sidebarLabel={t("shell.sidebar.label")}
+          sidebarCollapsed={sidebarCollapsed}
+          sidebarTopBar={<SidebarCollapseButton />}
+          sidebarBody={
+            <>
+              <div
+                className="startup-sidebar-actions"
+                role="group"
+                aria-label={t("startup.actions_label")}
+                data-testid="startup-sidebar-actions"
               >
-                <AppIcon icon={FolderOpenIcon} size="title" strokeWidth={1.5} aria-hidden />
-                <span className="startup-action-label">{t("startup.open_project")}</span>
-                <kbd className="startup-kbd" aria-hidden="true">{chord("O")}</kbd>
-              </button>
-              <button
-                type="button"
-                className="startup-action primary"
-                onClick={() => startNewProject(null)}
-                disabled={busy}
-              >
-                <AppIcon icon={PlusIcon} size="title" strokeWidth={1.5} aria-hidden />
-                <span className="startup-action-label">{t("startup.new_project")}</span>
-                <kbd className="startup-kbd" aria-hidden="true">{chord("N")}</kbd>
-              </button>
-            </div>
-          </header>
-
-          {error && <p className="startup-error" role="alert">{error}</p>}
-
-          <section className="startup-formats" aria-labelledby="startup-formats-heading">
-            <h2 id="startup-formats-heading" className="startup-section-title">
-              {t("startup.formats_heading")}
-            </h2>
-            <div className="startup-format-grid">
-              {[...CANVAS_FORMATS.map((f) => f.id), "custom" as const].map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="startup-format"
-                  onClick={() => startNewProject(id)}
+                <SidebarRow
+                  icon={<AppIcon icon={PlusIcon} size="heading" aria-hidden />}
+                  iconTone="accent"
+                  label={t("startup.new_project")}
+                  shortcut={newProjectShortcut}
+                  keyShortcuts={newProjectKeyShortcuts}
+                  active={newProjectOpen}
+                  collapsed={sidebarCollapsed}
                   disabled={busy}
-                >
-                  <span className="startup-format-stage" aria-hidden="true">
-                    <FormatGlyph format={id} />
-                  </span>
-                  <span className="startup-format-name">{t(`canvas_format.${id}`)}</span>
-                  <span className="startup-format-hint">
-                    {formatRatioLabel(id) ? `${formatRatioLabel(id)} · ` : ""}
-                    {t(`canvas_format.${id}_hint`)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="startup-recent" aria-labelledby="startup-recent-heading">
-            <div className="startup-recent-header">
-              <h2 id="startup-recent-heading" className="startup-section-title">
-                {t("startup.recent_heading")}
-              </h2>
-              {canSearchRecents && (
-                <label className="startup-recent-search">
-                  <AppIcon icon={SearchIcon} size="body" aria-hidden />
-                  <input
-                    type="search"
-                    value={recentQuery}
-                    onChange={(e) => setRecentQuery(e.target.value)}
-                    placeholder={t("startup.recent_search_placeholder")}
-                    aria-label={t("startup.recent_search_placeholder")}
-                    spellCheck={false}
-                  />
-                </label>
-              )}
-              {canSearchRecents && !recentQuery.trim() && (
-                <button
-                  type="button"
-                  className="startup-recent-toggle"
-                  onClick={toggleRecentsExpanded}
-                  aria-expanded={recentsExpanded}
-                >
-                  {recentsExpanded
-                    ? t("startup.recent_show_less")
-                    : t("startup.recent_show_all", { count: recents!.length })}
-                  <span className="startup-recent-toggle-chevron" aria-hidden="true">
-                    {recentsExpanded ? (
-                      <AppIcon icon={ChevronUpIcon} size="body" />
-                    ) : (
-                      <AppIcon icon={ChevronDownIcon} size="body" />
-                    )}
-                  </span>
-                </button>
-              )}
-            </div>
-            {recents === null ? (
-              <p className="startup-recent-empty">{t("startup.recent_loading")}</p>
-            ) : recents.length === 0 ? (
-              <div className="startup-recent-empty">
-                <AppIcon icon={ClapperboardIcon} size="display" strokeWidth={1.25} aria-hidden />
-                <p>{t("startup.recent_empty")}</p>
+                  data-testid="startup-sidebar-new-project"
+                  onClick={() => startNewProject(null)}
+                />
+                <SidebarRow
+                  icon={<AppIcon icon={FolderOpenIcon} size="heading" aria-hidden />}
+                  label={t("startup.open_project")}
+                  shortcut={openProjectShortcut}
+                  keyShortcuts={openProjectKeyShortcuts}
+                  collapsed={sidebarCollapsed}
+                  disabled={busy}
+                  data-testid="startup-sidebar-open-project"
+                  onClick={openWorkspaceFolder}
+                />
               </div>
-            ) : shownRecents.length === 0 ? (
-              <p className="startup-recent-empty">{t("startup.recent_no_match")}</p>
-            ) : (
-              <ul className="startup-recent-list">
-                {shownRecents.map((entry) => (
-                  <li key={entry.path}>
+
+              {recents !== null && recents.length > 0 && (
+                <nav
+                  className={cn(
+                    "startup-sidebar-recents",
+                    sidebarCollapsed && "startup-sidebar-recents--collapsed",
+                  )}
+                  aria-label={t("startup.recent_heading")}
+                  data-testid="startup-sidebar-recents"
+                >
+                  <div className="shell-sidebar-section-header">
+                    <span className="shell-sidebar-section-title" aria-hidden="true">
+                      {t("startup.recent_heading")}
+                    </span>
+                  </div>
+                  <div className="startup-sidebar-recents-list">
+                    {sidebarRecents.map((entry) => (
+                      <SidebarRow
+                        key={entry.path}
+                        icon={<AppIcon icon={FilmIcon} size="heading" aria-hidden />}
+                        label={entry.name}
+                        subtitle={`${parentLabel(entry.path)} · ${formatLastOpened(entry.last_opened, t)}`}
+                        title={sidebarCollapsed ? `${entry.name} — ${entry.path}` : entry.path}
+                        collapsed={sidebarCollapsed}
+                        disabled={busy}
+                        data-testid="startup-sidebar-recent"
+                        onClick={() => openRecent(entry)}
+                      />
+                    ))}
+                    {!sidebarCollapsed && canSearchRecents && (
+                      <SidebarRow
+                        muted
+                        indent
+                        label={
+                          recentsExpanded
+                            ? t("startup.recent_show_less")
+                            : t("startup.recent_show_all", { count: recents.length })
+                        }
+                        aria-expanded={recentsExpanded}
+                        data-testid="startup-sidebar-recents-toggle"
+                        onClick={toggleRecentsExpanded}
+                      />
+                    )}
+                  </div>
+                </nav>
+              )}
+            </>
+          }
+          sidebarFooter={
+            <StartupSidebarFooter
+              collapsed={sidebarCollapsed}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenReport={() => setReportOpen(true)}
+            />
+          }
+          header={
+            <div className="app-top-chrome">
+              <header
+                className="startup-header"
+                data-testid="startup-header"
+                data-drag-region
+              >
+                {/* Decorative brand in the quiet content header: the <h1>
+                    below names the product. */}
+                <span className="startup-header-brand" aria-hidden="true" data-drag-region>
+                  <img
+                    className="app-header-logo"
+                    src="./icons/icon.svg"
+                    alt=""
+                    width={18}
+                    height={18}
+                    data-drag-region
+                  />
+                  <span className="startup-header-wordmark" data-drag-region>
+                    {t("app.title")}
+                  </span>
+                </span>
+                <div className="header-right">
+                  <WindowControls />
+                </div>
+              </header>
+            </div>
+          }
+          overlays={
+            <>
+              {dropActive && (
+                <div className="startup-drop-overlay" aria-hidden="true">
+                  <AppIcon icon={FolderOpenIcon} size="display" strokeWidth={1.25} />
+                  <span>{t("startup.drop_overlay")}</span>
+                </div>
+              )}
+
+              {newProjectOpen && (
+                <NewProjectForm
+                  initialFormat={newProjectFormat}
+                  onCancel={() => setNewProjectOpen(false)}
+                  onCreated={() => {
+                    setNewProjectOpen(false);
+                    onWorkspaceReady();
+                  }}
+                />
+              )}
+              {settingsOpen && (
+                // No composition props: there is no open project here, so the
+                // project-scoped "Project" category hides itself (see SettingsPanel).
+                <SettingsPanel
+                  onClose={() => setSettingsOpen(false)}
+                  keybindings={keybindings}
+                  onKeybindingsChanged={setKeybindings}
+                />
+              )}
+              {reportOpen && <DiagnosticReport onClose={() => setReportOpen(false)} />}
+            </>
+          }
+        >
+          <main className="startup-home">
+            <div className="startup-home-inner">
+              <header className="startup-hero">
+                <div className="startup-hero-text">
+                  <h1>{t("app.title")}</h1>
+                  <p className="startup-subtitle">{t("startup.subtitle")}</p>
+                </div>
+              </header>
+
+              {error && <p className="startup-error" role="alert">{error}</p>}
+
+              <section className="startup-formats" aria-labelledby="startup-formats-heading">
+                <h2 id="startup-formats-heading" className="startup-section-title">
+                  {t("startup.formats_heading")}
+                </h2>
+                <div className="startup-format-grid">
+                  {[...CANVAS_FORMATS.map((f) => f.id), "custom" as const].map((id) => (
                     <button
+                      key={id}
                       type="button"
-                      className="startup-recent-item"
-                      onClick={() => openRecent(entry)}
+                      className="startup-format"
+                      onClick={() => startNewProject(id)}
                       disabled={busy}
-                      title={entry.path}
                     >
-                      <span
-                        className={`startup-recent-thumb tone-${toneOf(entry.name)}`}
-                        aria-hidden="true"
-                      >
-                        {monogram(entry.name)}
+                      <span className="startup-format-stage" aria-hidden="true">
+                        <FormatGlyph format={id} />
                       </span>
-                      <span className="startup-recent-text">
-                        <span className="startup-recent-name">{entry.name}</span>
-                        <span className="startup-recent-meta">
-                          <span className="startup-recent-path">{parentLabel(entry.path)}</span>
-                          <span aria-hidden="true"> · </span>
-                          {formatLastOpened(entry.last_opened, t)}
-                        </span>
+                      <span className="startup-format-name">{t(`canvas_format.${id}`)}</span>
+                      <span className="startup-format-hint">
+                        {formatRatioLabel(id) ? `${formatRatioLabel(id)} · ` : ""}
+                        {t(`canvas_format.${id}_hint`)}
                       </span>
                     </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="startup-recent" aria-labelledby="startup-recent-heading">
+                <div className="startup-recent-header">
+                  <h2 id="startup-recent-heading" className="startup-section-title">
+                    {t("startup.recent_heading")}
+                  </h2>
+                  {canSearchRecents && (
+                    <label className="startup-recent-search">
+                      <AppIcon icon={SearchIcon} size="body" aria-hidden />
+                      <input
+                        type="search"
+                        value={recentQuery}
+                        onChange={(e) => setRecentQuery(e.target.value)}
+                        placeholder={t("startup.recent_search_placeholder")}
+                        aria-label={t("startup.recent_search_placeholder")}
+                        spellCheck={false}
+                      />
+                    </label>
+                  )}
+                  {canSearchRecents && !recentQuery.trim() && (
                     <button
                       type="button"
-                      className="startup-recent-remove"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        await recentsRemove(entry.path).catch(() => {});
-                        await refreshRecents();
-                      }}
-                      title={t("startup.recent_remove_hint")}
-                      aria-label={t("startup.recent_remove_hint")}
+                      className="startup-recent-toggle"
+                      onClick={toggleRecentsExpanded}
+                      aria-expanded={recentsExpanded}
                     >
-                      <AppIcon icon={XIcon} size="body" aria-hidden />
+                      {recentsExpanded
+                        ? t("startup.recent_show_less")
+                        : t("startup.recent_show_all", { count: recents!.length })}
+                      <span className="startup-recent-toggle-chevron" aria-hidden="true">
+                        {recentsExpanded ? (
+                          <AppIcon icon={ChevronUpIcon} size="body" />
+                        ) : (
+                          <AppIcon icon={ChevronDownIcon} size="body" />
+                        )}
+                      </span>
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+                  )}
+                </div>
+                {recents === null ? (
+                  <p className="startup-recent-empty">{t("startup.recent_loading")}</p>
+                ) : recents.length === 0 ? (
+                  <div className="startup-recent-empty">
+                    <AppIcon icon={ClapperboardIcon} size="display" strokeWidth={1.25} aria-hidden />
+                    <p>{t("startup.recent_empty")}</p>
+                  </div>
+                ) : shownRecents.length === 0 ? (
+                  <p className="startup-recent-empty">{t("startup.recent_no_match")}</p>
+                ) : (
+                  <ul className="startup-recent-list">
+                    {shownRecents.map((entry) => (
+                      <li key={entry.path}>
+                        <button
+                          type="button"
+                          className="startup-recent-item"
+                          onClick={() => openRecent(entry)}
+                          disabled={busy}
+                          title={entry.path}
+                        >
+                          <span
+                            className={`startup-recent-thumb tone-${toneOf(entry.name)}`}
+                            aria-hidden="true"
+                          >
+                            {monogram(entry.name)}
+                          </span>
+                          <span className="startup-recent-text">
+                            <span className="startup-recent-name">{entry.name}</span>
+                            <span className="startup-recent-meta">
+                              <span className="startup-recent-path">{parentLabel(entry.path)}</span>
+                              <span aria-hidden="true"> · </span>
+                              {formatLastOpened(entry.last_opened, t)}
+                            </span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="startup-recent-remove"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            await recentsRemove(entry.path).catch(() => {});
+                            await refreshRecents();
+                          }}
+                          title={t("startup.recent_remove_hint")}
+                          aria-label={t("startup.recent_remove_hint")}
+                        >
+                          <AppIcon icon={XIcon} size="body" aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
 
-          <footer className="startup-home-foot">
-            <span>{t("startup.drop_hint")}</span>
-            <span aria-hidden="true">·</span>
-            <span>
-              <kbd className="startup-kbd">{chord(",")}</kbd> {t("settings.heading")}
-            </span>
-          </footer>
-        </div>
+              <StartupHomeFooter />
+            </div>
+          </main>
+        </ShellFrame>
       </div>
-
-      {dropActive && (
-        <div className="startup-drop-overlay" aria-hidden="true">
-          <AppIcon icon={FolderOpenIcon} size="display" strokeWidth={1.25} />
-          <span>{t("startup.drop_overlay")}</span>
-        </div>
-      )}
-
-      {newProjectOpen && (
-        <NewProjectForm
-          initialFormat={newProjectFormat}
-          onCancel={() => setNewProjectOpen(false)}
-          onCreated={() => {
-            setNewProjectOpen(false);
-            onWorkspaceReady();
-          }}
-        />
-      )}
-      {settingsOpen && (
-        // No composition props: there is no open project here, so the
-        // project-scoped "Project" category hides itself (see SettingsPanel).
-        <SettingsPanel
-          onClose={() => setSettingsOpen(false)}
-          keybindings={keybindings}
-          onKeybindingsChanged={setKeybindings}
-        />
-      )}
-      {reportOpen && <DiagnosticReport onClose={() => setReportOpen(false)} />}
-    </div>
+    </ShortcutBindingsProvider>
   );
 }
 
-/// The chord a start-screen action answers to, as the platform writes it.
-function chord(key: string): string {
-  return isMac ? `⌘${key}` : `Ctrl+${key}`;
+function hasOpenDialog(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
+/// Bottom utility rows inside Startup's floating sidebar (ADR 0170): update
+/// notice, issue report, and app settings with its live shortcut override.
+function StartupSidebarFooter({
+  collapsed,
+  onOpenSettings,
+  onOpenReport,
+}: {
+  collapsed: boolean;
+  onOpenSettings: () => void;
+  onOpenReport: () => void;
+}) {
+  const { t } = useTranslation();
+  const settingsBinding = useEffectiveBindings("openSettings");
+  const settingsShortcut = settingsBinding ? resolveAccelerator(settingsBinding) : "";
+  const settingsKeyShortcuts = settingsBinding ? ariaKeyShortcut(settingsBinding) : undefined;
+
+  return (
+    <>
+      <UpdateButton collapsed={collapsed} />
+      <SidebarRow
+        className="startup-report-toggle"
+        data-testid="startup-sidebar-report"
+        icon={<AppIcon icon={BugIcon} size="heading" aria-hidden />}
+        label={t("help.report_issue")}
+        muted
+        collapsed={collapsed}
+        onClick={onOpenReport}
+      />
+      <SidebarRow
+        className="startup-settings-toggle"
+        data-testid="startup-sidebar-settings"
+        icon={<AppIcon icon={SettingsIcon} size="heading" aria-hidden />}
+        label={t("settings.heading")}
+        shortcut={settingsShortcut || undefined}
+        keyShortcuts={settingsKeyShortcuts}
+        muted
+        collapsed={collapsed}
+        onClick={onOpenSettings}
+      />
+    </>
+  );
+}
+
+function StartupHomeFooter() {
+  const { t } = useTranslation();
+  const settingsBinding = useEffectiveBindings("openSettings");
+  const settingsShortcut = settingsBinding ? resolveAccelerator(settingsBinding) : "";
+
+  return (
+    <footer className="startup-home-foot">
+      <span>{t("startup.drop_hint")}</span>
+      {settingsShortcut && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span>
+            <kbd className="startup-kbd">{settingsShortcut}</kbd> {t("settings.heading")}
+          </span>
+        </>
+      )}
+    </footer>
+  );
 }
 
 /// Up to two letters for a recent project's tile: the initials of its first two

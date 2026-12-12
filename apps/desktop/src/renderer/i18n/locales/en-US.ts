@@ -364,6 +364,7 @@ const enUS = {
   },
   startup: {
     subtitle: "Start a new cut or continue where you left off.",
+    actions_label: "Project actions",
     new_project: "New project",
     open_project: "Open project…",
     open_dialog_title: "Open LMCut project folder",

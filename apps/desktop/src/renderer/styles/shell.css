@@ -2691,52 +2691,78 @@
   flex-direction: column;
 }
 
-/* The timeline zone's header strip: the composition tabs at the left, the
-   selection bar (`shell/SelectionBar.tsx`) at the right. Always there and one
-   height, so selecting a clip or opening a Group never moves the tracks. */
+/* The timeline zone's header strip (ADR 0169, ADR 0170): pill composition
+   tabs on the left (`PillTabs`), segmented selection-action strip on the
+   right (`SelectionBar`). Always present at one height so selecting a clip or
+   opening a Group never shifts the tracks below. */
 .editing-timeline-header {
   display: flex;
   flex: 0 0 auto;
-  align-items: stretch;
-  gap: calc(4 * var(--ui-px));
-  min-height: calc(28 * var(--ui-px));
-  padding: 0 calc(4 * var(--ui-px));
+  align-items: center;
+  gap: calc(8 * var(--ui-px));
+  min-height: calc(40 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px));
+  background: var(--background);
   border-bottom: 1px solid var(--border-soft);
 }
 
+/* Segmented action bar at the right of the timeline header (`SelectionBar.tsx`,
+   ADR 0170): shares the `--surface-raised` track, `--border-soft` frame and
+   concentric inner radius with `SegmentedControl` while keeping toolbar button
+   semantics (`role="toolbar"`). */
 .selection-bar {
-  display: flex;
+  display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   gap: calc(2 * var(--ui-px));
   margin-left: auto;
+  padding: calc(2 * var(--ui-px));
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+  user-select: none;
 }
 
 .selection-bar-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(24 * var(--ui-px));
-  height: calc(24 * var(--ui-px));
+  flex: none;
+  width: calc(28 * var(--ui-px));
+  height: calc(22 * var(--ui-px));
   padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
+  /* Concentric with the outer --radius-control (8px) inside the 2px track pad. */
+  border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
-  color: inherit;
+  color: var(--foreground);
   cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    opacity var(--transition-fast);
 }
 
-.selection-bar-button:hover:not(:disabled),
+.selection-bar-button:hover:not(:disabled) {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.selection-bar-button:active:not(:disabled),
 .selection-bar-button[data-popup-open] {
-  background: var(--surface-raised);
+  background: var(--active-neutral);
+  color: var(--foreground);
 }
 
 .selection-bar-button:disabled {
   color: var(--muted-foreground);
+  opacity: 0.45;
   cursor: default;
 }
 
 .selection-bar-button:focus-visible {
+  position: relative;
+  z-index: 1;
   outline: none;
   box-shadow: var(--focus-ring);
 }
@@ -2767,49 +2793,25 @@
   outline: none;
 }
 
-/* Takes what the selection bar leaves and scrolls past it. */
+/* Composition pill tabs at the left of the timeline header (`EditingMode.tsx`,
+   ADR 0053, ADR 0170): claims only what its pills need so `SelectionBar` reads
+   true tab width, and scrolls horizontally once the selection bar claims its
+   share. Vertical padding keeps outward `--focus-ring` unclipped. */
 .editing-composition-tabs {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
-  align-items: flex-end;
-  gap: calc(2 * var(--ui-px));
-  padding-top: calc(2 * var(--ui-px));
-  overflow-x: auto;
-}
-
-.editing-composition-tab {
-  display: inline-flex;
+  max-width: 100%;
   align-items: center;
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
-  color: var(--muted-foreground);
-}
-
-.editing-composition-tab[data-active="true"] {
-  background: var(--surface-raised);
-  color: var(--foreground);
-}
-
-.editing-composition-tab-name,
-.editing-composition-tab-close {
-  background: transparent;
-  border: 0;
-  color: inherit;
-  font-size: var(--font-size-label);
-  padding: calc(2 * var(--ui-px)) calc(6 * var(--ui-px));
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.editing-composition-tab-close {
-  display: inline-flex;
+  gap: calc(4 * var(--ui-px));
   padding: calc(2 * var(--ui-px));
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.editing-composition-tab-name:focus-visible,
-.editing-composition-tab-close:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+.editing-composition-tabs > .editing-composition-tab {
+  flex: none;
+  max-width: calc(200 * var(--ui-px));
 }
 
 /* The transport row grows a fourth cell for the tools and the palette. */

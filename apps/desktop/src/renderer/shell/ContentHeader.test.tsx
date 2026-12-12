@@ -679,8 +679,8 @@ describe("ContentHeader CSS cleanup contracts", () => {
     expect(activityCss).toMatch(/\.agent-pill-state\s*\{[^}]*flex-shrink:\s*0/);
 
     expect(startupCss).not.toMatch(/^\.locale-toggle(?![\w-])/m);
-    expect(startupCss).toContain(".startup-locale-toggle");
-    expect(startupCss).toContain(".locale-toggle-label");
+    expect(startupCss).not.toContain(".startup-locale-toggle");
+    expect(startupCss).not.toContain(".locale-toggle-label");
 
     expect(themeCss).not.toContain("--header-search-width");
   });

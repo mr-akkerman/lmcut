@@ -1,25 +1,64 @@
 import { useState } from 'react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { ArrowDownToLineIcon } from 'lucide-react'
 import { AppIcon } from '@/components/AppIcon'
-import { Button } from '@/components/ui/button'
+import { SidebarRow } from '@/components/SidebarRow'
+import type { UpdateStatus } from '../../shared/updates'
 import { useNoticedUpdate } from './updateStatus'
 import { UpdateDialog } from './UpdateDialog'
 
-/** A release notice; development keeps the entry visible for UI work. */
-export function UpdateButton() {
+function updateSubtitle(update: UpdateStatus, t: TFunction): string | undefined {
+  if (!update.version) return undefined
+  switch (update.phase) {
+    case 'downloading':
+      return t('updates.downloading', {
+        version: update.version,
+        percent: update.percent ?? 0,
+      })
+    case 'ready':
+    case 'restarting':
+      return t('updates.indicator_ready', { version: update.version })
+    case 'error':
+      return t('updates.indicator_error', { version: update.version })
+    default:
+      return t('updates.indicator_available', { version: update.version })
+  }
+}
+
+export interface UpdateButtonProps {
+  /** Icon-rail mode inside the floating sidebar footer. */
+  collapsed?: boolean | undefined
+}
+
+/** Release notice row in the startup sidebar footer; development keeps the entry visible for UI work. */
+export function UpdateButton({ collapsed = false }: UpdateButtonProps = {}) {
   const { t } = useTranslation()
   const update = useNoticedUpdate()
   const [open, setOpen] = useState(false)
   const available = !!update
-  if (!available && !import.meta.env.DEV && !open) return null
-  const label = t(available ? 'updates.available' : 'help.check_updates')
+  const showRow = available || import.meta.env.DEV
+  if (!showRow && !open) return null
+  const label = t(available ? 'updates.button' : 'help.check_updates')
+  const subtitle = update ? updateSubtitle(update, t) : undefined
+  const title = t(available ? 'updates.available' : 'help.check_updates')
   return <>
-    <Button variant="default" size="icon-xs"
-      className="startup-update-toggle rounded-full" onClick={() => setOpen(true)}
-      title={label} aria-label={label}>
-      <AppIcon icon={ArrowDownToLineIcon} size="heading" strokeWidth={1.5} aria-hidden />
-    </Button>
+    {showRow && (
+      <SidebarRow
+        className="startup-update-toggle"
+        data-testid="startup-sidebar-update"
+        icon={<AppIcon icon={ArrowDownToLineIcon} size="heading" aria-hidden />}
+        iconTone={available ? 'accent' : 'default'}
+        label={label}
+        subtitle={subtitle}
+        dot={available ? 'accent' : undefined}
+        dotLabel={available ? title : undefined}
+        muted={!available}
+        collapsed={collapsed}
+        title={title}
+        onClick={() => setOpen(true)}
+      />
+    )}
     {open && <UpdateDialog onClose={() => setOpen(false)} />}
   </>
 }

@@ -890,6 +890,183 @@ label.app-card-row-label {
   opacity: 1;
 }
 
+/* Pill capsule holding a tab button and its sibling trailing action (e.g.
+ * close button on a closeable tab) so both share one pill fill and radius
+ * without nesting interactive buttons. */
+.app-pill-tabs > .app-pill-tab-item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: calc(24 * var(--ui-px));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.app-pill-tabs--compact > .app-pill-tab-item {
+  min-height: calc(20 * var(--ui-px));
+}
+
+.app-pill-tabs > .app-pill-tab-item:hover:not([data-active]):not([data-disabled]) {
+  color: var(--foreground);
+  background: var(--hover-neutral);
+}
+
+.app-pill-tabs > .app-pill-tab-item[data-active],
+.app-pill-tabs > .app-pill-tab-item[data-active]:hover:not([data-disabled]) {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.app-pill-tabs:not([data-disabled]) > .app-pill-tab-item[data-disabled] {
+  opacity: 0.45;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--ui-px));
+  min-width: 0;
+  min-height: calc(24 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(4 * var(--ui-px)) calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
+  overflow: hidden;
+  border: none;
+  border-radius: 999px 0 0 999px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.app-pill-tabs--compact > .app-pill-tab-item > .app-pill-tab {
+  min-height: calc(20 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(3 * var(--ui-px)) calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+  font-size: var(--font-size-caption);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab > .app-pill-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab > .app-pill-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab > .app-pill-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: calc(16 * var(--ui-px));
+  padding: 0 calc(5 * var(--ui-px));
+  border-radius: 999px;
+  background: var(--hover-neutral);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  line-height: var(--line-height-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-pill-tabs > .app-pill-tab-item[data-active] > .app-pill-tab > .app-pill-tab-badge {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab svg {
+  flex-shrink: 0;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: none;
+  border-radius: 999px;
+  box-shadow: var(--focus-ring);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab:disabled {
+  cursor: not-allowed;
+}
+
+.app-pill-tabs[data-disabled] > .app-pill-tab-item > .app-pill-tab:disabled {
+  opacity: 1;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(18 * var(--ui-px));
+  height: calc(18 * var(--ui-px));
+  margin-right: calc(4 * var(--ui-px));
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0.65;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.app-pill-tabs--compact > .app-pill-tab-item > .app-pill-tab-action {
+  width: calc(16 * var(--ui-px));
+  height: calc(16 * var(--ui-px));
+  margin-right: calc(3 * var(--ui-px));
+}
+
+.app-pill-tabs > .app-pill-tab-item:hover > .app-pill-tab-action,
+.app-pill-tabs > .app-pill-tab-item:focus-within > .app-pill-tab-action,
+.app-pill-tabs > .app-pill-tab-item[data-active] > .app-pill-tab-action {
+  opacity: 1;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:hover:not(:disabled) {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:active:not(:disabled) {
+  background: var(--active-neutral);
+  color: var(--foreground);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app-pill-tabs[data-disabled] > .app-pill-tab-item > .app-pill-tab-action:disabled {
+  opacity: 1;
+}
+
 .app-pill-panel {
   min-width: 0;
 }

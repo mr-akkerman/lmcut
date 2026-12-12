@@ -136,33 +136,34 @@ describe('update dialog', () => {
   })
 })
 
-describe('start-screen update icon', () => {
+describe('start-screen update row', () => {
   it('reuses the update dialog without downloading', async () => {
     const api = setup(false)
     api.status.mockResolvedValue({ phase: 'available', version: '1.2.0' })
     api.check.mockResolvedValue({ phase: 'available', version: '1.2.0' })
     render(<UpdateButton />)
-    fireEvent.click(await screen.findByRole('button', { name: 'A new version is available' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Update available' }))
     await screen.findByRole('dialog', { name: 'A new version is available' })
     expect(screen.getByRole('button', { name: 'Download and install' })).toBeTruthy()
     expect(api.download).not.toHaveBeenCalled()
   })
 
-  it.each(['idle', 'checking', 'current', 'disabled', 'error'])('keeps the dev check icon visible in the %s state', async phase => {
+  it.each(['idle', 'checking', 'current', 'disabled', 'error'])('keeps the dev check row visible in the %s state', async phase => {
     vi.stubEnv('DEV', true)
     const api = setup()
     api.status.mockResolvedValue({ phase })
     render(<UpdateButton />)
     await waitFor(() => expect(api.status).toHaveBeenCalled())
     const button = screen.getByRole('button', { name: 'Check for Updates…' })
-    expect(button.textContent).toBe('')
+    expect(button.querySelector('.app-sidebar-row-label')?.textContent).toBe('Check for Updates…')
+    expect(button.querySelector('.app-sidebar-row-dot')).toBeNull()
     expect(button.querySelector('svg')).toBeTruthy()
     expect(api.check).not.toHaveBeenCalled()
     expect(api.download).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'A new version is available' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Update available' })).toBeNull()
   })
 
-  it.each(['idle', 'checking', 'current', 'disabled', 'error'])('hides the release check icon without a known update in the %s state', async phase => {
+  it.each(['idle', 'checking', 'current', 'disabled', 'error'])('hides the release row without a known update in the %s state', async phase => {
     vi.stubEnv('DEV', false)
     const api = setup()
     api.status.mockResolvedValue({ phase })
@@ -171,19 +172,22 @@ describe('start-screen update icon', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('shows the release icon when a new version is available', async () => {
+  it('shows the release row when a new version is available', async () => {
     vi.stubEnv('DEV', false)
     const api = setup(false)
     api.status.mockResolvedValue({ phase: 'available', version: '1.2.0' })
     render(<UpdateButton />)
-    const button = await screen.findByRole('button', { name: 'A new version is available' })
-    expect(button.textContent).toBe('')
+    const button = await screen.findByRole('button', { name: 'Update available' })
+    expect(button.querySelector('.app-sidebar-row-label')?.textContent).toBe('Update available')
+    expect(button.querySelector('.app-sidebar-row-subtitle')?.textContent).toBe('1.2.0 is available')
+    expect(button.querySelector('.app-sidebar-row-dot--accent')).toBeTruthy()
+    expect(button.getAttribute('title')).toBe('A new version is available')
     expect(button.querySelector('svg')).toBeTruthy()
     expect(api.check).not.toHaveBeenCalled()
     expect(api.download).not.toHaveBeenCalled()
   })
 
-  it('hides the release icon for a skipped version but not for a newer one', async () => {
+  it('hides the release row for a skipped version but not for a newer one', async () => {
     vi.stubEnv('DEV', false)
     const api = setup(false, '1.2.0')
     api.status.mockResolvedValue({ phase: 'available', version: '1.2.0' })
@@ -191,7 +195,8 @@ describe('start-screen update icon', () => {
     await waitFor(() => expect(api.status).toHaveBeenCalled())
     expect(screen.queryByRole('button')).toBeNull()
     api.status.mockResolvedValue({ phase: 'available', version: '1.3.0' })
-    await screen.findByRole('button', { name: 'A new version is available' }, { timeout: STATUS_POLL_SEEN_MS })
+    const button = await screen.findByRole('button', { name: 'Update available' }, { timeout: STATUS_POLL_SEEN_MS })
+    expect(button.querySelector('.app-sidebar-row-subtitle')?.textContent).toBe('1.3.0 is available')
   }, 2 * STATUS_POLL_SEEN_MS)
 })
 

@@ -14,11 +14,9 @@
 }
 
 /* macOS: WindowControls renders nothing and the traffic lights sit on the
- * LEFT, so the bars that count on the caption buttons to fill their right
- * corner would leave their last item flush against the window edge. Give
- * them the shared inset there instead — the same margin .app-header keeps
- * through its own padding. */
-html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
+ * LEFT, so standalone titlebars that count on caption buttons to fill their
+ * right corner need the shared inset there instead. */
+html.platform-mac .perf-titlebar {
   padding-right: var(--app-chrome-inset);
 }
 
@@ -47,10 +45,6 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
 .window-control-close:hover {
   background: #e81123;
   color: #fff;
-}
-
-.locale-toggle-label {
-  line-height: 1;
 }
 
 
@@ -298,222 +292,111 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   background: var(--surface-raised);
 }
 
-/* The start screen in the two-mode shell's look (ADR 0169, styles/shell.css):
- * the header band on top, then the Screening layout's islands on a sunken
- * well — a stage where the player would be, the recents where the column is.
- * Below the breakpoint the islands stack. */
+/* Start screen on the shared floating-sidebar shell (shell/ShellFrame.tsx,
+ * ADR 0170): the floating sidebar holds primary actions, recent project rows
+ * and bottom utility rows; the content column carries a quiet header matching
+ * .app-header's band, followed by the hero, format tiles and recents grid. */
 .startup-screen {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  /* The title strip is fixed; the islands start under it. */
-  padding-top: var(--app-chrome-height);
-  background: var(--surface-sunken);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
-/* Frameless window: the start screen's header band — drag region, the app
- * actions, the brand, the locale toggle and the caption buttons. Same band,
- * hairline and brand as the shell header (.app-header in app.css). */
-.startup-titlebar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  /* The shared chrome band, so the caption bar is the same height here as in
-     the editor — see --app-chrome-height in app.css, which
-     also keeps the strip tall enough to contain the macOS traffic lights. */
-  height: var(--app-chrome-height);
+.startup-sidebar-actions,
+.startup-sidebar-recents,
+.startup-sidebar-recents-list {
   display: flex;
-  align-items: stretch;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+/* Collapsed icon-rail mode: separate actions from Recents with a quiet hairline
+ * and hide the section title (the <nav> keeps the accessible name). */
+.startup-sidebar-recents--collapsed {
+  margin-top: calc(6 * var(--ui-px));
+  padding-top: calc(6 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+.startup-sidebar-recents--collapsed > .shell-sidebar-section-header {
+  display: none;
+}
+
+/* Quiet content header on Startup: shares .app-header's chrome band height,
+ * insets and bottom hairline so entering a project never shifts the top edge. */
+.startup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--app-chrome-gap);
-  /* Keep the settings button clear of the traffic lights. Mirrors .app-header:
-     Chromium's own safe-content edge, which also restores itself as the
-     leave-fullscreen animation starts rather than after it finishes. */
-  padding-left: max(var(--app-chrome-inset), env(titlebar-area-x, var(--app-chrome-inset)));
+  padding: 8px var(--app-chrome-inset); /* fixed-px: window chrome */
+  min-height: var(--app-chrome-height);
   background: var(--background);
   border-bottom: 1px solid var(--border-soft);
   user-select: none;
-  z-index: 10;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 
-/* This strip has no padding for the negative margins to cancel — but keep the
-   4px the shared rule puts before the buttons, so the locale toggle clears
-   them by the same 16px as in the editor header. */
-.startup-titlebar .window-controls {
-  margin: 0 0 0 4px; /* fixed-px: window chrome */
-}
-
-/* Top-left app-level entries (settings, issue report, available update). The titlebar is
- * justify-content: flex-end (the locale toggle + caption buttons cluster
- * right), so margin-right: auto pins the group to the left edge. The icons
- * sit close together as one cluster — the bar's --app-chrome-gap separates
- * groups, not the buttons inside one. */
-.startup-titlebar-actions {
-  display: flex;
+.startup-header-brand {
+  display: inline-flex;
   align-items: center;
-  gap: calc(8 * var(--ui-px));
-  margin-right: auto;
+  gap: 7px; /* fixed-px: window chrome */
+  min-width: 0;
 }
 
-/* Centred, out of the flex flow: the strip's left edge and its gaps belong to
- * the actions, and the brand must not move them. */
-.startup-titlebar-brand {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  gap: 7px; /* fixed-px: window chrome, as .app-brand */
-  pointer-events: none;
-}
-
-.startup-titlebar-wordmark {
+.startup-header-wordmark {
   font-family: var(--font-display);
   text-transform: uppercase;
   letter-spacing: var(--display-tracking);
   font-size: var(--font-size-heading);
   font-weight: 700;
-}
-
-/* Borderless: the icon itself is the button — no pill chrome. */
-.startup-settings-toggle,
-.startup-report-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: calc(4 * var(--ui-px));
-  background: transparent;
-  border: none;
-  color: var(--muted-foreground);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.startup-settings-toggle:hover,
-.startup-report-toggle:hover {
-  background: var(--hover-neutral);
-  color: var(--foreground);
-}
-
-.startup-locale-toggle {
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: calc(6 * var(--ui-px));
-  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
-  background: transparent;
-  border: 1px solid var(--border-soft);
-  color: var(--muted-foreground);
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-body);
-  cursor: pointer;
-  transition: border-color var(--transition-fast), color var(--transition-fast);
-}
-
-.startup-locale-toggle .globe-icon {
-  opacity: 0.85;
-  flex-shrink: 0;
-}
-
-.startup-locale-toggle:hover {
-  border-color: var(--border);
   color: var(--foreground);
 }
 
 /* --------------------------------------------------------------------------
- * Home: hero line with the two actions, the format row, the recent projects.
- * One centred column that scrolls as a whole on a short window.
+ * Home: buttonless hero, format tiles, recent projects grid with search.
+ * One centred column inside the content pane that scrolls as a whole.
  * -------------------------------------------------------------------------- */
 
 .startup-home {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   background: var(--background);
+  container-type: inline-size;
 }
 
 .startup-home-inner {
-  width: min(calc(1120 * var(--ui-px)), 100%);
+  width: min(calc(1040 * var(--ui-px)), 100%);
   margin: 0 auto;
-  padding: calc(44 * var(--ui-px)) calc(40 * var(--ui-px)) calc(28 * var(--ui-px));
+  padding: calc(36 * var(--ui-px)) calc(36 * var(--ui-px)) calc(28 * var(--ui-px));
   display: flex;
   flex-direction: column;
-  gap: calc(36 * var(--ui-px));
+  gap: calc(32 * var(--ui-px));
 }
 
 .startup-hero {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: calc(24 * var(--ui-px));
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
 }
 
 .startup-hero h1 {
   margin: 0;
-  font-size: calc(var(--font-size-hero) * 1.25);
+  font-size: calc(var(--font-size-hero) * 1.15);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.1;
   color: var(--foreground);
 }
 
 .startup-subtitle {
-  margin: calc(8 * var(--ui-px)) 0 0;
+  margin: calc(6 * var(--ui-px)) 0 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-label);
-}
-
-.startup-actions {
-  display: flex;
-  gap: calc(10 * var(--ui-px));
-}
-
-.startup-action {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(8 * var(--ui-px));
-  height: calc(36 * var(--ui-px));
-  padding: 0 calc(14 * var(--ui-px));
-  background: var(--secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  color: var(--foreground);
-  cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
-}
-
-.startup-action:hover:not(:disabled) {
-  background: var(--accent);
-}
-
-.startup-action:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.startup-action:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.startup-action.primary {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.startup-action.primary:hover:not(:disabled) {
-  background: var(--brand-bright);
-  border-color: var(--brand-bright);
-}
-
-.startup-action-label {
-  font-size: var(--font-size-title);
-  font-weight: 600;
 }
 
 .startup-kbd {
@@ -521,7 +404,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   font-size: var(--font-size-micro);
   padding: calc(1 * var(--ui-px)) calc(5 * var(--ui-px));
   border: 1px solid var(--border-on-dark);
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   color: inherit;
   opacity: 0.7;
 }
@@ -539,7 +422,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
 .startup-section-title {
   margin: 0;
   font-size: var(--font-size-title);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--muted-foreground);
 }
 
@@ -555,9 +438,15 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   gap: calc(12 * var(--ui-px));
 }
 
-@media (max-width: 820px) {
+@container (max-width: 46rem) {
   .startup-format-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 28rem) {
+  .startup-format-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -569,7 +458,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   padding: calc(14 * var(--ui-px));
   background: var(--card);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   color: var(--foreground);
   text-align: left;
   cursor: pointer;
@@ -599,7 +488,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   display: block;
   box-sizing: border-box;
   border: 1.5px solid var(--muted-foreground); /* fixed-px: stroke */
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   background: var(--surface-tint);
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
@@ -649,7 +538,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   padding: 0 calc(10 * var(--ui-px));
   background: var(--surface-sunken);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   color: var(--muted-foreground);
 }
 
@@ -698,7 +587,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   gap: calc(10 * var(--ui-px));
   padding: calc(32 * var(--ui-px));
   border: 1px dashed var(--border-soft);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
   text-align: center;
@@ -721,7 +610,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   position: relative;
   background: var(--card);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   overflow: hidden;
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
@@ -834,7 +723,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
 
 .startup-drop-overlay {
   position: fixed;
-  inset: var(--app-chrome-height) 0 0;
+  inset: 0;
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -848,14 +737,6 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   color: var(--foreground);
   font-size: var(--font-size-heading);
   pointer-events: none;
-}
-
-/* A strip this narrow has no room left between the actions and the locale
- * toggle for a centred brand. */
-@media (max-width: 560px) {
-  .startup-titlebar-brand {
-    display: none;
-  }
 }
 
 /* --- New project: form on the left, the canvas it will make on the right --- */

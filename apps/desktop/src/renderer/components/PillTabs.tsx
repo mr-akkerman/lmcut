@@ -1,5 +1,6 @@
 import {
   Children,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -11,6 +12,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import { cn } from "@/lib/utils";
 import { blurAfterMouseActivation } from "./blurAfterMouseActivation";
@@ -18,6 +20,35 @@ import { blurAfterMouseActivation } from "./blurAfterMouseActivation";
 export type PillTabsSize = "default" | "compact";
 export type PillTabsOrientation = "horizontal" | "vertical";
 export type PillTabsActivationMode = "automatic" | "manual";
+
+type ReservedPillTabDataAttribute =
+  | "data-value"
+  | "data-testid"
+  | "data-active"
+  | "data-disabled";
+
+export type PillTabDataAttributes = Readonly<
+  Record<`data-${string}`, string | undefined> & {
+    [K in ReservedPillTabDataAttribute]?: never;
+  }
+>;
+
+export interface PillTabTrailingAction {
+  /// Decorative icon rendered inside the trailing action button (e.g. a close glyph).
+  icon: ReactNode;
+  /// Accessible button name (`aria-label`).
+  ariaLabel: string;
+  /// Optional native tooltip; defaults to `ariaLabel` unless `""`.
+  title?: string | undefined;
+  /// Disables the trailing action independently of the tab.
+  disabled?: boolean | undefined;
+  /// Called when the trailing action button is activated.
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  /// Optional extra class on the action button.
+  className?: string | undefined;
+  /// Optional test hook (`data-testid`) on the action button.
+  testId?: string | undefined;
+}
 
 export interface PillTabItem<T extends string = string> {
   /// Stable tab value passed to `value` and `onValueChange`.
@@ -28,6 +59,9 @@ export interface PillTabItem<T extends string = string> {
   icon?: ReactNode | undefined;
   /// Optional trailing count or status badge rendered inside the pill.
   badge?: ReactNode | undefined;
+  /// Optional trailing action button (e.g. close) rendered beside the tab inside
+  /// one shared pill capsule so interactive buttons are never nested.
+  trailingAction?: PillTabTrailingAction | undefined;
   /// Accessible name override when `label` is icon-only or symbolic.
   ariaLabel?: string | undefined;
   /// Native tooltip text.
@@ -48,11 +82,19 @@ export interface PillTabItem<T extends string = string> {
   /// Optional keydown hook run on the tab button before tablist navigation;
   /// call `event.preventDefault()` to handle a tab-specific shortcut such as `Shift+F10`.
   onKeyDown?: ((event: KeyboardEvent<HTMLButtonElement>) => void) | undefined;
+  /// Optional extra class placed on the outer pill element (the tab button, or
+  /// the shared capsule when `trailingAction` is present).
+  className?: string | undefined;
+  /// Additional `data-*` attributes placed on the outer pill element. State and
+  /// identity attributes owned by `PillTabs` are ignored here.
+  dataAttributes?: PillTabDataAttributes | undefined;
   /// Optional test hook (`data-testid`) placed on the tab element.
   testId?: string | undefined;
 }
 
 export interface PillTabsProps<T extends string = string> {
+  /// Optional ref forwarded to the `role="tablist"` root element.
+  ref?: Ref<HTMLDivElement> | undefined;
   /// Active tab value, or `null` when no tab is currently selected.
   value: T | null;
   /// Called when the user selects a different enabled tab.
@@ -101,6 +143,32 @@ export interface PillTabPanelProps extends HTMLAttributes<HTMLDivElement> {
   children?: ReactNode;
 }
 
+const RESERVED_TAB_DATA_ATTRIBUTES: ReadonlySet<string> = new Set([
+  "data-value",
+  "data-testid",
+  "data-active",
+  "data-disabled",
+]);
+
+function sanitizeTabDataAttributes(
+  attrs: PillTabDataAttributes | undefined,
+): Record<string, string> | undefined {
+  if (!attrs) return undefined;
+  let out: Record<string, string> | undefined;
+  for (const [key, value] of Object.entries(attrs)) {
+    if (
+      typeof value !== "string" ||
+      !key.startsWith("data-") ||
+      RESERVED_TAB_DATA_ATTRIBUTES.has(key)
+    ) {
+      continue;
+    }
+    out ??= {};
+    out[key] = value;
+  }
+  return out;
+}
+
 function trimmedOrUndefined(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
@@ -136,6 +204,7 @@ export function pillTabId(idPrefix: string, value: string): string {
 /// activation, and focus release back to the focus region on mouse click
 /// (ADR 0041) so editor shortcuts stay live.
 export function PillTabs<T extends string = string>({
+  ref,
   value,
   onValueChange,
   tabs,
@@ -157,7 +226,18 @@ export function PillTabs<T extends string = string>({
   "data-testid": testId,
 }: PillTabsProps<T>) {
   const generatedPrefix = useId();
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const setListRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      listRef.current = node;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
+    },
+    [ref],
+  );
   const tabRefs = useRef<Map<T, HTMLButtonElement>>(new Map());
   const [focusedValue, setFocusedValue] = useState<T | null>(null);
 
@@ -204,6 +284,26 @@ export function PillTabs<T extends string = string>({
     // Ignore key events bubbling through React from portals (e.g. a tab context menu).
     if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) {
       return;
+    }
+    // Ignore key events from non-tab controls inside the tablist (e.g. a sibling
+    // trailing close button) so they keep standard button semantics, while still
+    // handling events dispatched on the tablist itself.
+    if (event.target !== event.currentTarget) {
+      const tabTarget =
+        event.target instanceof Element
+          ? event.target.closest('[role="tab"]')
+          : null;
+      if (!tabTarget || !event.currentTarget.contains(tabTarget)) {
+        return;
+      }
+    } else if (
+      document.activeElement instanceof Element &&
+      event.currentTarget.contains(document.activeElement)
+    ) {
+      const activeTab = document.activeElement.closest('[role="tab"]');
+      if (!activeTab || !event.currentTarget.contains(activeTab)) {
+        return;
+      }
     }
 
     const isHorizontal = orientation === "horizontal";
@@ -281,7 +381,7 @@ export function PillTabs<T extends string = string>({
 
   return (
     <div
-      ref={listRef}
+      ref={setListRef}
       role="tablist"
       aria-orientation={orientation}
       data-size={size}
@@ -322,10 +422,12 @@ export function PillTabs<T extends string = string>({
         const tabKeyShortcuts = trimmedOrUndefined(tab.keyShortcuts);
         const hasIcon = hasRenderableNode(tab.icon);
         const hasBadge = hasRenderableNode(tab.badge);
+        const safeDataAttributes = sanitizeTabDataAttributes(tab.dataAttributes);
+        const trailingAction = tab.trailingAction;
 
-        return (
+        const tabButton = (
           <button
-            key={tab.value}
+            key={trailingAction ? "tab" : tab.value}
             ref={(el) => {
               if (el) {
                 tabRefs.current.set(tab.value, el);
@@ -336,7 +438,7 @@ export function PillTabs<T extends string = string>({
             id={tabId}
             type="button"
             role="tab"
-            className="app-pill-tab"
+            className={cn("app-pill-tab", !trailingAction && tab.className)}
             aria-selected={isSelected}
             disabled={isTabDisabled}
             tabIndex={isTabDisabled ? -1 : tab.value === effectiveTabStop ? 0 : -1}
@@ -353,6 +455,9 @@ export function PillTabs<T extends string = string>({
               }
               blurAfterMouseActivation(event);
             }}
+            {...(!trailingAction && safeDataAttributes
+              ? (safeDataAttributes as unknown as HTMLAttributes<HTMLButtonElement>)
+              : {})}
             {...(tab.testId !== undefined ? { "data-testid": tab.testId } : {})}
             {...(controlsId ? { "aria-controls": controlsId } : {})}
             {...(tabAriaLabel ? { "aria-label": tabAriaLabel } : {})}
@@ -382,6 +487,49 @@ export function PillTabs<T extends string = string>({
               <span className="app-pill-tab-badge">{tab.badge}</span>
             ) : null}
           </button>
+        );
+
+        if (!trailingAction) {
+          return tabButton;
+        }
+
+        const actionLabel = trimmedOrUndefined(trailingAction.ariaLabel);
+        const actionTitle =
+          trailingAction.title === ""
+            ? undefined
+            : (trimmedOrUndefined(trailingAction.title) ?? actionLabel);
+        const isActionDisabled =
+          isTabDisabled || Boolean(trailingAction.disabled);
+
+        return (
+          <span
+            key={tab.value}
+            className={cn("app-pill-tab-item", tab.className)}
+            data-value={tab.value}
+            {...(isSelected ? { "data-active": "" } : {})}
+            {...(isTabDisabled ? { "data-disabled": "" } : {})}
+            {...(safeDataAttributes
+              ? (safeDataAttributes as unknown as HTMLAttributes<HTMLSpanElement>)
+              : {})}
+          >
+            {tabButton}
+            <button
+              type="button"
+              className={cn("app-pill-tab-action", trailingAction.className)}
+              disabled={isActionDisabled}
+              {...(actionLabel ? { "aria-label": actionLabel } : {})}
+              {...(actionTitle ? { title: actionTitle } : {})}
+              {...(trailingAction.testId !== undefined
+                ? { "data-testid": trailingAction.testId }
+                : {})}
+              onClick={(event) => {
+                if (isActionDisabled) return;
+                trailingAction.onClick(event);
+              }}
+            >
+              {trailingAction.icon}
+            </button>
+          </span>
         );
       })}
     </div>

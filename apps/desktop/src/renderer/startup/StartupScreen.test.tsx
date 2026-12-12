@@ -5,10 +5,12 @@
 // editor (which unmounts and remounts the screen) keeps it, while a fresh
 // session opens collapsed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { shellDocumentDefaults } from "../../shared/shell";
 import type { RecentEntry } from "../ipc";
+import { resetShellForTests } from "../shell/shellStore";
 
 const RECENTS: RecentEntry[] = Array.from({ length: 6 }, (_, i) => ({
   path: `/home/u/Videos/Project ${i}`,
@@ -19,6 +21,8 @@ const RECENTS: RecentEntry[] = Array.from({ length: 6 }, (_, i) => ({
 const ipc = vi.hoisted(() => ({
   recentsList: vi.fn(),
   keybindingsGet: vi.fn(async () => ({})),
+  shellGet: vi.fn(),
+  shellSet: vi.fn(async () => {}),
 }));
 
 vi.mock("../ipc", async (importActual) => {
@@ -34,10 +38,10 @@ vi.mock("../app/UpdateButton", () => ({ UpdateButton: () => null }));
 import "../i18n";
 import { StartupScreen } from "./StartupScreen";
 
-/// Renders the screen and waits for the recents to load; returns the toggle.
+/// Renders the screen and waits for the recents grid to load; returns the toggle.
 async function renderScreen(): Promise<HTMLElement> {
   render(<StartupScreen onWorkspaceReady={() => {}} />);
-  await screen.findByText(RECENTS[0]!.name);
+  await waitFor(() => expect(shownProjects().length).toBeGreaterThan(0));
   return document.querySelector<HTMLElement>(".startup-recent-toggle")!;
 }
 
@@ -49,7 +53,10 @@ function shownProjects(): string[] {
 
 beforeEach(() => {
   sessionStorage.clear();
+  resetShellForTests();
   ipc.recentsList.mockResolvedValue(RECENTS);
+  ipc.shellGet.mockResolvedValue(shellDocumentDefaults());
+  ipc.shellSet.mockClear();
 });
 
 afterEach(cleanup);

@@ -32,7 +32,7 @@
   line-height: 1.2;
 }
 
-/* Shared 18px brand mark used by the startup titlebar (`StartupScreen.tsx`). */
+/* Shared 18px brand mark used by the startup header (`StartupScreen.tsx`). */
 .app-header-logo {
   display: block;
   width: 18px; /* fixed-px: window chrome */

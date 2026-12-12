@@ -374,6 +374,7 @@ const ruRU: RussianResources<Resources> = {
   },
   startup: {
     subtitle: "Начните новый монтаж или продолжите с того места, где остановились.",
+    actions_label: "Действия с проектами",
     new_project: "Новый проект",
     open_project: "Открыть проект…",
     open_dialog_title: "Открыть папку проекта LMCut",

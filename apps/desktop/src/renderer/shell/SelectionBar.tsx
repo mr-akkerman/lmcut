@@ -1,6 +1,7 @@
-// The selection bar: the actions on the selected clips, as icon buttons in a
-// fixed slot at the right of the Editing timeline's header strip, the row
-// above the ruler that also holds the composition tabs (`EditingMode.tsx`).
+// The selection bar: the actions on the selected clips, as a segmented icon
+// strip in a fixed slot at the right of the Editing timeline's header strip,
+// the row above the ruler that also holds the composition pill tabs
+// (`EditingMode.tsx`, ADR 0169, ADR 0170).
 // Fixed rather than at the clips, so it never stands over a lane: the drop
 // strip, the Marker and Review lanes, the Briefs row, the ruler and the
 // tracks stay pressable. Which actions, in what order, with which names and
@@ -32,6 +33,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Ellipsis } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
+import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
 import { AppMenuPositioner } from "../components/PopupPositioner";
 import {
   commandRegistryVersion,
@@ -41,8 +43,9 @@ import {
 } from "../commands/registry";
 import { FOCUS_REGION_ATTR } from "../focus/focusRegion";
 import { MenuItem } from "../menu/Menu";
+import { useUiScale } from "../settings/layoutTheme";
 import { useEffectiveBindings } from "../shortcuts/bindings-context";
-import { resolveAccelerator } from "../shortcuts/match";
+import { ariaKeyShortcut, resolveAccelerator } from "../shortcuts/match";
 import { useCompositionAnchorStore } from "../state/compositionAnchorStore";
 import { usePlayheadTimeUsThrottled } from "../state/playheadStore";
 import { useProjectStore } from "../state/projectStore";
@@ -57,6 +60,7 @@ export function SelectionBar() {
 
 function Bar() {
   const { t } = useTranslation();
+  const scale = useUiScale();
   const barRef = useRef<HTMLDivElement | null>(null);
   // Commands come and go with their providers; `enabled` reads the selection,
   // the project and the playhead, so a change of any re-reads it.
@@ -73,22 +77,35 @@ function Bar() {
     const header = bar?.parentElement;
     const button = bar?.firstElementChild;
     if (!bar || !header || !(button instanceof HTMLElement)) return;
+    if (button.offsetWidth <= 0) return;
     const hs = getComputedStyle(header);
-    const inner = header.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight);
+    const inner =
+      header.clientWidth -
+      (parseFloat(hs.paddingLeft) || 0) -
+      (parseFloat(hs.paddingRight) || 0);
     const tabs = header.querySelector('[role="tablist"]');
     const tabsWant = tabs ? tabs.scrollWidth + (parseFloat(hs.columnGap) || 0) : 0;
     const bs = getComputedStyle(bar);
-    const room =
-      selectionBarRoom(inner, tabsWant) - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight);
-    const next = inlineActionCount(commands.length, room, button.offsetWidth, parseFloat(bs.columnGap) || 0);
+    const barChrome =
+      (parseFloat(bs.paddingLeft) || 0) +
+      (parseFloat(bs.paddingRight) || 0) +
+      (parseFloat(bs.borderLeftWidth) || 0) +
+      (parseFloat(bs.borderRightWidth) || 0);
+    const room = Math.max(0, selectionBarRoom(inner, tabsWant) - barChrome);
+    const next = inlineActionCount(
+      commands.length,
+      room,
+      button.offsetWidth,
+      parseFloat(bs.columnGap) || 0,
+    );
     setInline((p) => (p === next ? p : next));
   }, [commands.length]);
 
   // Re-read on what changes the room: the header resizing (the zone, the
-  // window), and the tabs or their names.
+  // window), layout-theme scaling, and the tabs or their names.
   useLayoutEffect(() => {
     measure();
-  }, [measure, tabCount, summary]);
+  }, [measure, tabCount, summary, scale]);
   useLayoutEffect(() => {
     const header = barRef.current?.parentElement;
     if (!header) return;
@@ -136,6 +153,7 @@ function BarButton({ command, tabStop }: { command: CommandDef; tabStop: boolean
   useKeyboardToZoneOnUnmount(ref);
   const binding = useEffectiveBindings(command.actionId);
   const key = binding ? resolveAccelerator(binding) : "";
+  const keyShortcuts = binding ? ariaKeyShortcut(binding) : undefined;
   const bar = command.selectionBar!;
   const name = t(typeof bar.labelKey === "function" ? bar.labelKey() : bar.labelKey);
   const full = t(command.labelKey);
@@ -150,9 +168,15 @@ function BarButton({ command, tabStop }: { command: CommandDef; tabStop: boolean
       // reach the rest.
       tabIndex={tabStop ? 0 : -1}
       title={key ? `${full} (${key})` : full}
-      {...(key ? { "aria-keyshortcuts": key } : {})}
+      {...(keyShortcuts ? { "aria-keyshortcuts": keyShortcuts } : {})}
       disabled={command.enabled ? !command.enabled() : false}
-      onClick={() => void command.run()}
+      onClick={(event) => {
+        const target = event.currentTarget;
+        void command.run();
+        if (document.activeElement === target) {
+          blurAfterMouseActivation(event);
+        }
+      }}
     >
       <AppIcon icon={bar.icon()} size="body" aria-hidden />
     </button>
@@ -203,6 +227,8 @@ function moveFocus(e: ReactKeyboardEvent<HTMLDivElement>) {
   const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
   if (step === 0 && e.key !== "Home" && e.key !== "End") return;
   if (e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
+  // Ignore key events bubbling through React from the overflow menu portal.
+  if (!(e.target instanceof Node && e.currentTarget.contains(e.target))) return;
   const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
   if (buttons.length === 0) return;
   e.preventDefault();

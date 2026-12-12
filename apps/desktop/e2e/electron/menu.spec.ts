@@ -101,7 +101,7 @@ test.describe('macOS application menu', () => {
 
   test('the App menu carries Settings at Cmd+, from the very first screen', async () => {
     const { app, page } = await launchApp()
-    await page.waitForSelector('.startup-titlebar')
+    await page.waitForSelector('.startup-header')
 
     const appMenuLabel = (await menuBar(app))[0]!
 
@@ -124,7 +124,7 @@ test.describe('macOS application menu', () => {
 
   test('File projects the editor actions, and choosing one runs it', async () => {
     const { app, page } = await launchApp()
-    await page.waitForSelector('.startup-titlebar')
+    await page.waitForSelector('.startup-header')
     await newProject(page, {
       parentFolder: tmpDir('lmcut-menu-'),
       name: 'MenuProjection',
@@ -162,7 +162,7 @@ test.describe('macOS application menu', () => {
       const file = Menu.getApplicationMenu()!.items.find((i) => i.label === label)!
       file.submenu!.items.find((i) => i.accelerator === 'CommandOrControl+W')!.click()
     }, fileLabel)
-    await page.waitForSelector('.startup-titlebar')
+    await page.waitForSelector('.startup-header')
 
     await app.close()
   })
