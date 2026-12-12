@@ -2498,6 +2498,17 @@
   padding: 0 calc(12 * var(--ui-px)) calc(12 * var(--ui-px));
 }
 
+/* Four clip-inspector pills ("Frame / Time / Audio / Effects" and "Кадр /
+   Время / Звук / Эффекты") stay whole without ellipsis at the 240 px
+   inspector floor (`EDITING_ZONE_BOUNDS.inspector.min`). */
+.editing-inspector .right-panel-tabs {
+  padding-inline: calc(10 * var(--ui-px));
+}
+
+.editing-inspector .right-panel-tabs .app-pill-tabs--compact > .app-pill-tab {
+  padding-inline: calc(7 * var(--ui-px));
+}
+
 @keyframes editing-inspector-in {
   from { transform: translateX(calc(24 * var(--ui-px))); opacity: 0; }
   to { transform: none; opacity: 1; }

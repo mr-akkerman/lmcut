@@ -1219,11 +1219,30 @@
   font-size: var(--font-size-caption);
 }
 
+/* Framed inspector inputs sit inside `--card` groups, so they step down to
+   `--background` for surface contrast (including `.prop-field-control`
+   selects, whose base rule sets `--card` later in this file). Inside nested
+   `--background` wells (`.prop-effect-body`, `.prop-well`) they step back
+   up to `--card`. */
 .property-panel--framed .app-input,
 .property-panel--framed .app-select,
+.property-panel--framed .prop-field-control .app-select,
 .property-panel--framed .app-timecode,
 .property-panel--framed .prop-field-control textarea {
   background: var(--background);
+}
+
+.property-panel--framed .prop-effect-body .app-input,
+.property-panel--framed .prop-effect-body .app-select,
+.property-panel--framed .prop-effect-body .prop-field-control .app-select,
+.property-panel--framed .prop-effect-body .app-timecode,
+.property-panel--framed .prop-effect-body .prop-field-control textarea,
+.property-panel--framed .prop-well .app-input,
+.property-panel--framed .prop-well .app-select,
+.property-panel--framed .prop-well .prop-field-control .app-select,
+.property-panel--framed .prop-well .app-timecode,
+.property-panel--framed .prop-well .prop-field-control textarea {
+  background: var(--card);
 }
 
 /* Compact card holding `.anim-field` / `.prop-field` rows: tighter label

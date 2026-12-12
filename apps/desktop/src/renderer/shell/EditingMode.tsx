@@ -139,21 +139,27 @@ export const EditingMode = forwardRef(function EditingMode(
   useEffect(() => () => restoreMaximizedZone(), []);
 
   // External section-expand requests (e.g. Detect pauses, Retime) switch to
-  // the tab that hosts the section so it mounts and expands cleanly.
+  // the tab that hosts the section and expand the panel if collapsed so the
+  // section mounts cleanly.
   useEffect(
     () =>
       subscribePropSectionExpand((_layerKind, sectionId) => {
         const tab = sectionIdToInspectorTab(sectionId);
-        if (tab !== null) setInspectorTab(tab);
+        if (tab !== null) {
+          setInspectorTab(tab);
+          setRightPanelCollapsed(EDITING_RIGHT_PANEL_ZONE, false);
+        }
       }),
     [],
   );
   const rateRequestLayerId = useRateEditRequest((s) => s.layerId);
+  const rateRequestNonce = useRateEditRequest((s) => s.nonce);
   useEffect(() => {
     if (rateRequestLayerId !== null && rateRequestLayerId === contracts.selectedLayerId) {
       setInspectorTab("time");
+      setRightPanelCollapsed(EDITING_RIGHT_PANEL_ZONE, false);
     }
-  }, [rateRequestLayerId, contracts.selectedLayerId]);
+  }, [rateRequestLayerId, rateRequestNonce, contracts.selectedLayerId]);
 
   // Whether a zone is on screen. One hidden by a maximised zone stays
   // mounted, so the preview keeps its one player and the timeline its scroll.
@@ -285,7 +291,7 @@ function Inspector({
   // and card-group sections in the scrollable body. Panel-rate playhead
   // projected onto the editing target's clock.
   const { t } = useTranslation();
-  const currentTimeUs = useFocusedPlayheadUsThrottled(100, true);
+  const currentTimeUs = useFocusedPlayheadUsThrottled(100, !collapsed);
   const comp = useOpenComposition();
   const groupOrdinals = useGroupOrdinals();
   const wantedTab = useShell((s) => s.inspectorTab);
@@ -335,6 +341,7 @@ function Inspector({
       tabsLabel={t("property_panel.tabs_label")}
       tabsIdPrefix="inspector"
       tabPanelId={INSPECTOR_TABPANEL_ID}
+      tabsSize="compact"
       bodyScrolls
       bodyClassName="editing-inspector-body"
       collapsed={collapsed}
