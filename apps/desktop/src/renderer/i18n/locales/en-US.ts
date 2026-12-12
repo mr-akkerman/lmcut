@@ -484,6 +484,8 @@ const enUS = {
     insert: "Insert",
     view: "View",
     help: "Help",
+    undo_typing: "Undo typing",
+    redo_typing: "Redo typing",
   },
   dev: {
     menu: "Dev",
@@ -893,6 +895,7 @@ const enUS = {
     go_to_screening: "Go to Directing",
     go_to_editing: "Go to Editing",
     toggle_shell_mode: "Switch Directing / Editing",
+    toggle_sidebar: "Toggle sidebar",
     new_brief: "New brief",
     create_checkpoint: "Create Checkpoint…",
     create_checkpoint_hint:
@@ -3350,6 +3353,26 @@ const enUS = {
     brief: "New agent task",
   },
   shell: {
+    sidebar: {
+      label: "Sidebar",
+      menu: "Application menu",
+      library: "Library",
+      collapse: "Collapse sidebar",
+      expand: "Expand sidebar",
+      toggle_hint: "{{action}} ({{key}})",
+    },
+    right_panel: {
+      label: "Side panel",
+      collapse: "Collapse panel",
+      expand: "Expand panel",
+    },
+    review_footer: {
+      label: "Review actions",
+    },
+    shortcut_hint: "{{action}} ({{key}})",
+    header: {
+      export: "Export",
+    },
     agent_link: {
       short: "Link for agent",
       copied: "Copied",
@@ -3376,7 +3399,6 @@ const enUS = {
       close_composition: "Close {{name}}",
     },
     drawer: {
-      label: "Panels",
       collapse: "Collapse the panels",
       expand: "Expand the panels",
     },
@@ -3448,6 +3470,7 @@ const enUS = {
     },
     briefs: {
       list: "Briefs and agent questions",
+      add_new: "Add a new brief…",
       empty_title: "No briefs yet",
       empty_hint: "A brief tells the agent what to do at a place in the film. Press {{key}} or “+ Brief” on the lane strip to write one.",
       empty_hint_nokey: "A brief tells the agent what to do at a place in the film. Use “+ Brief” on the lane strip to write one.",
@@ -3460,7 +3483,9 @@ const enUS = {
       },
       number: "Brief {{n}}",
       select: "Brief {{n}}, {{status}}, {{place}}",
+      select_with_text: "Brief {{n}}, {{status}}, {{place}}: {{text}}",
       select_question: "{{status}}, {{place}}",
+      select_question_with_text: "{{status}}, {{place}}: {{text}}",
       place_frame: "Frame {{at}}",
       place_point: "Point {{at}}",
       place_range: "Range {{start}}–{{end}}",

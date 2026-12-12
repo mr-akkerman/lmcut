@@ -109,7 +109,7 @@ test('editing chrome scales with the layout theme', async () => {
   }
 });
 
-test('header search text fits the 4K relaxed theme', async () => {
+test('content header and sidebar search fit the 4K relaxed theme', async () => {
   const { app, page } = await launchApp();
   const viewport = await page.context().newCDPSession(page);
   try {
@@ -117,30 +117,33 @@ test('header search text fits the 4K relaxed theme', async () => {
       canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 } });
     await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
     await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
+    // Retired header chrome must stay gone in the quiet content header (ADR 0170).
+    await expect(page.locator('.app-header .app-brand')).toHaveCount(0);
+    await expect(page.locator('.app-header .header-search')).toHaveCount(0);
+    await expect(page.locator('.app-header .locale-toggle')).toHaveCount(0);
     // A theme's native minimum is capped by the display work area. Exercise
     // that constraint on every OS, independent of the runner's monitor size.
     const deviceScaleFactor = await page.evaluate(() => window.devicePixelRatio);
+    const searchBtn = page.getByTestId('shell-sidebar-search');
     for (const width of [1800, 1400, 1360, 1280, 1024, 960, 1800]) {
       await viewport.send('Emulation.setDeviceMetricsOverride', {
         width, height: 768, mobile: false, deviceScaleFactor,
       });
-      for (const [language, text] of [['ru-RU', 'Поиск'], ['en-US', 'Search']] as const) {
+      for (const [language, exportLabel] of [['ru-RU', 'Экспорт'], ['en-US', 'Export']] as const) {
         await invokeCmd(page, 'app_settings_set', { patch: { language } });
-        const label = page.locator('.header-search-label');
-        await expect(label).toHaveText(text);
-        const size = await label.evaluate(el => ({ needed: el.scrollWidth, available: el.clientWidth }));
-        expect(size.available, `${width}px ${language}: ${JSON.stringify(size)}`).toBeGreaterThanOrEqual(size.needed);
+        await expect(page.getByTestId('header-export-button')).toHaveAttribute('aria-label', exportLabel);
         const chrome = await page.locator('.app-header').evaluate(el => {
           const left = el.querySelector('.header-left')!.getBoundingClientRect();
-          const search = el.querySelector('.header-search')!.getBoundingClientRect();
           const right = el.querySelector('.header-right')!.getBoundingClientRect();
-          return { overflow: el.scrollWidth - el.clientWidth,
-            leftGap: search.left - left.right, rightGap: right.left - search.right };
+          return {
+            overflow: el.scrollWidth - el.clientWidth,
+            gap: right.left - left.right,
+          };
         });
         expect(chrome.overflow, `${width}px ${language}`).toBeLessThanOrEqual(1);
-        expect(chrome.leftGap).toBeGreaterThanOrEqual(-1);
-        expect(chrome.rightGap).toBeGreaterThanOrEqual(0);
-        await page.locator('.header-search').click();
+        expect(chrome.gap, `${width}px ${language}`).toBeGreaterThanOrEqual(-1);
+        await expect(searchBtn).toBeVisible();
+        await searchBtn.click();
         await expect(page.locator('.search-palette-input input')).toBeVisible();
         await page.keyboard.press('Escape');
         if (width === 960 && language === 'en-US') {
@@ -148,10 +151,10 @@ test('header search text fits the 4K relaxed theme', async () => {
         }
       }
     }
-    // Returning to a roomy window restores the full header.
-    await expect(page.locator('.app-brand h1')).toBeVisible();
-    await expect(page.locator('.header-search-kbd')).toBeVisible();
-    await expect(page.locator('.app-header .locale-toggle-label')).toBeVisible();
+    // Returning to a roomy window restores the full header labels.
+    await expect(page.locator('.app-header .shell-project-name')).toBeVisible();
+    await expect(page.locator('.app-header .header-agent-link-label')).toBeVisible();
+    await expect(page.locator('.app-header .header-export-label')).toBeVisible();
     await page.screenshot({ path: '../../.scratch/layout-themes/4k-relaxed-header-search.png' });
   } finally {
     await viewport.detach();

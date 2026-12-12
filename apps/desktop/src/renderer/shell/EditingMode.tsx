@@ -1,11 +1,11 @@
-// Editing's fixed layout («Монтаж», ADR 0169): the left drawer with the rarer
-// panels, the preview beside it with the transport row under it (play, the
-// tools, the palette), the inspector sliding in on the right while something
-// is selected, and the timeline at the bottom with the Briefs row, under a
-// header strip holding the composition tabs and the selection's actions. One
-// layout owned by this file; the App frame around it owns the header, the
-// dialogs and the status bar. Zone sizes are `editingLayoutModel.ts`'s and persist in
-// shell.json.
+// Editing's fixed layout («Монтаж», ADR 0169, ADR 0170): the open library
+// column beside the floating sidebar, the preview beside it with the transport
+// row under it (play, the tools, the palette), the inspector sliding in on the
+// right while something is selected, and the timeline at the bottom with the
+// Briefs row, under a header strip holding the composition tabs and the
+// selection's actions. One layout owned by this file; the App frame around it
+// owns the sidebar, the header, the dialogs and the status bar. Zone sizes are
+// `editingLayoutModel.ts`'s and persist in shell.json.
 //
 // Each zone root is a focus region (ADR 0041) under the panel kind whose
 // content it hosts, so `ActionDef.scope` resolves against it. The zone keys
@@ -66,9 +66,8 @@ import { setTool, useActiveTool, type Tool } from "../state/toolStore";
 import { useCursorAnchor } from "../timeline/contextMenuAnchor";
 import { Timeline } from "../timeline/Timeline";
 import { anchorEntryLabel, compositionPathText, timelineTabLabel } from "./timelineTabName";
-import { DrawerPanel, DrawerRail } from "./EditingDrawer";
+import { DrawerPanel } from "./EditingDrawer";
 import {
-  DRAWER_RAIL_WIDTH,
   EDITING_ZONE_BOUNDS,
   EDITING_ZONES,
 } from "./editingLayoutModel";
@@ -117,31 +116,40 @@ export const EditingMode = forwardRef(function EditingMode(
   const showSplitters = maxShown === null;
 
   const timeline = useEditingZone("timeline", room.height);
-  // The top row is the rail, the drawer, the preview and the inspector. The
-  // drawer is fitted first, leaving the inspector its floor, and the
-  // inspector takes what the drawer leaves; either way the preview keeps its.
-  const across = Math.max(0, room.width - DRAWER_RAIL_WIDTH);
+  // The top row is the open library column (when expanded), the preview and
+  // the inspector. The drawer is fitted first, leaving the inspector its
+  // floor, and the inspector takes what the drawer leaves; either way the
+  // preview keeps its.
   const drawer = useEditingZone(
     "drawer",
-    room.width > 0 ? across - (inspectorOpen ? EDITING_ZONE_BOUNDS.inspector.min : 0) : 0,
+    room.width > 0 ? room.width - (inspectorOpen ? EDITING_ZONE_BOUNDS.inspector.min : 0) : 0,
     "before",
   );
   const inspector = useEditingZone(
     "inspector",
-    room.width > 0 ? across - (drawerOpen ? drawer.size : 0) : 0,
+    room.width > 0 ? room.width - (drawerOpen ? drawer.size : 0) : 0,
   );
 
   // The preview overlays read a cached canvas box (`preview/layoutRectCache.ts`);
   // a zone moving is a relayout no observer on the canvas sees by itself.
   useLayoutEffect(() => {
     bumpPreviewLayoutEpoch();
-  }, [inspectorOpen, inspector.size, drawerOpen, drawer.size, timeline.size, scale, maxShown]);
+  }, [
+    inspectorOpen,
+    inspector.size,
+    drawerOpen,
+    drawer.size,
+    timeline.size,
+    room.width,
+    room.height,
+    scale,
+    maxShown,
+  ]);
 
   const columns =
     maxShown !== null
       ? "minmax(0, 1fr)"
       : [
-          "auto",
           ...(drawerOpen ? [`${drawer.size * scale}px`, "auto"] : []),
           "minmax(0, 1fr)",
           ...(inspectorOpen ? ["auto", `${inspector.size * scale}px`] : []),
@@ -159,7 +167,6 @@ export const EditingMode = forwardRef(function EditingMode(
       style={{ gridTemplateRows: rows }}
     >
       <div className="editing-top" style={{ gridTemplateColumns: columns }} {...hiddenIf(maxShown === "timeline")}>
-        {maxShown === null && <DrawerRail />}
         {showDrawer && <DrawerPanel contracts={contracts} />}
         {showDrawer && showSplitters && (
           <Splitter zone={drawer} axis="x" label={t("shell.zone.drawer_splitter")} />

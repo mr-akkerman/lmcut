@@ -1,63 +1,66 @@
-import { useCallback, useRef } from "react";
+import { useRef, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { useTranslation } from "react-i18next";
-import { GlobeIcon, SearchIcon } from "lucide-react";
+import { ChevronDownIcon, UploadIcon } from "lucide-react";
 
-import { WindowControls } from "../components/WindowControls";
-import { Menu, MenuBar, MenuItem } from "../menu/Menu";
-import { CommandMenu } from "../menu/CommandMenu";
-import { EDIT_MENU, FILE_MENU, INSERT_MENU } from "../menu/menuSpec";
-import { resolveAccelerator } from "../shortcuts/match";
-import { useEffectiveBindings } from "../shortcuts/bindings-context";
-import {
-  LOCALE_LABELS,
-  SUPPORTED_LOCALES,
-  type Locale,
-} from "../i18n";
-import { setLocale } from "../settings/appSettingsStore";
-import { ViewMenu } from "./ViewMenu";
-import { HelpMenu } from "./HelpMenu";
-import { openPerformanceMonitor } from "../render/performanceMonitorWindow";
 import { AppIcon } from "@/components/AppIcon";
+import { blurAfterMouseActivation } from "@/components/blurAfterMouseActivation";
+import { WindowControls } from "../components/WindowControls";
+import { AppMenuPositioner } from "../components/PopupPositioner";
+import { Menu, MenuItem, useMenuPointerFocusRelease } from "../menu/Menu";
+import { CommandMenuItems } from "../menu/CommandMenu";
+import { PROJECT_MENU } from "../menu/menuSpec";
+import {
+  commandAvailable,
+  commandRegistryVersion,
+  getCommand,
+  subscribeCommandRegistry,
+} from "../commands/registry";
+import { ariaKeyShortcut, resolveAccelerator } from "../shortcuts/match";
+import { useEffectiveBindings } from "../shortcuts/bindings-context";
+import { useShellMode } from "../shell/shellStore";
+import { openPerformanceMonitor } from "../render/performanceMonitorWindow";
 import { AgentPill } from "../agent/AgentPill";
-import { ModeSwitch } from "../shell/ModeSwitch";
 import { AgentLinkButton } from "../shell/AgentLinkButton";
 import { useHeaderSqueeze } from "./useHeaderSqueeze";
 
 interface AppMenuBarProps {
   pong: string;
-  /// Palette open lives here rather than in the registry — the palette
-  /// deliberately excludes "open the palette" (appCommands.ts).
-  onOpenSearch: () => void;
-  /// Dev menu › Motif cold start (`motifColdStart.ts`); absent, the item is disabled.
-  onMotifColdStart?: () => void;
-  /// The open project's name, beside the mode switch.
-  projectName?: string | null;
+  /// The open project's name in the content header (trigger for the project menu).
+  projectName?: string | null | undefined;
   /// What pressing the agent pill does (ADR 0169: it leads to Screening).
-  onOpenAgent?: () => void;
+  onOpenAgent?: (() => void) | undefined;
+  /// Fallback export handler when the command registry has not mounted yet.
+  /// When the `"export"` command is registered, the Export button dispatches
+  /// through it so Shortcut logging stays unified.
+  onExport?: (() => void) | undefined;
+  /// Synchronous export-lock mirror from App (`!summary || busy || activeExport`)
+  /// so the Export button disables in the same commit without waiting for a
+  /// command-provider effect.
+  exportDisabled?: boolean | undefined;
 }
 
 interface DevMenuProps {
   enabled?: boolean;
-  onOpenPerformanceMonitor?: () => void;
+  onOpenPerformanceMonitor?: (() => void) | undefined;
   onMotifColdStart?: (() => void) | undefined;
 }
 
-/// Development diagnostics live behind their own dropdown so normal editor
-/// chrome stays free of diagnostic controls. `import.meta.env.DEV` is static at
-/// build time, so the entire trigger and entry are absent from release builds.
-export function DevMenu({
-  enabled = import.meta.env.DEV,
-  onOpenPerformanceMonitor = () => {
-    void openPerformanceMonitor().catch((error) => {
-      console.error("[lmcut/performance-monitor] failed to open:", error);
-    });
-  },
+export function openDefaultPerformanceMonitor(): void {
+  void openPerformanceMonitor().catch((error) => {
+    console.error("[lmcut/performance-monitor] failed to open:", error);
+  });
+}
+
+/// Development diagnostic rows shared by `DevMenu` and the Windows/Linux
+/// sidebar menu's Dev submenu (`shell/SidebarMenuButton.tsx`).
+export function DevMenuItems({
+  onOpenPerformanceMonitor = openDefaultPerformanceMonitor,
   onMotifColdStart,
-}: DevMenuProps) {
+}: Omit<DevMenuProps, "enabled">) {
   const { t } = useTranslation();
-  if (!enabled) return null;
   return (
-    <Menu label={t("dev.menu")}>
+    <>
       <MenuItem
         label={t("dev.performance_monitor")}
         onSelect={onOpenPerformanceMonitor}
@@ -67,132 +70,174 @@ export function DevMenu({
         onSelect={onMotifColdStart ?? (() => {})}
         disabled={!onMotifColdStart}
       />
+    </>
+  );
+}
+
+/// Development diagnostics live behind their own dropdown so normal editor
+/// chrome stays free of diagnostic controls. `import.meta.env.DEV` is static at
+/// build time, so the entire trigger and entry are absent from release builds.
+export function DevMenu({
+  enabled = import.meta.env.DEV,
+  onOpenPerformanceMonitor = openDefaultPerformanceMonitor,
+  onMotifColdStart,
+}: DevMenuProps) {
+  const { t } = useTranslation();
+  if (!enabled) return null;
+  return (
+    <Menu label={t("dev.menu")}>
+      <DevMenuItems
+        onOpenPerformanceMonitor={onOpenPerformanceMonitor}
+        onMotifColdStart={onMotifColdStart}
+      />
     </Menu>
   );
 }
 
-/// The frameless-window header and the App frame's one header in both shell
-/// modes (ADR 0169): app title, menu bar, mode switch, project name, the
-/// link for the agent, agent pill, core-status pill, locale toggle, window controls. Pure chrome — the File/Edit/Insert
-/// dropdowns are `menuSpec.ts` projected through the command registry
-/// (labels, handlers, enabled/checked state and shortcut hints all come
-/// from the catalog), so no project state is read here. Locale cycling
-/// lives here because it only touches i18n.
+/// Content-header project name dropdown (ADR 0170): Save, Save As, Export and
+/// Close project, backed by `PROJECT_MENU` and the shared command registry.
+function ProjectHeaderMenu({ projectName }: { projectName: string }) {
+  const { t } = useTranslation();
+  const { triggerRef, onOpenChange, finalFocus } = useMenuPointerFocusRelease();
+  return (
+    <MenuPrimitive.Root onOpenChange={onOpenChange}>
+      <MenuPrimitive.Trigger
+        ref={triggerRef}
+        className="header-project-trigger"
+        data-testid="header-project-menu"
+        title={`${t("shell.project_label")}: ${projectName}`}
+      >
+        <span className="shell-project-name">{projectName}</span>
+        <span className="header-project-chevron" aria-hidden="true">
+          <AppIcon icon={ChevronDownIcon} size="caption" />
+        </span>
+      </MenuPrimitive.Trigger>
+      <MenuPrimitive.Portal>
+        <AppMenuPositioner
+          sticky={false}
+          align="start"
+          sideOffset={4}
+          className="app-popup-positioner"
+        >
+          <MenuPrimitive.Popup
+            className="app-menu-list"
+            data-testid="header-project-menu-popup"
+            finalFocus={finalFocus}
+          >
+            <CommandMenuItems section={PROJECT_MENU} />
+          </MenuPrimitive.Popup>
+        </AppMenuPositioner>
+      </MenuPrimitive.Portal>
+    </MenuPrimitive.Root>
+  );
+}
+
+/// Content-header Export action button (ADR 0170): dispatches through the
+/// registered `"export"` command (falling back to `onExport` when unmounted),
+/// shows live keybinding hints, and releases focus on mouse activation.
+function HeaderExportButton({
+  onExport,
+  disabled,
+}: {
+  onExport?: (() => void) | undefined;
+  disabled?: boolean | undefined;
+}) {
+  const { t } = useTranslation();
+  useSyncExternalStore(subscribeCommandRegistry, commandRegistryVersion);
+  const screening = useShellMode() === "screening";
+  const exportCmd = getCommand("export");
+  const binding = useEffectiveBindings("export");
+  const accelerator = binding ? resolveAccelerator(binding) : "";
+  const keyShortcuts = binding ? ariaKeyShortcut(binding) : undefined;
+
+  const cmdAvailable =
+    exportCmd !== undefined && commandAvailable(exportCmd, screening);
+  const isDisabled =
+    disabled === true ||
+    (exportCmd !== undefined ? !cmdAvailable : onExport === undefined);
+
+  const shortLabel = t("shell.header.export");
+  const actionLabel = t("actions.export");
+  const title = accelerator
+    ? t("shell.shortcut_hint", { action: actionLabel, key: accelerator })
+    : actionLabel;
+
+  const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    blurAfterMouseActivation(event);
+    if (isDisabled) return;
+    const live = getCommand("export");
+    if (live) {
+      if (commandAvailable(live, screening)) void live.run();
+      return;
+    }
+    onExport?.();
+  };
+
+  return (
+    <button
+      type="button"
+      className="header-export-button"
+      data-testid="header-export-button"
+      disabled={isDisabled}
+      aria-label={shortLabel}
+      {...(keyShortcuts ? { "aria-keyshortcuts": keyShortcuts } : {})}
+      title={title}
+      onClick={handleClick}
+    >
+      <AppIcon icon={UploadIcon} size="body" aria-hidden />
+      <span className="header-export-label" aria-hidden="true">
+        {shortLabel}
+      </span>
+    </button>
+  );
+}
+
+/// The quiet content header in both shell modes (ADR 0170): project name
+/// dropdown (Save, Save As, Export, Close project) on the left; optional core
+/// error notice, agent pill, "Link for agent", Export and (off macOS) top-right
+/// caption buttons (`WindowControls`) on the right. Application menus live in
+/// the macOS system menu bar (`nativeMenu.ts`) or the Windows/Linux sidebar
+/// `≡` button (`SidebarMenuButton`); search lives in the sidebar top bar
+/// (`SidebarSearchButton`); language lives in Settings → General.
 export function AppMenuBar({
   pong,
-  onOpenSearch,
-  onMotifColdStart,
   projectName,
   onOpenAgent,
+  onExport,
+  exportDisabled,
 }: AppMenuBarProps) {
-  const { t, i18n } = useTranslation();
-
-  // The header search button shows the *effective* palette binding, so a
-  // user remap in Settings → Keyboard is reflected here immediately.
-  const searchBinding = useEffectiveBindings("openSearchPalette");
-  const searchAccelerator = searchBinding
-    ? resolveAccelerator(searchBinding)
-    : "";
+  const { t } = useTranslation();
 
   const headerRef = useRef<HTMLElement>(null);
   useHeaderSqueeze(headerRef);
-
-  const cycleLocale = useCallback(() => {
-    const current = i18n.language as Locale;
-    const idx = SUPPORTED_LOCALES.indexOf(current);
-    const next =
-      SUPPORTED_LOCALES[(idx + 1) % SUPPORTED_LOCALES.length] ?? "en-US";
-    // Persists to app_settings.json AND switches i18next (see setLocale).
-    setLocale(next);
-  }, [i18n]);
 
   return (
     /* Frameless window: the header doubles as the title bar. The
        drag-region attribute only fires when the mousedown target IS
        the carrying element, so it sits on the header AND its
-       non-interactive children — menus and buttons stay clickable. */
+       non-interactive children — buttons and menus stay clickable. */
     <header ref={headerRef} className="app-header" data-drag-region>
       <div className="header-left" data-drag-region>
-        {/* Logo + wordmark hug each other as one brand group; .header-left's
-            16px gap then separates the group from the menus. Decorative image
-            (aria-hidden) — the <h1> carries the accessible name. The
-            data-drag-region keeps the mark part of the window drag handle. */}
-        <span className="app-brand" data-drag-region>
-          <img
-            className="app-header-logo"
-            src="./icons/icon.svg"
-            alt=""
-            aria-hidden
-            width={18}
-            height={18}
-            data-drag-region
-          />
-          <h1 data-drag-region>{t("app.title")}</h1>
-        </span>
-        <MenuBar>
-          <CommandMenu section={FILE_MENU} />
-          <CommandMenu section={EDIT_MENU} />
-
-          <ViewMenu />
-
-          <CommandMenu section={INSERT_MENU} />
-
-          <HelpMenu />
-
-          <DevMenu onMotifColdStart={onMotifColdStart} />
-        </MenuBar>
-        <ModeSwitch />
-        {projectName && (
-          <span
-            className="shell-project-name"
-            title={`${t("shell.project_label")}: ${projectName}`}
-            data-drag-region
-          >
-            {projectName}
-          </span>
-        )}
+        {projectName ? <ProjectHeaderMenu projectName={projectName} /> : null}
       </div>
-      {/* Spotlight-style entry: a button skinned as an input box, pushed
-          against the right header group by an auto left margin (see
-          .header-search in misc.css). No data-drag-region — it must
-          stay clickable. */}
-      <button
-        type="button"
-        className="header-search"
-        onClick={onOpenSearch}
-        aria-label={t("actions.open_search")}
-      >
-        <AppIcon icon={SearchIcon} size="body" aria-hidden />
-        <span className="header-search-label">{t("actions.search")}</span>
-        {searchAccelerator && (
-          <kbd className="header-search-kbd" aria-hidden>
-            {searchAccelerator}
-          </kbd>
-        )}
-      </button>
       <div className="header-right" data-drag-region>
-        <AgentLinkButton />
-        <AgentPill {...(onOpenAgent ? { onOpen: onOpenAgent } : {})} />
         {/* Only a failed health check earns header room: a healthy core
             answers "pong", which is no news to the user. */}
         {pong.startsWith("error:") && (
-          <span className="ping" title={t("app.core_status", { status: pong })} data-drag-region>
+          <span
+            className="ping"
+            title={t("app.core_status", { status: pong })}
+            data-drag-region
+          >
             {t("app.core_status", { status: pong })}
           </span>
         )}
-        <button
-          type="button"
-          className="locale-toggle"
-          onClick={cycleLocale}
-          title={t("language.switch_label")}
-          aria-label={t("language.switch_label")}
-        >
-          <AppIcon icon={GlobeIcon} className="globe-icon" size="title" aria-hidden />
-          <span className="locale-toggle-label">
-            {LOCALE_LABELS[(i18n.resolvedLanguage ?? "en-US") as Locale] ??
-              "English"}
-          </span>
-        </button>
+        <AgentPill {...(onOpenAgent ? { onOpen: onOpenAgent } : {})} />
+        <AgentLinkButton />
+        <HeaderExportButton
+          {...(onExport ? { onExport } : {})}
+          {...(exportDisabled !== undefined ? { disabled: exportDisabled } : {})}
+        />
         <WindowControls />
       </div>
     </header>

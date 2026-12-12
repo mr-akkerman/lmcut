@@ -143,10 +143,37 @@ export function getCommand(id: string): CommandDef | undefined {
 /// React binding: register a provider for this component's lifetime.
 /// `getDefs` is read through a ref so handler identities may churn per
 /// render without re-registering (same pattern as useShortcuts).
-export function useCommandProvider(getDefs: () => CommandDef[]): void {
+///
+/// Pass `notifyDeps` for render-captured state (such as App's `busy` or
+/// `exportLocked` flags) read by `enabled`/`checked` closures: because
+/// `ref.current` updates in a layout effect — after children render in the
+/// same commit — consumers subscribed via `useSyncExternalStore` would stay
+/// on the previous commit's flags until an unrelated re-render. Changing a
+/// dependency bumps the registry version inside the layout effect so those
+/// consumers re-render before paint.
+export function useCommandProvider(
+  getDefs: () => CommandDef[],
+  notifyDeps?: readonly unknown[],
+): void {
   const ref = useRef(getDefs);
+  const mountedRef = useRef(false);
+  const prevDepsRef = useRef<readonly unknown[] | undefined>(undefined);
   useLayoutEffect(() => {
     ref.current = getDefs;
-  }, [getDefs]);
+    const prev = prevDepsRef.current;
+    prevDepsRef.current = notifyDeps;
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
+    if (
+      notifyDeps !== undefined &&
+      (prev === undefined ||
+        prev.length !== notifyDeps.length ||
+        notifyDeps.some((value, index) => !Object.is(value, prev[index])))
+    ) {
+      notifyCommandRegistry();
+    }
+  });
   useEffect(() => registerCommandProvider(() => ref.current()), []);
 }

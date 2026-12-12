@@ -20,7 +20,8 @@ const EDIT_AT = 2_000_000
 
 interface Root { root_id: string; tracks: Array<{ id: string; role?: string | null }> }
 
-const columnTab = (page: Page, name: string) => page.locator('.screening-tabs').getByRole('tab', { name })
+const columnTab = (page: Page, name: string) =>
+  page.getByRole('tablist', { name: 'Briefs, versions and activity' }).getByRole('tab', { name })
 const panelTab = (page: Page, name: RegExp) => page.locator('.agent-panel-tabs').getByRole('tab', { name })
 
 /** `el` is lit as the counterpart of what is hovered. */

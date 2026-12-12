@@ -110,7 +110,16 @@ export const useReview = create<ReviewState>((set, get) => ({
     const held = get()
     const fillsUser = listsUser && !held.viewListsUser && held.view !== null && sameVersion(next.version, held.view.version)
     if (!fillsUser && !isNewerReviewView(next.version, held.view?.version ?? null)) return false
-    set({ view: next, viewListsUser: listsUser, highlight: fillsUser ? held.highlight : buildReviewHighlight(next.unreviewed, next.decorations), ...noUserLeft(next) })
+    const clearStale =
+      next.unreviewed.length === 0 ||
+      (held.view !== null && next.version.session !== held.view.version.session)
+    set({
+      view: next,
+      viewListsUser: listsUser,
+      highlight: fillsUser ? held.highlight : buildReviewHighlight(next.unreviewed, next.decorations),
+      ...(clearStale ? { actionStale: null } : {}),
+      ...noUserLeft(next),
+    })
     return true
   },
   applyUnchanged: (next) => {
@@ -360,7 +369,13 @@ async function act(action: ReviewAction,
     const r = await run(view.version, showUser)
     useReview.getState().apply(r.view, showUser)
     applied = r.applied
-    useReview.setState({ actionStale: r.applied ? null : action })
+    const current = useReview.getState().view
+    // Only record a stale refusal when the same project session still holds
+    // unreviewed changes; an empty list or session switch already cleared it.
+    if (current !== null && current.version.session === view.version.session) {
+      const keepStale = !r.applied && current.unreviewed.length > 0
+      useReview.setState({ actionStale: keepStale ? action : null })
+    }
   }, context)
   return ok && applied
 }

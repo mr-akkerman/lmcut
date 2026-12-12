@@ -1,23 +1,22 @@
 import { useLayoutEffect, type RefObject } from "react";
 import { subscribeUiScale } from "../settings/layoutTheme";
 
-/** What the header gives up, in order, when its items do not fit on one line.
- *  Each step keeps the ones before it; the CSS (misc.css, shell.css) reads
+/** What the content header gives up, in order, when its items do not fit on
+ *  one line. Each step keeps the ones before it; the CSS (misc.css) reads
  *  them as `[data-squeeze~="<step>"]`. */
-export const HEADER_SQUEEZE_STEPS = ["name", "modes", "brand", "chevrons", "tight"] as const;
+export const HEADER_SQUEEZE_STEPS = ["pill", "labels", "tight"] as const;
 
 /** The steps a header at `level` has taken: the first `level` of them. */
 export function squeezeTokens(level: number): string {
   return HEADER_SQUEEZE_STEPS.slice(0, level).join(" ");
 }
 
-/** Fits the header to its width by measurement rather than by a width guess:
- *  from roomy, take one step at a time until nothing overflows. A guessed
- *  breakpoint cannot know the font (the display face is macOS-only, its
- *  stand-ins on Windows and Linux are wider), the translation or whether the
- *  OS draws the caption buttons, so it fires too late on some machines and too
- *  early on others. The steps are written straight to the element so a
- *  measurement pass costs no React render. */
+/** Fits the content header to its width by measurement rather than by a width
+ *  guess: from roomy, take one step at a time until nothing overflows. A
+ *  guessed breakpoint cannot know the OS font metrics, the active locale, the
+ *  agent pill's copy or whether the OS draws the caption buttons, so it fires
+ *  too late on some machines and too early on others. The steps are written
+ *  straight to the element so a measurement pass costs no React render. */
 export function useHeaderSqueeze(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const header = ref.current;

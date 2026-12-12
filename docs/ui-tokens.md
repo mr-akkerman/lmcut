@@ -40,10 +40,12 @@ and level meters only.
 ## Display type
 
 `--font-display` is the condensed grotesque each OS already ships (no font file
-is bundled). It is always set uppercase with `--display-tracking`, and only on
-panel titles, tabs, menu-bar items, buttons, dialog titles and section labels.
-Body copy, field labels, file names and timecodes stay on `--font-sans` or the
-monospace stack.
+is bundled). It is reserved exclusively for the LMCut wordmark (set uppercase
+with `--display-tracking`). Headings, tabs, menus, buttons, dialog titles,
+section labels, body copy, field labels and file names all use `--font-sans` in
+normal case; timecodes and technical identifiers use the monospace stack.
+`settings/uiTokens.test.ts` enforces that `--font-display` and uppercase styling
+stay restricted to the wordmark.
 
 ## Status and domain hues
 
@@ -64,16 +66,18 @@ Translucent fills derive via `color-mix(in srgb, var(--X) NN%, transparent)`.
 | `--agent-presence` | `#a78bfa` | The agent's side of the conversation. Presence (ADR 0167): its playhead, clip outline, track label, preview frame, the agent pill. Its words: agent questions on the lane strip, question cards, replies, its checkpoints in Versions. Violet: the one hue the selection (brand red), review, `--tack` and `--audio` (teal), keyframe (orange) and success (green) leave free. The colour awaits the owner's decision. |
 
 **The user's and the agent's.** In the shell (`styles/shell.css`) the user's
-briefs take the accent: `--primary` fills a brief's number and lane mark (a
-span at 55%, with a `--primary` hairline), as its pin on the player does. Agent
+briefs take the accent: `--primary` fills an active brief's number badge and
+lane mark (a span at 55%, with a `--primary` hairline), as its pin on the
+player does; a closed brief's number badge settles to `--surface-raised` with
+a `--border` stroke, and a finished brief's status line uses `--success`. Agent
 text and marks take `--agent-presence`, so an agent's words never read as the
-user's: a question's lane mark (ink `--review-foreground`) and card number,
-the left rule and 10% wash of a reply, the 30% status chip of a taken brief or
-a question, the border of a question card or an agent's checkpoint (45% mixed
-into `--border-soft`), and Versions' line saying Restore is unavailable while
-an agent session holds the history. The lane strip's Changes row uses the
-review hues; its selected range is `--review-focus` (12% fill, 60% hairline); its
-playhead is `--color-red-500`, as on the timeline.
+user's: a question's lane mark (ink `--review-foreground`) and badge, the left
+rule and 10% wash of a reply, the status text of a taken brief or a question,
+the selected outline of a question row or the border of an agent's checkpoint
+(45% mixed into `--border-soft`), and Versions' line saying Restore is
+unavailable while an agent session holds the history. The lane strip's Changes
+row uses the review hues; its selected range is `--review-focus` (12% fill, 60%
+hairline); its playhead is `--color-red-500`, as on the timeline.
 
 One-off categorical palettes (log category pills, kind badges, motif status
 badges) may stay literal or use the pinned `--color-*` shades; promote to a role
@@ -98,7 +102,7 @@ on near-black surfaces). Literal exceptions: the window-frame hairline in
 | `--shadow-modal` | `0 16px 48px` black 55% | Every modal dialog. |
 | `--transition-fast` | `90ms ease-out` | Hover/focus/colour feedback. |
 | `--transition-base` | `150ms ease-out` | Slower ambient changes. |
-| `--radius-control` / `-card` / `-panel` | 4 / 6 / 8px | Inputs and badges / cards / panels and dialogs. |
+| `--radius-control` / `-card` / `-panel` | 8 / 12 / 14px | Inputs, buttons and badges / cards / panels and dialogs. |
 
 The upward-casting log drawer keeps a literal `0 -8px 28px`. Data-driven
 transitions (meter widths) stay `linear` literals. Pills are literal `999px`. The

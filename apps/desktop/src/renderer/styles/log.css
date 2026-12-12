@@ -8,10 +8,10 @@
    =================================================================== */
 
 .log-console {
-  position: fixed;
+  position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(28 * var(--ui-px)); /* sit on top of the status bar */
+  bottom: calc(28 * var(--ui-px)); /* sit on top of the status bar inside .shell-content */
   height: 40vh;
   min-height: min(calc(200 * var(--ui-px)), 80vh);
   max-height: 80vh;

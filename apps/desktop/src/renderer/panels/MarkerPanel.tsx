@@ -215,7 +215,7 @@ function MarkerDeleteButton({ markerId }: { markerId: string }) {
       type="button"
       title={t("marker_panel.delete")}
       aria-label={t("marker_panel.delete")}
-      className="shrink-0 cursor-pointer rounded-[4px] p-[calc(3*var(--ui-px))] text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+      className="shrink-0 cursor-pointer rounded-[calc(var(--radius-control)/2)] p-[calc(3*var(--ui-px))] text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
       onClick={() => {
         void tryMutate(() => removeMarker(markerId), "remove_marker");
       }}
@@ -275,7 +275,7 @@ function MarkerColorField({ marker }: { marker: MarkerSummary }) {
 /// one surface above the panel, and `--secondary` is only one step further, so
 /// on a raised ground it barely registers as "the pointer is here".
 const CARD_ROW =
-  "group flex flex-col gap-0.5 rounded-[4px] bg-surface-raised px-2 py-1.5 hover:bg-accent";
+  "group flex flex-col gap-0.5 rounded-(--radius-card) bg-surface-raised px-2 py-1.5 hover:bg-accent";
 
 /// Line 2 — the note — inset so it lines up with line 1 on both sides.
 ///
@@ -417,7 +417,7 @@ const HibernatingMarkerRow = memo(function HibernatingMarkerRow({ row }: { row: 
         />
         <button
           type="button"
-          className="shrink-0 cursor-pointer rounded-[4px] px-1 text-[length:var(--font-size-caption)] text-muted-foreground hover:text-foreground"
+          className="shrink-0 cursor-pointer rounded-(--radius-control) px-1 text-[length:var(--font-size-caption)] text-muted-foreground hover:text-foreground"
           onClick={() => {
             void tryMutate(() => detachMarker(marker.id), "detach_marker");
           }}
@@ -451,7 +451,7 @@ function MarkerSectionView({
   return (
     <section aria-label={section.name} className="flex flex-col">
       {section.markers.length === 0 ? (
-        <h3 className="px-0.5 py-1.5 text-[length:var(--font-size-caption)] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
+        <h3 className="px-0.5 py-1.5 text-[length:var(--font-size-caption)] font-semibold text-muted-foreground">
           {heading}
         </h3>
       ) : (
@@ -460,7 +460,7 @@ function MarkerSectionView({
             type="button"
             aria-expanded={!collapsed}
             onClick={onToggle}
-            className="flex w-full cursor-pointer items-center gap-1 px-0.5 py-1.5 text-left text-[length:var(--font-size-caption)] font-semibold uppercase tracking-[0.04em] text-muted-foreground hover:text-foreground"
+            className="flex w-full cursor-pointer items-center gap-1 px-0.5 py-1.5 text-left text-[length:var(--font-size-caption)] font-semibold text-muted-foreground hover:text-foreground"
           >
             {collapsed ? <AppIcon icon={ChevronRight} size="body" /> : <AppIcon icon={ChevronDown} size="body" />}
             {heading}

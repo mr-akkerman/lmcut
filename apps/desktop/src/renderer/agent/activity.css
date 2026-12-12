@@ -1,5 +1,5 @@
 .agent-activity-panel { font-size: var(--font-size-body); overflow: hidden; background: var(--card); }
-.agent-activity-panel button { display: inline-flex; align-items: center; gap: calc(6 * var(--ui-px)); padding: calc(5 * var(--ui-px)) calc(7 * var(--ui-px)); border-radius: 4px; text-align: left; cursor: pointer; }
+.agent-activity-panel button { display: inline-flex; align-items: center; gap: calc(6 * var(--ui-px)); padding: calc(5 * var(--ui-px)) calc(7 * var(--ui-px)); border-radius: var(--radius-control); text-align: left; cursor: pointer; }
 .agent-activity-panel button:hover:not(:disabled) { background: var(--accent); }
 .agent-activity-panel button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .agent-activity-panel button:disabled { opacity: .45; cursor: default; }
@@ -58,7 +58,7 @@ p.agent-activity-error { margin: calc(5 * var(--ui-px)) calc(7 * var(--ui-px)) c
 .agent-activity-compute { padding-left: calc(27 * var(--ui-px)); }
 .agent-disconnected { display: inline-flex; align-items: center; gap: calc(3 * var(--ui-px)); }
 .agent-activity-actions { margin: calc(5 * var(--ui-px)) 0 0 calc(27 * var(--ui-px)); }
-.agent-activity-details { margin: calc(7 * var(--ui-px)) calc(7 * var(--ui-px)) 0 calc(27 * var(--ui-px)); padding: calc(8 * var(--ui-px)); background: var(--background); border-radius: 4px; }
+.agent-activity-details { margin: calc(7 * var(--ui-px)) calc(7 * var(--ui-px)) 0 calc(27 * var(--ui-px)); padding: calc(8 * var(--ui-px)); background: var(--background); border-radius: var(--radius-control); }
 .agent-activity-details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: calc(4 * var(--ui-px)) calc(10 * var(--ui-px)); margin: 0 0 calc(8 * var(--ui-px)); font-size: var(--font-size-micro); }
 .agent-activity-details dt { color: var(--muted-foreground); }
 .agent-activity-details dd { margin: 0; overflow-wrap: anywhere; }
@@ -79,7 +79,7 @@ p.agent-activity-error { margin: calc(5 * var(--ui-px)) calc(7 * var(--ui-px)) c
 .agent-retention-note { margin: 0; padding: calc(7 * var(--ui-px)) calc(12 * var(--ui-px)); color: var(--muted-foreground); font-size: var(--font-size-micro); line-height: 1.5; }
 /* The retention note closes the list and scrolls with it. */
 .agent-retention-note.agent-list-footnote { padding: calc(10 * var(--ui-px)) calc(7 * var(--ui-px)) 0; }
-.agent-connect-dialog { width: min(var(--dialog-width-settings), 90vw); max-height: 85vh; background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.agent-connect-dialog { width: min(var(--dialog-width-settings), 90vw); max-height: 85vh; background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius-panel); overflow: hidden; }
 .agent-connect-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: calc(12 * var(--ui-px)) calc(16 * var(--ui-px)); border-bottom: 1px solid var(--border); }
 .agent-connect-dialog-body { padding: calc(16 * var(--ui-px)); max-height: calc(85vh - calc(55 * var(--ui-px))); overflow: auto; font-size: var(--font-size-body); }
 .agent-spin { animation: agent-activity-spin 1.2s linear infinite; }
@@ -87,7 +87,7 @@ p.agent-activity-error { margin: calc(5 * var(--ui-px)) calc(7 * var(--ui-px)) c
 @media (prefers-reduced-motion: reduce) { .agent-spin { animation: none; } }
 /* Tabs: Activity · Tacks · Changes (one entry per review surface, AGENT_PANEL_TABS). */
 .agent-panel-tabs { display: flex; gap: calc(2 * var(--ui-px)); padding: 0 calc(10 * var(--ui-px)); border-bottom: 1px solid var(--border); }
-.agent-panel-tabs > button { border-radius: 0 !important; border-bottom: 2px solid transparent; color: var(--muted-foreground); padding-block: calc(7 * var(--ui-px)) !important; font-family: var(--font-display); text-transform: uppercase; letter-spacing: var(--display-tracking); font-size: var(--font-size-label); }
+.agent-panel-tabs > button { border-radius: 0 !important; border-bottom: 2px solid transparent; color: var(--muted-foreground); padding-block: calc(7 * var(--ui-px)) !important; font-size: var(--font-size-label); font-weight: 500; }
 .agent-panel-tabs > button[aria-selected="true"] { color: var(--foreground); border-bottom-color: var(--selection); }
 .agent-panel-tab-count { min-width: calc(16 * var(--ui-px)); padding: 0 calc(4 * var(--ui-px)); border-radius: 999px; background: color-mix(in srgb, var(--tack) 22%, transparent); color: var(--foreground); font-size: var(--font-size-micro); text-align: center; }
 /* The Tacks tab fills the rest of the panel, as the activity list does. */
@@ -167,7 +167,7 @@ p.agent-activity-error { margin: calc(5 * var(--ui-px)) calc(7 * var(--ui-px)) c
 .agent-activity .compute-refusal-actions { margin: 0 calc(7 * var(--ui-px)) calc(3 * var(--ui-px)) calc(27 * var(--ui-px)); }
 /* The agent pill (AgentPill.tsx): a dot in the presence hue, pulsing while the
    agent works, steady while it views, grey while idle or absent. */
-.agent-pill { display: inline-flex; align-items: center; gap: calc(6 * var(--ui-px)); max-width: calc(360 * var(--ui-px)); min-width: 0; padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px)); border-radius: 999px; background: color-mix(in srgb, var(--agent-presence) 12%, transparent); color: var(--foreground); font-size: var(--font-size-label); line-height: 1.4; white-space: nowrap; }
+.agent-pill { display: inline-flex; align-items: center; gap: calc(6 * var(--ui-px)); max-width: calc(360 * var(--ui-px)); min-width: 0; overflow: hidden; padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px)); border-radius: 999px; background: color-mix(in srgb, var(--agent-presence) 12%, transparent); color: var(--foreground); font-size: var(--font-size-label); line-height: 1.4; white-space: nowrap; }
 .agent-pill[data-state="idle"], .agent-pill[data-state="absent"] { background: var(--muted); color: var(--muted-foreground); }
 button.agent-pill { border: 0; cursor: pointer; }
 button.agent-pill:hover { background: color-mix(in srgb, var(--agent-presence) 22%, transparent); }
@@ -176,7 +176,8 @@ button.agent-pill:hover { background: color-mix(in srgb, var(--agent-presence) 2
 .agent-pill-dot.is-pulsing { animation: agent-pill-pulse 1.4s ease-in-out infinite; }
 @keyframes agent-pill-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .agent-pill-dot.is-pulsing { animation: none; } }
-.agent-pill-client { font-weight: 600; }
-.agent-pill-brief { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.agent-pill-step, .agent-pill-state, .agent-pill-brief-status { color: var(--muted-foreground); }
+.agent-pill-client { flex: 0 1 auto; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-pill-brief { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-pill-step, .agent-pill-brief-status { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); }
+.agent-pill-state { flex-shrink: 0; color: var(--muted-foreground); }
 .agent-pill-brief::before, .agent-pill-brief-status::before, .agent-pill-step::before, .agent-pill-state::before { content: "· "; color: var(--muted-foreground); }

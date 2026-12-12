@@ -496,7 +496,7 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                 .join(" ")}
               onClick={() => setCategory(c.id)}
             >
-              {t(c.labelKey)}
+              <span className="settings-nav-label">{t(c.labelKey)}</span>
             </button>
           ))}
         </div>

@@ -184,13 +184,110 @@ export async function openPanel(page: Page, kind: string): Promise<Locator> {
   return panel
 }
 
-/** Pick a View menu row by its exact name: a toggle flips, a radio row picks. */
+export interface CommandStateSnapshot {
+  registered: boolean
+  available: boolean
+  checked: boolean | null
+}
+
+export interface NativeMenuItemSnapshot {
+  enabled: boolean
+  checked: boolean
+  type: string
+}
+
+const VIEW_MENU_COMMANDS: Record<string, string> = {
+  'A/B Roll': 'showAbRollTracks',
+  'All Tracks': 'showAllTracks',
+  'Timeline auto-scroll': 'toggleFollowPlayhead',
+  'Show markers': 'toggleMarkersVisible',
+  'Show safe areas': 'toggleSafeAreaGuides',
+  'Review overlay': 'toggleReviewOverlay',
+  'Zoom to fit': 'previewZoomFit',
+  'Hand tool': 'selectHandTool',
+  'Clip snapping': 'toggleTailSnap',
+  'Link override': 'toggleLinkOverride',
+  Directing: 'goToScreening',
+  Editing: 'goToEditing',
+  'Collapse sidebar': 'toggleSidebar',
+  'Expand sidebar': 'toggleSidebar',
+  'Reset layout': 'resetLayout',
+}
+
+/// Read a command's live registration, availability and checked state from the
+/// renderer command registry via `window.__lmcutTest`.
+export async function commandState(page: Page, id: string): Promise<CommandStateSnapshot> {
+  await waitForHook(page, 'commandState')
+  return page.evaluate(
+    (cmdId) =>
+      (
+        window as unknown as {
+          __lmcutTest: { commandState(id: string): CommandStateSnapshot }
+        }
+      ).__lmcutTest.commandState(cmdId),
+    id,
+  )
+}
+
+/// Run a renderer command by id through the command registry (`window.__lmcutTest`).
+/// Waits for provider registration and throws on refusal unless `allowRefusal` is set.
+export async function runCommand(
+  page: Page,
+  id: string,
+  opts: { allowRefusal?: boolean; timeout?: number } = {},
+): Promise<boolean> {
+  await waitForHook(page, 'runCommand')
+  await waitForHook(page, 'commandState')
+  const timeout = opts.timeout ?? 10_000
+  if (!opts.allowRefusal) {
+    await page.waitForFunction(
+      (cmdId) =>
+        (
+          window as unknown as {
+            __lmcutTest?: { commandState?(id: string): { registered: boolean } }
+          }
+        ).__lmcutTest?.commandState?.(cmdId)?.registered === true,
+      id,
+      { timeout },
+    )
+  }
+  const ran = await page.evaluate(
+    (cmdId) =>
+      (
+        window as unknown as {
+          __lmcutTest: { runCommand(id: string): Promise<boolean> }
+        }
+      ).__lmcutTest.runCommand(cmdId),
+    id,
+  )
+  if (!ran && !opts.allowRefusal) {
+    throw new Error(`runCommand("${id}") refused: command unregistered or unavailable`)
+  }
+  return ran
+}
+
+/// Inspect one live item in Electron's macOS application menu (`null` off macOS
+/// or when absent).
+export async function nativeMenuItemState(
+  app: ElectronApplication,
+  menuLabel: string,
+  itemLabel: string,
+): Promise<NativeMenuItemSnapshot | null> {
+  return app.evaluate(
+    ({ Menu }, { topLabel, rowLabel }) => {
+      const top = Menu.getApplicationMenu()?.items.find((i) => i.label === topLabel)
+      const row = top?.submenu?.items.find((i) => i.label === rowLabel)
+      return row ? { enabled: row.enabled, checked: row.checked, type: row.type } : null
+    },
+    { topLabel: menuLabel, rowLabel: itemLabel },
+  )
+}
+
+/** Run a View menu entry by its exact English name via the command registry. */
 export async function viewMenuRow(page: Page, name: string): Promise<void> {
-  await page.getByRole('menuitem', { name: 'View', exact: true }).click()
-  await page.getByRole('menu').getByRole('menuitem', { name, exact: true })
-    .or(page.getByRole('menu').getByRole('menuitemradio', { name, exact: true }))
-    .or(page.getByRole('menu').getByRole('menuitemcheckbox', { name, exact: true }))
-    .first().click()
+  const id = VIEW_MENU_COMMANDS[name]
+  if (!id) throw new Error(`viewMenuRow: unknown View menu item "${name}"`)
+  await runCommand(page, id)
 }
 
 /// Wrap an app's close(): once the original close settles, remove the

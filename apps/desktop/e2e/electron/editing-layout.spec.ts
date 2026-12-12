@@ -5,7 +5,7 @@
 // Reset layout takes it back to the defaults.
 import { expect, test, type Page } from '@playwright/test'
 
-import { invokeCmd, launchApp, newProject, rootSummary, tmpDir } from './helpers/driver'
+import { invokeCmd, launchApp, newProject, rootSummary, tmpDir, viewMenuRow } from './helpers/driver'
 
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
 const RED = { r: 200, g: 40, b: 40, a: 255 }
@@ -103,8 +103,7 @@ test('the Editing layout: zones, tools, inspector on selection, Briefs row, pers
     await expect(page.locator('.editing-shell')).toBeVisible()
     const splitter = page.getByRole('separator', { name: 'Resize the timeline' })
     await expect(splitter).toHaveAttribute('aria-valuenow', String(timelineSize))
-    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Reset layout', exact: true }).click()
+    await viewMenuRow(page, 'Reset layout')
     await expect.poll(async () => (await shell(page)).zones).toEqual({})
     await expect(splitter).not.toHaveAttribute('aria-valuenow', String(timelineSize))
   } finally {

@@ -104,9 +104,6 @@
   font-size: var(--font-size-body);
   font-weight: 600;
   color: var(--muted-foreground);
-  letter-spacing: 0.04em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
 }
 
 .media-pool-search {
@@ -382,8 +379,6 @@
   font-size: var(--font-size-fine);
   font-weight: 600;
   line-height: var(--line-height-tight);
-  font-family: var(--font-display);
-  text-transform: uppercase;
   vertical-align: 1px;
 }
 

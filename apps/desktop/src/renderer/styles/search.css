@@ -35,9 +35,7 @@
   background: var(--surface-tint);
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
+  font-weight: 600;
 }
 /* Rows use the body size (12px, same as menu items) — without it the
    rows would inherit the UA default 16px and dwarf the rest of the app. */

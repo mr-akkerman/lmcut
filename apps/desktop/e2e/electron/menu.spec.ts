@@ -132,9 +132,9 @@ test.describe('macOS application menu', () => {
     })
     await page.waitForSelector('.app-header')
 
-    // File appears only once the editor projects it, right after the App menu:
-    // App, File, Edit, View, Window.
-    await expect.poll(async () => (await menuBar(app)).length).toBe(5)
+    // File appears once the editor projects its menus, right after the App menu:
+    // App, File, Edit, View, Insert, Window, Help (ADR 0170).
+    await expect.poll(async () => (await menuBar(app)).length).toBe(7)
     const fileLabel = (await menuBar(app))[1]!
 
     // Accelerators come from the action catalogue (shortcuts/defs.ts) through

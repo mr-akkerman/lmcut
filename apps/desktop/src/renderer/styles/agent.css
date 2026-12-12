@@ -84,9 +84,7 @@
 .realtime-preview-stats h3 {
   margin: 0 0 calc(6 * var(--ui-px));
   font-size: var(--font-size-caption);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: 600;
   color: var(--color-zinc-400);
 }
 
@@ -117,7 +115,7 @@
 
 .realtime-preview-controls button {
   padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-on-dark);
   background: rgba(63, 63, 70, 0.5);
   color: var(--color-zinc-200);
@@ -171,9 +169,7 @@
   grid-column: 1 / -1;
   margin: 0;
   font-size: var(--font-size-caption);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: 600;
   color: var(--color-zinc-400);
 }
 
@@ -210,8 +206,6 @@
 .realtime-preview-playback h3 {
   margin: 0;
   font-size: var(--font-size-caption);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: 600;
   color: var(--color-zinc-400);
 }

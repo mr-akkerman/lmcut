@@ -11,7 +11,7 @@ import {
 import { motifColdStart } from "./app/motifColdStart";
 import { MODEL_EVENTS } from "../shared/inference-models";
 import { onDescribeViewChanged } from "./search/searchIndexStore";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteLayers,
@@ -79,13 +79,21 @@ import { BriefComposer } from "./shell/BriefComposer";
 import { openBriefComposer } from "./state/briefComposerStore";
 import {
   loadShell,
-  setScreeningTab,
+  openScreeningPanel,
   setShellMode,
   toggleShellMode,
+  toggleSidebarCollapsed,
   useShell,
   useShellMode,
+  useSidebarCollapsed,
 } from "./shell/shellStore";
 import { EditingMode } from "./shell/EditingMode";
+import { DrawerRail } from "./shell/EditingDrawer";
+import { ModeSwitch } from "./shell/ModeSwitch";
+import { ShellFrame } from "./shell/ShellFrame";
+import { SidebarCollapseButton } from "./shell/SidebarCollapseButton";
+import { SidebarMenuButton } from "./shell/SidebarMenuButton";
+import { SidebarSearchButton } from "./shell/SidebarSearchButton";
 import { revealPanel } from "./shell/revealPanel";
 import {
   SettingsPanel,
@@ -102,13 +110,18 @@ import {
 } from "./components/systemStatus";
 import { PickOverlayHost } from "./colorpick/PickOverlayHost";
 import { ExportSettingsDialog } from "./panels/ExportSettingsDialog";
+import { bumpPreviewLayoutEpoch } from "./preview/layoutRectCache";
 import { type PreviewSurfaceHandle } from "./preview/PreviewSurface";
 import { SearchPalette } from "./search/SearchPalette";
 
+import { AboutDialog } from "./app/AboutDialog";
 import { AppMenuBar } from "./app/AppMenuBar";
+import { DiagnosticReport } from "./app/DiagnosticReport";
+import { UpdateDialog } from "./app/UpdateDialog";
 import { useAppWiring, useWindowTitle } from "./app/useAppWiring";
 import { useExportFlow } from "./app/useExportFlow";
 import { useImportReadiness } from "./app/useImportReadiness";
+import { openPerformanceMonitor } from "./render/performanceMonitorWindow";
 import { ExportPanel } from "./panels/ExportPanel";
 import { ShortcutBindingsProvider } from "./shortcuts/bindings-context";
 import {
@@ -117,6 +130,10 @@ import {
   type OverrideMap,
 } from "./shortcuts/useShortcuts";
 import { useNativeMenu } from "./menu/nativeMenu";
+import {
+  readEditorViewMenuState,
+  subscribeEditorMenuStores,
+} from "./menu/editorNativeMenu";
 import { StatusBar } from "./logs/StatusBar";
 import { LogConsole, type LogConsoleHandle } from "./logs/LogConsole";
 import { useLogStore } from "./logs/store";
@@ -241,6 +258,9 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [logConsoleOpen, setLogConsoleOpen] = useState(false);
   const [systemStatusOpen, setSystemStatusOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const logConsoleRef = useRef<LogConsoleHandle | null>(null);
   const [motifPickerOpen, setMotifPickerOpen] = useState(false);
   const systemNotices = useAppNotices();
@@ -435,8 +455,14 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // read, so a restored Screening never mounts Editing (and its preview)
   // first.
   const shellView = useShellMode();
+  const sidebarCollapsed = useSidebarCollapsed();
   const shellLoaded = useShell((s) => s.loaded);
   useEffect(() => { void loadShell(); }, []);
+  // Collapsing or expanding the sidebar shifts and resizes the content column
+  // (and the preview inside it); resync cached overlay boxes before the next rAF.
+  useLayoutEffect(() => {
+    bumpPreviewLayoutEpoch();
+  }, [sidebarCollapsed]);
 
   const run = useCallback(
     async (action: () => Promise<unknown>) => {
@@ -795,7 +821,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     // already made the clicked clip that selection. `openPanel` is idempotent,
     // so invoking it on an already-open Panel costs a focus and nothing else.
     reviewShots: () => openPanel("shots"),
-    // Editing's zones (ADR 0169 § Keyboard focus).
+    // Focus regions (sidebar + Editing's zones; ADR 0041, ADR 0170) and zone maximise.
     focusNextPanel: () => focusAdjacentZone(1),
     focusPreviousPanel: () => focusAdjacentZone(-1),
     toggleMaximizePanel: toggleMaximizeZone,
@@ -949,6 +975,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     toggleShellMode,
     goToScreening: () => setShellMode("screening"),
     goToEditing: () => setShellMode("editing"),
+    toggleSidebar: toggleSidebarCollapsed,
     newBrief: () => openBriefComposer(),
   };
   // Memoised so `useShortcuts`'s `useMemo(entries)` doesn't churn each
@@ -964,13 +991,6 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // change (i.e. when user overrides land).
   // Screening stands the editing actions down (`ActionDef.screening`).
   useShortcuts({
-    handlers: shortcutHandlers,
-    overrides: shortcutOverrides,
-    screening: shellView === "screening",
-  });
-  // Same handlers, projected into the macOS native menu (File, Settings) and
-  // run from it. Inert off macOS. See menu/nativeMenu.ts.
-  useNativeMenu({
     handlers: shortcutHandlers,
     overrides: shortcutOverrides,
     screening: shellView === "screening",
@@ -1020,59 +1040,115 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     await settle();
   }, [settle, revealTrack]);
 
-  useCommandProvider(() =>
-    buildAppCommands(
-      shortcutHandlers,
-      {
-        addColorLayer: handleAddColorLayer,
-        addTextLayer: handleAddTextLayer,
-        openMotifPicker: () => setMotifPickerOpen(true),
-        // Screening's Activity tab is the agent panel's home.
-        openAgentPanel: () => openPanel("agent"),
-        // Opens the checkpoint list first, on purpose: it is the ONLY surface
-        // where the result of this command is visible, and creating one blind
-        // (no toast, no timeline change — create records nothing and
-        // broadcasts nothing) would look like the command did nothing at all.
-        // In Screening the list is the Versions tab; in Editing the History
-        // panel, whose reveal is idempotent, so invoking it from the panel's
-        // own header button costs a focus and nothing else.
-        createCheckpoint: () => {
-          openPanel("history");
-          openCheckpointPrompt();
+  // Help dialogs are owned by App so both the macOS native Help menu and the
+  // Windows/Linux in-app Help menu open the same dialogs through the command
+  // registry (ADR 0170).
+  useCommandProvider(() => [
+    {
+      id: "checkForUpdates",
+      labelKey: "help.check_updates",
+      run: () => setUpdatesOpen(true),
+    },
+    {
+      id: "reportIssue",
+      labelKey: "help.report_issue",
+      run: () => setReportOpen(true),
+    },
+    {
+      id: "openAbout",
+      labelKey: "help.about",
+      run: () => setAboutOpen(true),
+    },
+  ]);
+
+  // Locked before the project snapshot arrives and for every non-terminal
+  // phase, stated as the TERMINAL set rather than by listing the running ones.
+  // Naming the terminal set means a phase added later is locked by default;
+  // shared between the command catalog and the content header's Export button.
+  const exportLocked =
+    !summary ||
+    busy ||
+    (!!exportState &&
+      exportState.kind !== "complete" &&
+      exportState.kind !== "error");
+
+  const canUndo = !!summary?.history.can_undo;
+  const canRedo = !!summary?.history.can_redo;
+
+  useCommandProvider(
+    () =>
+      buildAppCommands(
+        shortcutHandlers,
+        {
+          addColorLayer: handleAddColorLayer,
+          addTextLayer: handleAddTextLayer,
+          openMotifPicker: () => setMotifPickerOpen(true),
+          // Screening's Activity tab is the agent panel's home.
+          openAgentPanel: () => openPanel("agent"),
+          // Opens the checkpoint list first, on purpose: it is the ONLY surface
+          // where the result of this command is visible, and creating one blind
+          // (no toast, no timeline change — create records nothing and
+          // broadcasts nothing) would look like the command did nothing at all.
+          // In Screening the list is the Versions tab; in Editing the History
+          // panel, whose reveal is idempotent, so invoking it from the panel's
+          // own header button costs a focus and nothing else.
+          createCheckpoint: () => {
+            openPanel("history");
+            openCheckpointPrompt();
+          },
+          moveToNewTrack: handleMoveToNewTrack,
+          toggleMarkersVisible: () => void toggleMarkersVisible(),
+          // Crossfade at the resolved cut; the kernel reads playhead/selection
+          // live and reports refusals itself, so App only lends `settle`.
+          applyDefaultTransition: () =>
+            applyTransitionAtPlayhead("Crossfade", undefined, settle),
+          openVoiceoverDialog: openVoiceoverPrompt,
         },
-        moveToNewTrack: handleMoveToNewTrack,
-        toggleMarkersVisible: () => void toggleMarkersVisible(),
-        // Crossfade at the resolved cut; the kernel reads playhead/selection
-        // live and reports refusals itself, so App only lends `settle`.
-        applyDefaultTransition: () =>
-          applyTransitionAtPlayhead("Crossfade", undefined, settle),
-        openVoiceoverDialog: openVoiceoverPrompt,
-      },
-      {
-        busy,
-        canUndo: !!summary?.history.can_undo,
-        canRedo: !!summary?.history.can_redo,
-        // Locked for every non-terminal phase, stated as the TERMINAL set
-        // rather than by listing the running ones. Listing them had already
-        // gone stale: `preparing` was missing, so the export command stayed
-        // enabled through the readiness wait — unreachable by pointer (the
-        // panel is modal) but not by the keyboard/palette path, which is
-        // exactly what this flag gates. Naming the terminal set instead means
-        // a phase added later is locked by default.
-        exportLocked:
-          busy ||
-          (!!exportState &&
-            exportState.kind !== "complete" &&
-            exportState.kind !== "error"),
-      },
-    ),
+        {
+          busy,
+          canUndo,
+          canRedo,
+          exportLocked,
+        },
+      ),
+    [busy, canUndo, canRedo, exportLocked],
   );
 
+  // Project File, Edit, View, Insert, Help (and dev-only Dev) into the macOS
+  // native menu bar from the command registry and dispatch clicks back through
+  // the same commands. Placed after `useCommandProvider` so the initial sync
+  // already sees App's registered commands. Inert off macOS.
+  const nativeCommandMenus = useMemo(
+    () => ({
+      readViewState: readEditorViewMenuState,
+      subscribe: subscribeEditorMenuStores,
+      ...(import.meta.env.DEV
+        ? {
+            devHandlers: {
+              openPerformanceMonitor: () => {
+                void openPerformanceMonitor().catch((error) => {
+                  console.error("[lmcut/performance-monitor] failed to open:", error);
+                });
+              },
+              motifColdStart: runMotifColdStart,
+            },
+          }
+        : {}),
+    }),
+    [runMotifColdStart],
+  );
+  useNativeMenu({
+    handlers: shortcutHandlers,
+    overrides: shortcutOverrides,
+    screening: shellView === "screening",
+    commandMenus: nativeCommandMenus,
+  });
+
   // The agent pill's press: the user asking to watch the agent, so Screening's
-  // Activity tab. Never called by anything the agent does.
+  // Activity tab (expanding its right panel if collapsed). Never called by
+  // anything the agent does.
   const openScreeningActivity = useCallback(() => {
-    setScreeningTab("activity");
-    setShellMode("screening");
+    openScreeningPanel("activity");
   }, []);
 
   const panelContracts = useMemo<PanelContracts>(
@@ -1115,17 +1191,175 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
 
   return (
     <ShortcutBindingsProvider overrides={shortcutOverrides}>
-    <div className="app">
-      <div className="app-top-chrome">
-        <AppMenuBar
-          pong={pong}
-          onOpenSearch={() => setPaletteOpen(true)}
-          onMotifColdStart={runMotifColdStart}
-          projectName={summary?.name ?? null}
-          onOpenAgent={openScreeningActivity}
-        />
-      </div>
+    <ShellFrame
+      className="app"
+      sidebarLabel={t("shell.sidebar.label")}
+      sidebarCollapsed={sidebarCollapsed}
+      sidebarTopBar={
+        <>
+          <SidebarMenuButton onMotifColdStart={runMotifColdStart} />
+          <SidebarCollapseButton />
+          <SidebarSearchButton onOpenSearch={() => setPaletteOpen(true)} />
+        </>
+      }
+      sidebarBody={
+        <>
+          <ModeSwitch collapsed={sidebarCollapsed} />
+          <DrawerRail collapsed={sidebarCollapsed} />
+        </>
+      }
+      header={
+        <div className="app-top-chrome">
+          <AppMenuBar
+            pong={pong}
+            projectName={summary?.name ?? null}
+            onOpenAgent={openScreeningActivity}
+            onExport={() => setExportDialogOpen(true)}
+            exportDisabled={exportLocked}
+          />
+        </div>
+      }
+      footer={
+        <>
+          <StatusBar
+            notices={systemNotices}
+            onOpenSystemStatus={toggleSystemStatus}
+            onToggleLogs={toggleLogConsole}
+          />
+          {logConsoleOpen && (
+            <LogConsole
+              ref={logConsoleRef}
+              onClose={() => setLogConsoleOpen(false)}
+            />
+          )}
+        </>
+      }
+      overlays={
+        <>
+          {/* Checkpoint name prompt. Owned here rather than by the History Panel
+              so the `createCheckpoint` command works with the Panel closed; it
+              renders nothing until something calls `openCheckpointPrompt()`. */}
+          <CheckpointPromptDialog />
+          <MarkerRenameDialog />
+          {/* The new-brief popover: App-owned so N opens it in either mode. */}
+          <BriefComposer />
 
+          {/* The clip-analysis dialogs, owned here for the same reason: every one
+              of their commands reaches the Edit menu and the palette, which must
+              work with every Panel closed. Each renders nothing until its prompt is
+              opened.
+
+              Transcribe, Describe and Pauses have no dialog at all — nothing is
+              left to ask before the first two run, and the third lives in the
+              Attribute Panel — so App lends each the reveal of the Panel its result
+              becomes visible in and the settings deep-link, through the handler map
+              above. */}
+          <VoiceoverDialog />
+          <TranscriptionInputDialog />
+
+          {/* One modal overlay: the settings form while idle, the progress panel
+              once an export is running (exportState set). Keeping the dialog open
+              through the export means progress shows in the same popup and blocks
+              UI interaction until the user dismisses on complete/error. */}
+          {exportDialogOpen && summary && exportState == null && (
+            <ExportSettingsDialog
+              comp={rootCompositionOf(summary)}
+              durationUs={rootCompositionOf(summary).duration_us}
+              hasTenBitSource={summary.media.some(
+                (m) => m.kind === "Video" && tenBitExportCapable(m),
+              )}
+              onCancel={() => setExportDialogOpen(false)}
+              onConfirm={(settings, path, range, overwrite) => {
+                // Don't close — the progress panel takes over the same overlay.
+                void runExportWithSettings(settings, path, range, overwrite);
+              }}
+            />
+          )}
+          {exportState && !settingsOpen && (
+            <ExportPanel
+              key={exportState.job?.job_id}
+              state={exportState}
+              onClose={() => {
+                setExportState(null);
+                setExportDialogOpen(false);
+              }}
+              onPlay={openRenderPlayPopup}
+              onReveal={revealExportedFile}
+              onOpenSettings={() => {
+                if (exportState.kind !== "error" || !exportState.onRetry) setExportState(null);
+                setExportDialogOpen(false);
+                openSettings("performance");
+              }}
+            />
+          )}
+          {staleMotifs.length > 0 && (
+            <MotifStaleDialog
+              entries={staleMotifs}
+              onDone={() => setStaleMotifs([])}
+            />
+          )}
+          <PickOverlayHost />
+          {settingsOpen && (
+            <SettingsPanel
+              readDecodeDevices={readDecodeDevices}
+              onClose={() => setSettingsOpen(false)}
+              initialCategory={settingsCategory}
+              keybindings={keybindings}
+              onKeybindingsChanged={setKeybindings}
+              composition={
+                rootComp
+                  ? {
+                      id: rootComp.id,
+                      durationUs: rootComp.duration_us,
+                      durationPinned: rootComp.duration_pinned,
+                      // The floor for a user-set duration: `max(layer.t_end_us)`
+                      // across every track/layer. Mirrors the
+                      // `applyDurationAutofit` overflow guard in
+                      // main/state/mutations/helpers.ts so the UI can pre-validate
+                      // before invoking `set_composition`.
+                      layersMaxEndUs: rootComp.tracks
+                        .flatMap((t) => t.layers.map((l) => l.t_end_us))
+                        .reduce((a, b) => Math.max(a, b), 0),
+                      fpsNum: rootComp.fps_num,
+                      fpsDen: rootComp.fps_den,
+                      width: rootComp.width,
+                      height: rootComp.height,
+                      fpsLocked: rootComp.fps_locked,
+                    }
+                  : null
+              }
+              onCompositionChanged={settle}
+            />
+          )}
+          {motifPickerOpen && (
+            <MotifPicker
+              onClose={() => setMotifPickerOpen(false)}
+              onAdded={settle}
+              onDraftPlaced={setPendingRevealLayerId}
+              currentTimeUs={focusedPlayheadUs()}
+              compositionId={comp?.id ?? null}
+              tracks={comp?.tracks ?? []}
+              fpsNum={comp?.fps_num ?? 30}
+              fpsDen={comp?.fps_den ?? 1}
+              compWidth={comp?.width ?? 1920}
+              compHeight={comp?.height ?? 1080}
+            />
+          )}
+          {systemStatusOpen && (
+            <SystemStatusPanel
+              notices={systemNotices}
+              onClose={() => setSystemStatusOpen(false)}
+              onOpenSettings={openSystemSettings}
+            />
+          )}
+          {paletteOpen && <SearchPalette onClose={() => setPaletteOpen(false)} />}
+          {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+          {updatesOpen && <UpdateDialog onClose={() => setUpdatesOpen(false)} />}
+          {reportOpen && <DiagnosticReport onClose={() => setReportOpen(false)} />}
+          <ComputeJobNotice />
+        </>
+      }
+    >
       <main className="app-main">
         {/* Only the active mode is mounted: one player surface (ADR 0169). */}
         {shellLoaded && shellView === "screening" && (
@@ -1143,137 +1377,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
           />
         )}
       </main>
-
-      {/* Checkpoint name prompt. Owned here rather than by the History Panel
-          so the `createCheckpoint` command works with the Panel closed; it
-          renders nothing until something calls `openCheckpointPrompt()`. */}
-      <CheckpointPromptDialog />
-      <MarkerRenameDialog />
-      {/* The new-brief popover: App-owned so N opens it in either mode. */}
-      <BriefComposer />
-
-      {/* The clip-analysis dialogs, owned here for the same reason: every one
-          of their commands reaches the Edit menu and the palette, which must
-          work with every Panel closed. Each renders nothing until its prompt is
-          opened.
-
-          Transcribe, Describe and Pauses have no dialog at all — nothing is
-          left to ask before the first two run, and the third lives in the
-          Attribute Panel — so App lends each the reveal of the Panel its result
-          becomes visible in and the settings deep-link, through the handler map
-          above. */}
-      <VoiceoverDialog />
-      <TranscriptionInputDialog />
-
-      {/* One modal overlay: the settings form while idle, the progress panel
-          once an export is running (exportState set). Keeping the dialog open
-          through the export means progress shows in the same popup and blocks
-          UI interaction until the user dismisses on complete/error. */}
-      {exportDialogOpen && summary && exportState == null && (
-        <ExportSettingsDialog
-          comp={rootCompositionOf(summary)}
-          durationUs={rootCompositionOf(summary).duration_us}
-          hasTenBitSource={summary.media.some(
-            (m) => m.kind === "Video" && tenBitExportCapable(m),
-          )}
-          onCancel={() => setExportDialogOpen(false)}
-          onConfirm={(settings, path, range, overwrite) => {
-            // Don't close — the progress panel takes over the same overlay.
-            void runExportWithSettings(settings, path, range, overwrite);
-          }}
-        />
-      )}
-      {exportState && !settingsOpen && (
-        <ExportPanel
-          key={exportState.job?.job_id}
-          state={exportState}
-          onClose={() => {
-            setExportState(null);
-            setExportDialogOpen(false);
-          }}
-          onPlay={openRenderPlayPopup}
-          onReveal={revealExportedFile}
-          onOpenSettings={() => {
-            if (exportState.kind !== "error" || !exportState.onRetry) setExportState(null);
-            setExportDialogOpen(false);
-            openSettings("performance");
-          }}
-        />
-      )}
-      {staleMotifs.length > 0 && (
-        <MotifStaleDialog
-          entries={staleMotifs}
-          onDone={() => setStaleMotifs([])}
-        />
-      )}
-      <PickOverlayHost />
-      {settingsOpen && (
-        <SettingsPanel
-          readDecodeDevices={readDecodeDevices}
-          onClose={() => setSettingsOpen(false)}
-          initialCategory={settingsCategory}
-          keybindings={keybindings}
-          onKeybindingsChanged={setKeybindings}
-          composition={
-            rootComp
-              ? {
-                  id: rootComp.id,
-                  durationUs: rootComp.duration_us,
-                  durationPinned: rootComp.duration_pinned,
-                  // The floor for a user-set duration: `max(layer.t_end_us)`
-                  // across every track/layer. Mirrors the
-                  // `applyDurationAutofit` overflow guard in
-                  // main/state/mutations/helpers.ts so the UI can pre-validate
-                  // before invoking `set_composition`.
-                  layersMaxEndUs: rootComp.tracks
-                    .flatMap((t) => t.layers.map((l) => l.t_end_us))
-                    .reduce((a, b) => Math.max(a, b), 0),
-                  fpsNum: rootComp.fps_num,
-                  fpsDen: rootComp.fps_den,
-                  width: rootComp.width,
-                  height: rootComp.height,
-                  fpsLocked: rootComp.fps_locked,
-                }
-              : null
-          }
-          onCompositionChanged={settle}
-        />
-      )}
-      {motifPickerOpen && (
-        <MotifPicker
-          onClose={() => setMotifPickerOpen(false)}
-          onAdded={settle}
-          onDraftPlaced={setPendingRevealLayerId}
-          currentTimeUs={focusedPlayheadUs()}
-          compositionId={comp?.id ?? null}
-          tracks={comp?.tracks ?? []}
-          fpsNum={comp?.fps_num ?? 30}
-          fpsDen={comp?.fps_den ?? 1}
-          compWidth={comp?.width ?? 1920}
-          compHeight={comp?.height ?? 1080}
-        />
-      )}
-      {logConsoleOpen && (
-        <LogConsole
-          ref={logConsoleRef}
-          onClose={() => setLogConsoleOpen(false)}
-        />
-      )}
-      {systemStatusOpen && (
-        <SystemStatusPanel
-          notices={systemNotices}
-          onClose={() => setSystemStatusOpen(false)}
-          onOpenSettings={openSystemSettings}
-        />
-      )}
-      {paletteOpen && <SearchPalette onClose={() => setPaletteOpen(false)} />}
-      <StatusBar
-        notices={systemNotices}
-        onOpenSystemStatus={toggleSystemStatus}
-        onToggleLogs={toggleLogConsole}
-      />
-      <ComputeJobNotice />
-    </div>
+    </ShellFrame>
     </ShortcutBindingsProvider>
   );
 }

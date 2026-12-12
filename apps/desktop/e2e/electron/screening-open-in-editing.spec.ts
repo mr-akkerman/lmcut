@@ -126,7 +126,7 @@ test('Open in Editing takes a clip brief and a change inside a Group through the
 
     // The clip brief, with the player in the second instance.
     await screening.click()
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Briefs' }).click()
+    await page.getByRole('tablist', { name: 'Briefs, versions and activity' }).getByRole('tab', { name: 'Briefs' }).click()
     await parkIn(SECOND_AT + 500_000)
     const card = page.getByRole('list', { name: 'Briefs and agent questions' }).getByRole('listitem')
       .filter({ has: page.getByRole('button', { name: /^Brief 1, / }) })
@@ -138,7 +138,7 @@ test('Open in Editing takes a clip brief and a change inside a Group through the
 
     // The change, the same way, from Activity > Changes.
     await screening.click()
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Activity' }).click()
+    await page.getByRole('tablist', { name: 'Briefs, versions and activity' }).getByRole('tab', { name: 'Activity' }).click()
     await page.locator('.agent-panel-tabs').getByRole('tab', { name: /^Changes/ }).click()
     await parkIn(SECOND_AT + 1_200_000)
     await page.locator(`.agent-change[data-change-id="Layer:${trimmed}"]`).getByRole('button', { name: 'Open in Editing' }).click()

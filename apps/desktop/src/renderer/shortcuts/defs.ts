@@ -6,7 +6,7 @@
 // wiring the handler in `App.tsx`'s `useShortcuts({...})` call.
 // Optional-field semantics live on `ActionDef`'s fields below.
 
-import type { PanelKind } from "../shell/panelKinds";
+import type { FocusRegion } from "../focus/focusRegionStore";
 
 export type ActionId =
   | "save"
@@ -75,6 +75,7 @@ export type ActionId =
   | "toggleShellMode"
   | "goToScreening"
   | "goToEditing"
+  | "toggleSidebar"
   | "newBrief";
 
 export interface ActionDef {
@@ -108,24 +109,27 @@ export interface ActionDef {
   /// transient widget. Workspace navigation uses this even though its chord
   /// does not need capture-phase priority.
   suppressInTransientWidget?: boolean;
-  /// Panels this action belongs to (ADR 0041). Absent ⇒ global: transport,
-  /// seeking, mark in/out, tool arming, save/export are app commands wherever
-  /// focus sits.
+  /// Focus regions this action belongs to (ADR 0041, ADR 0170). Absent ⇒
+  /// global: transport, seeking, mark in/out, tool arming, save/export are app
+  /// commands wherever focus sits.
   ///
   /// The gate is STRICT — a scoped action yields whenever the active focus
-  /// region is not in its list, `null` (app chrome, a dialog, the startup
-  /// screen) included. That matches Premiere/Resolve: Delete with the Program
-  /// Monitor focused does nothing. It is only safe because `useFocusRegions`
-  /// lands focus on a real region for every press on panel content, so a user
-  /// who can see a selection has already focused the panel holding it.
-  scope?: readonly PanelKind[];
+  /// region is not in its list, including `"sidebar"` and `null` (app chrome,
+  /// a dialog, the startup screen). That matches Premiere/Resolve: Delete with
+  /// the Program Monitor or sidebar focused does nothing. It is only safe
+  /// because `useFocusRegions` lands focus on a real region for every press on
+  /// region content, so a user who can see a selection has already focused the
+  /// panel holding it.
+  scope?: readonly FocusRegion[];
   /// Whether the action stays live while Screening is shown (ADR 0169 §
   /// Keyboard). Screening does not edit the timeline, so an unscoped action
   /// that does — a tool, a timeline view toggle, a marker, import, Editing's
   /// zone keys — sets `false` and stands down there, without
-  /// `preventDefault`. Read through `liveInScreening`, which answers `false`
-  /// for every scoped action: each region a scope can name is an Editing zone,
-  /// and the region store keeps the last one focused after Editing unmounts.
+  /// `preventDefault`. Read through `liveInScreening`, which defaults to
+  /// `false` whenever `scope` is set (Editing's zones unmount in Screening
+  /// while the region store keeps the last one focused), so any scoped action
+  /// targeting `"sidebar"` that must stay live in Screening needs explicit
+  /// `screening: true`.
   screening?: boolean;
 }
 
@@ -143,7 +147,7 @@ export function liveInScreening(id: ActionId): boolean {
 /// change if "Delete while the Attribute panel is focused" starts reading as a
 /// bug — the property panels edit the timeline selection, so an argument
 /// exists. Premiere/Resolve are strict, so strict is where this starts.
-const TIMELINE_SELECTION: readonly PanelKind[] = ["timeline"];
+const TIMELINE_SELECTION: readonly FocusRegion[] = ["timeline"];
 
 export const ACTION_DEFS: Record<ActionId, ActionDef> = {
   save:            { defaultKeys: ["Mod+S"],               labelKey: "actions.save" },
@@ -478,7 +482,7 @@ export const ACTION_DEFS: Record<ActionId, ActionDef> = {
     fireWhenEditing: false,
     suppressInTransientWidget: true,
   },
-  // Each mode by its place in the header's switch, beside the toggle above: a
+  // Each mode by its place at the top of the sidebar, beside the toggle above: a
   // global hotkey elsewhere on the machine (1Password's) takes `Mod+\` before
   // the app sees it, and a digit chord says which mode it opens. Nothing else
   // in the app or its native menu claims `Mod+1` / `Mod+2`.
@@ -492,6 +496,14 @@ export const ACTION_DEFS: Record<ActionId, ActionDef> = {
     defaultKeys: ["Mod+2"],
     labelKey: "actions.go_to_editing",
     fireWhenEditing: false,
+    suppressInTransientWidget: true,
+  },
+  // Collapse or expand the floating sidebar (ADR 0170): global in both modes.
+  // `Mod+B` stays Split at Playhead, so its shifted sibling takes the sidebar
+  // toggle — free of OS/menu collisions and macOS Option-key remapping.
+  toggleSidebar: {
+    defaultKeys: ["Mod+Shift+B"],
+    labelKey: "actions.toggle_sidebar",
     suppressInTransientWidget: true,
   },
   // The new-brief popover (ADR 0169: "new brief" is global in both modes).

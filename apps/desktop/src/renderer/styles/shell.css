@@ -1,91 +1,510 @@
-/* The two-mode shell (ADR 0169): the header's mode switch and project name,
-   Screening's fixed layout and Editing's. */
+/* The two-mode shell (ADR 0169, ADR 0170): floating sidebar window frame with
+   mode rows, header project name, Screening's fixed layout and Editing's. */
 
-.shell-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  padding: calc(2 * var(--ui-px));
-  gap: calc(2 * var(--ui-px));
-  background: var(--card);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-control);
+/* Floating sidebar window frame (`shell/ShellFrame.tsx`, ADR 0170): a rounded
+   --card sidebar floats left of the content column. Outer gutter and topbar
+   vertical alignment stay in fixed DIPs because native macOS traffic lights
+   never scale with layout themes (docs/ui-tokens.md). */
+.shell-frame {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background);
 }
 
-.shell-mode-button {
+.shell-sidebar {
+  flex: none;
+  width: calc(230 * var(--ui-px) + 2px); /* fixed-px: 2px border keeps inner width proportional to --ui-px */
+  /* Outer gutter pairs with MAIN_TRAFFIC_LIGHT_POSITION in main/windowConfig.ts. */
+  margin: 8px 0 8px 8px; /* fixed-px: window chrome */
+  padding: 0 0 calc(8 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  /* Non-scrolling shell: clip without creating a programmatic scroll container. */
+  overflow: clip;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  user-select: none;
+}
+
+/* The sidebar root is a focus region (ADR 0041, ADR 0170): focused on clicks
+   outside its controls and by Ctrl+Shift+./,, so suppress the container's own
+   outline while `tabindex="-1"` keeps it out of the Tab order. */
+.shell-sidebar:focus,
+.shell-sidebar:focus-visible {
+  outline: none;
+}
+
+/* Collapsed icon rail (ADR 0170): encloses the macOS traffic-light band outside
+   native fullscreen via env(titlebar-area-x), and shrinks to the compact rail
+   in fullscreen and off macOS where that env resolves to 0px. */
+.shell-sidebar--collapsed {
+  width: max(calc(52 * var(--ui-px)), calc(env(titlebar-area-x, 0px) - 8px)); /* fixed-px: window chrome */
+}
+
+/* Sidebar top bar: window drag region spanning the full inner card width and
+   top band up to --app-chrome-height (8px margin + 1px border + 39px bar =
+   48px). Encloses macOS traffic lights on the left via env(titlebar-area-x),
+   clears the top border/corner radius across all layout scales, and shrinks
+   bottom padding as scaled controls grow so the bar stays within the 48px
+   band up to 2K and stays vertically balanced at 4K. */
+.shell-sidebar-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(4 * var(--ui-px));
+  min-height: calc(var(--app-chrome-height) - 9px); /* fixed-px: window chrome */
+  padding-top: 3px; /* fixed-px: window chrome */
+  padding-right: calc(8 * var(--ui-px));
+  padding-bottom: max(3px, calc(var(--app-chrome-height) - 12px - 24 * var(--ui-px))); /* fixed-px: window chrome */
+  padding-left: max(calc(8 * var(--ui-px)), calc(env(titlebar-area-x, 0px) - 9px)); /* fixed-px: window chrome */
+}
+
+/* Collapsed on macOS outside fullscreen: reserve the traffic-light band above
+   stacked rail icons; collapses to normal top padding in fullscreen/Win/Linux. */
+.shell-sidebar--collapsed > .shell-sidebar-topbar {
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  padding-left: calc(8 * var(--ui-px));
+  padding-top: max(calc(8 * var(--ui-px)), calc(env(titlebar-area-height, 0px) - 9px)); /* fixed-px: window chrome */
+  padding-bottom: calc(8 * var(--ui-px));
+}
+
+/* Icon buttons inside `.shell-sidebar-topbar` (collapse toggle, search): 24px
+   at baseline sits dead-center on the macOS traffic-light midline (y = 24px)
+   without growing the 48px chrome band. */
+.shell-sidebar-topbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(24 * var(--ui-px));
+  height: calc(24 * var(--ui-px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.shell-sidebar-topbar-button:hover {
+  background: var(--hover-neutral);
+  color: var(--foreground);
+}
+
+.shell-sidebar-topbar-button:active,
+.shell-sidebar-topbar-button[data-popup-open] {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.shell-sidebar-topbar-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.shell-sidebar--collapsed > .shell-sidebar-topbar > .shell-sidebar-topbar-button {
+  width: calc(28 * var(--ui-px));
+  height: calc(28 * var(--ui-px));
+}
+
+/* Windows/Linux menu trigger (`≡`, ADR 0170) sits at the leading edge of the
+   expanded sidebar top bar (where macOS places traffic lights), leaving the
+   span between it and trailing controls draggable; in collapsed rail mode it
+   centers cleanly above the collapse toggle. */
+.shell-sidebar-menu-trigger {
+  margin-right: auto;
+}
+
+.shell-sidebar--collapsed > .shell-sidebar-topbar > .shell-sidebar-menu-trigger {
+  margin-right: 0;
+}
+
+.shell-sidebar-body {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  /* Vertical pad keeps outward --focus-ring (2px) on top/bottom rows unclipped by overflow-y: auto. */
+  padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.shell-sidebar-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  padding: calc(8 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
+}
+
+/* Content column right of the floating sidebar: holds header, main stage and
+   optional footer; min-width: 0 prevents nowrap children (e.g. long status-bar
+   lines) from pushing past the viewport. */
+.shell-content {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* Non-scrolling shell: clip without creating a programmatic scroll container. */
+  overflow: clip;
+}
+
+/* Top two mode rows inside the floating sidebar (shell/ModeSwitch.tsx, ADR 0170). */
+.shell-sidebar-modes {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+/* Sidebar Library section (`shell/EditingDrawer.tsx`, ADR 0170): section
+   heading with optional drawer collapse toggle and labeled SidebarRow items. */
+.shell-sidebar-library {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+.shell-sidebar-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(4 * var(--ui-px));
+  min-height: calc(36 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(8 * var(--ui-px)) calc(4 * var(--ui-px));
+  min-width: 0;
+}
+
+.shell-sidebar-section-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  line-height: var(--line-height-tight);
+  color: var(--muted-foreground);
+}
+
+.shell-sidebar-section-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(20 * var(--ui-px));
+  height: calc(20 * var(--ui-px));
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius-control) / 2);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.shell-sidebar-section-action:hover {
+  background: var(--hover-neutral);
+  color: var(--foreground);
+}
+
+.shell-sidebar-section-action:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.shell-sidebar-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+/* Collapsed icon-rail mode: separate modes from Library with a quiet hairline
+   and hide the heading (nav and tablist/group carry the accessible name). */
+.shell-sidebar-library--collapsed {
+  margin-top: calc(6 * var(--ui-px));
+  padding-top: calc(6 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+.shell-sidebar-library--collapsed > .shell-sidebar-section-header {
+  display: none;
+}
+
+/* Content-header project name menu trigger (`app/AppMenuBar.tsx`, ADR 0170). */
+.header-project-trigger {
   display: inline-flex;
   align-items: center;
   gap: calc(5 * var(--ui-px));
-  padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+  min-width: 0;
+  max-width: calc(280 * var(--ui-px));
+  height: calc(28 * var(--ui-px));
+  padding: 0 calc(6 * var(--ui-px));
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  color: var(--muted-foreground);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-label);
-  white-space: nowrap;
+  color: var(--foreground);
+  font-size: var(--font-size-title);
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
-.shell-mode-button:hover {
-  color: var(--foreground);
+.header-project-trigger:hover {
+  background: var(--hover-neutral);
 }
 
-.shell-mode-button[aria-pressed="true"] {
-  background: var(--surface-raised);
-  color: var(--foreground);
+.header-project-trigger[data-popup-open] {
+  background: var(--hover-neutral-strong);
 }
 
-.shell-mode-button:focus-visible {
+.header-project-trigger:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
 .shell-project-name {
   min-width: 0;
-  max-width: calc(220 * var(--ui-px));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--font-size-body);
+}
+
+.header-project-chevron {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
   color: var(--muted-foreground);
 }
 
+.header-project-trigger:hover .header-project-chevron,
+.header-project-trigger[data-popup-open] .header-project-chevron {
+  color: var(--foreground);
+}
+
 /* The header's agent pill rides the right group, centred against the
-   stretch-aligned caption buttons. */
+   stretch-aligned caption buttons and matching the action buttons' height. */
 .app-header .agent-pill {
   align-self: center;
+  min-height: calc(28 * var(--ui-px));
+  padding: 0 calc(11 * var(--ui-px));
   max-width: calc(280 * var(--ui-px));
+  font-size: var(--font-size-body);
+  border: 1px solid color-mix(in srgb, var(--agent-presence) 40%, transparent);
 }
 
-/* The shell's own header items give way first (app/useHeaderSqueeze.ts):
-   the project name, then the switch labels — the switch keeps its icons and
-   accessible names — then, with the brand, the pill's brief and step. */
-.app-header[data-squeeze~="name"] .shell-project-name,
-.app-header[data-squeeze~="modes"] .shell-mode-label,
-.app-header[data-squeeze~="brand"] :is(.agent-pill-brief, .agent-pill-brief-status, .agent-pill-step) {
-  display: none;
+.app-header .agent-pill[data-state="idle"],
+.app-header .agent-pill[data-state="absent"] {
+  border-color: var(--border-soft);
 }
 
-.app-header[data-squeeze~="tight"] .shell-mode-button {
-  padding-inline: calc(4 * var(--ui-px));
+.app-header button.agent-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
-/* Screening: player over the lane strip, the column on the right. Same black
-   well and --card islands as Editing. */
+/* Unified collapsible right panel frame (`shell/RightPanel.tsx`, ADR 0170):
+   shared by Directing's Tasks column and Editing's Clip Inspector. Uses
+   --background so nested --card groups and list hover fills keep surface
+   contrast. */
+.right-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  /* Non-scrolling frame: clip without creating a programmatic scroll container. */
+  overflow: clip;
+  background: var(--background);
+  border-left: 1px solid var(--border-soft);
+}
+
+/* When hosting an Editing focus region (`data-focus-region`), suppress the
+   container's own focus outline while `tabindex="-1"` keeps it out of Tab. */
+.right-panel:focus,
+.right-panel:focus-visible {
+  outline: none;
+}
+
+/* Collapsed right rail: narrow vertical strip keeping the expand toggle at the
+   top-right edge with room for the 2px outward --focus-ring. */
+.right-panel--collapsed {
+  flex: none;
+  width: calc(40 * var(--ui-px));
+}
+
+.right-panel-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--ui-px));
+  min-height: calc(48 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px)) calc(6 * var(--ui-px)) calc(16 * var(--ui-px));
+  min-width: 0;
+  user-select: none;
+}
+
+.right-panel--collapsed > .right-panel-header {
+  justify-content: center;
+  padding: calc(6 * var(--ui-px)) calc(4 * var(--ui-px));
+}
+
+/* Two-class selector protects the panel title from container heading rules. */
+.right-panel-header > .right-panel-title {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-title);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  color: var(--foreground);
+}
+
+.right-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: calc(4 * var(--ui-px));
+}
+
+.right-panel-actions-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+}
+
+.right-panel-actions .right-panel-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(24 * var(--ui-px));
+  height: calc(24 * var(--ui-px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.right-panel-actions .right-panel-icon-button:hover:not(:disabled) {
+  background: var(--hover-neutral);
+  color: var(--foreground);
+}
+
+.right-panel-actions .right-panel-icon-button:active:not(:disabled),
+.right-panel-actions .right-panel-icon-button[data-active],
+.right-panel-actions .right-panel-icon-button[data-active]:hover:not(:disabled),
+.right-panel-actions .right-panel-icon-button[data-popup-open] {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.right-panel-actions .right-panel-icon-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.right-panel-actions .right-panel-icon-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.right-panel-content {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Pill-tabs strip below the header (`PillTabs`): top pad keeps outward focus
+   rings unclipped; horizontal pad aligns pills with header copy. */
+.right-panel-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  min-width: 0;
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(10 * var(--ui-px));
+}
+
+.right-panel-tabs-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  gap: calc(4 * var(--ui-px));
+}
+
+.right-panel-body {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.right-panel-body--scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.right-panel-body:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+
+.right-panel-footer {
+  flex: none;
+  min-width: 0;
+  padding: calc(12 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+/* Screening: player over the lane strip, collapsible RightPanel on the right. */
 .screening-shell {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(360 * var(--ui-px));
+  grid-template-columns: minmax(0, 1fr) auto;
   /* The lane strip's row is set inline from its zone (`ScreeningMode.tsx`). */
   grid-template-rows: minmax(0, 1fr) auto calc(236 * var(--ui-px));
   grid-template-areas:
     "player column"
     "split  column"
     "lanes  column";
-  column-gap: calc(6 * var(--ui-px));
   background: #000;
 }
 
@@ -192,10 +611,8 @@
   align-items: center;
   padding-left: calc(10 * var(--ui-px));
   color: var(--muted-foreground);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-micro);
+  font-weight: 500;
 }
 
 .screening-lane-head {
@@ -551,9 +968,6 @@
   display: flex;
   align-items: center;
   color: var(--foreground);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-micro);
   white-space: nowrap;
   overflow: hidden;
@@ -614,9 +1028,6 @@
   display: inline-flex;
   align-items: center;
   gap: calc(4 * var(--ui-px));
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-micro);
   font-weight: 600;
   white-space: nowrap;
@@ -792,56 +1203,98 @@
   opacity: 0.5;
 }
 
+/* Screening's right column on the unified `RightPanel` frame (ADR 0170). */
 .screening-column {
   grid-area: column;
+  width: calc(340 * var(--ui-px));
+}
+
+.screening-column.right-panel--collapsed {
+  width: calc(40 * var(--ui-px));
+}
+
+.screening-tabpanel > .agent-activity-panel {
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--card);
-}
-
-.screening-tabs {
-  display: flex;
-  gap: calc(2 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.screening-tab {
-  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
   background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--muted-foreground);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-label);
-  cursor: pointer;
 }
 
-.screening-tab[aria-selected="true"] {
-  color: var(--foreground);
-  border-bottom-color: var(--ring);
-}
-
-.screening-tab:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.screening-tabpanel {
-  flex: 1;
-  min-height: 0;
+/* Pinned Approve all / Revert all footer of Screening's right panel
+   (`shell/ScreeningReviewFooter.tsx`, ADR 0170): equal-width primary and
+   secondary buttons anchored in `RightPanel`'s `.right-panel-footer` slot
+   only while unreviewed agent changes exist. */
+.screening-review-footer {
   display: flex;
   flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+  min-width: 0;
+}
+
+.screening-review-footer-actions {
+  display: flex;
+  gap: calc(8 * var(--ui-px));
+  min-width: 0;
+}
+
+.screening-review-footer-actions > .screening-review-footer-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(32 * var(--ui-px));
+  padding: 0 calc(10 * var(--ui-px));
+  overflow: hidden;
+  font-size: var(--font-size-body);
+}
+
+.screening-review-footer-actions > .screening-review-footer-approve {
+  font-weight: 600;
+}
+
+/* Keep pointer hit-testing on disabled footer buttons so the HistoryLocked
+   `title` tooltip and `not-allowed` cursor work (`buttonVariants` sets
+   `disabled:pointer-events-none`); pin resting colors on `:disabled:hover`
+   so variant hover rules do not light up a disabled button. */
+.screening-review-footer-actions > .screening-review-footer-btn:disabled {
+  pointer-events: auto;
+  cursor: not-allowed;
+}
+
+.screening-review-footer-actions > .screening-review-footer-approve:disabled:hover {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.screening-review-footer-actions > .screening-review-footer-revert:disabled:hover {
+  border-color: var(--border);
+  background: var(--secondary);
+}
+
+.screening-review-footer-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screening-review-footer-stale {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-micro);
+  line-height: var(--line-height-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The "no agent connected" card over Briefs and Versions
    (`agent/AgentConnectHint.tsx`): fixed height, the tab's list scrolls under. */
 .screening-connect {
   flex: none;
-  background: var(--muted);
+  margin: 0 calc(8 * var(--ui-px)) calc(6 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
 }
 
 /* Brief marks on Screening's player (`preview/BriefMarks.tsx`). The overlay
@@ -922,7 +1375,7 @@
   height: calc(18 * var(--ui-px));
   padding: 0 calc(4 * var(--ui-px));
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: var(--font-size-micro);
@@ -945,12 +1398,10 @@
   padding: 0 calc(5 * var(--ui-px));
   height: calc(16 * var(--ui-px));
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   background: transparent;
   color: var(--foreground);
   font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
   cursor: pointer;
 }
 
@@ -1034,23 +1485,33 @@
   gap: calc(4 * var(--ui-px));
 }
 
-/* Screening's Briefs tab (`shell/BriefColumn.tsx`). A brief is the user's,
-   so its number takes the accent as its pin does; agent text (a question, a
-   reply) takes the agent-presence violet, so it never reads as the user's. */
-.brief-column {
-  flex: 1;
+/* Screening's Briefs tab (`shell/BriefColumn.tsx`, ADR 0170): quiet list rows
+   with a numbered badge on the left, text and colored status/place on the
+   right, followed by the inline "Add a new brief…" action. A brief is the
+   user's, so its active badge takes `--primary`; agent questions and replies
+   take `--agent-presence`. */
+.brief-column-scroll {
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 calc(8 * var(--ui-px)) calc(8 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+}
+
+.brief-column {
   margin: 0;
-  padding: calc(8 * var(--ui-px));
+  padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: calc(6 * var(--ui-px));
+  gap: calc(2 * var(--ui-px));
 }
 
 .brief-column-empty {
-  padding: calc(24 * var(--ui-px)) calc(16 * var(--ui-px));
+  padding: calc(24 * var(--ui-px)) calc(12 * var(--ui-px)) calc(16 * var(--ui-px));
   text-align: center;
   color: var(--muted-foreground);
 }
@@ -1069,31 +1530,36 @@
 .brief-card {
   display: flex;
   flex-direction: column;
-  gap: calc(6 * var(--ui-px));
+  gap: calc(4 * var(--ui-px));
   padding: calc(8 * var(--ui-px));
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
-  background: var(--background);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
-.brief-card.is-question {
-  border-color: color-mix(in srgb, var(--agent-presence) 45%, var(--border-soft));
-}
-
-/* Its lane mark under the pointer or the keyboard focus: a tint, never the
-   selection's ring. */
+/* Hover from the pointer or from its lane mark: a quiet neutral wash. */
+.brief-card:hover,
 .brief-card[data-hovered] {
-  background: color-mix(in srgb, var(--foreground) 5%, var(--background));
+  background: var(--hover-neutral);
 }
 
 .brief-card[data-selected] {
-  border-color: var(--ring);
+  background: var(--hover-neutral-strong);
+  border-color: var(--border-soft);
+}
+
+.brief-card.is-question[data-selected] {
+  border-color: color-mix(in srgb, var(--agent-presence) 45%, var(--border-soft));
 }
 
 .brief-card-head {
   display: flex;
-  align-items: center;
-  gap: calc(6 * var(--ui-px));
+  align-items: flex-start;
+  gap: calc(10 * var(--ui-px));
+  width: 100%;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -1112,16 +1578,25 @@
 
 .brief-card-number {
   flex: none;
-  min-width: calc(18 * var(--ui-px));
-  height: calc(18 * var(--ui-px));
+  min-width: calc(22 * var(--ui-px));
+  height: calc(22 * var(--ui-px));
   padding: 0 calc(4 * var(--ui-px));
   display: grid;
   place-items: center;
-  border-radius: calc(9 * var(--ui-px));
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-control) - 1px);
   background: var(--primary);
   color: var(--primary-foreground);
-  font-size: var(--font-size-micro);
+  font-size: var(--font-size-caption);
   font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.brief-card-number[data-status="closed"] {
+  background: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--muted-foreground);
 }
 
 .brief-card-number.is-question {
@@ -1129,23 +1604,51 @@
   color: var(--review-foreground);
 }
 
-.brief-card-status {
-  flex: none;
-  padding: calc(1 * var(--ui-px)) calc(6 * var(--ui-px));
-  border-radius: var(--radius-control);
-  background: var(--muted);
+.brief-card-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+}
+
+.brief-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(4 * var(--ui-px));
+  min-width: 0;
   font-size: var(--font-size-caption);
+  line-height: var(--line-height-tight);
+  color: var(--muted-foreground);
+}
+
+.brief-card-meta-sep {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.brief-card-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--muted-foreground);
 }
 
 .brief-card-status[data-status="done"] {
-  background: color-mix(in srgb, var(--primary) 30%, transparent);
+  color: var(--success);
 }
 
 .brief-card-status[data-status="question"],
 .brief-card-status[data-status="taken"] {
-  background: color-mix(in srgb, var(--agent-presence) 30%, transparent);
+  color: var(--agent-presence);
 }
 
+.brief-card-status[data-status="open"],
 .brief-card-status[data-status="closed"] {
   color: var(--muted-foreground);
 }
@@ -1168,13 +1671,32 @@
 .brief-card-reply-text {
   margin: 0;
   font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.brief-card-text {
+  display: block;
+  color: var(--foreground);
+}
+
+.brief-card-reply-text {
   user-select: text;
 }
 
 .brief-card[data-status="closed"] .brief-card-text {
   color: var(--muted-foreground);
+}
+
+/* Aligns replies, editors and row actions with the brief text column
+   (22px number badge + 10px gap). */
+.brief-card-details {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+  padding-left: calc(32 * var(--ui-px));
+  min-width: 0;
 }
 
 .brief-card-origin,
@@ -1255,8 +1777,21 @@
 .brief-card-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: calc(2 * var(--ui-px));
+}
+
+/* Secondary per-brief actions stay quiet at rest and rise on row interaction. */
+.brief-card-actions--quiet {
+  opacity: 0.65;
+  transition: opacity var(--transition-fast);
+}
+
+.brief-card:hover .brief-card-actions--quiet,
+.brief-card:focus-within .brief-card-actions--quiet,
+.brief-card[data-selected] .brief-card-actions--quiet,
+.brief-card[data-hovered] .brief-card-actions--quiet {
+  opacity: 1;
 }
 
 /* Approve and Revert (`ReviewActions`): above the card's other actions, set
@@ -1269,12 +1804,66 @@
 .brief-card-review-note {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: calc(2 * var(--ui-px));
 }
 
 .brief-card-review-note .brief-card-error {
   align-self: stretch;
+}
+
+/* Inline "Add a new brief…" row at the foot of the list (ADR 0170): its icon
+   slot matches the 22px number badge so the label aligns with brief text. */
+.brief-column-add {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--ui-px));
+  width: 100%;
+  min-width: 0;
+  margin-top: calc(2 * var(--ui-px));
+  padding: calc(8 * var(--ui-px));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.brief-column-add:hover {
+  background: var(--hover-neutral);
+  color: var(--foreground);
+}
+
+.brief-column-add:active {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.brief-column-add:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.brief-column-add-icon {
+  flex: none;
+  width: calc(22 * var(--ui-px));
+  height: calc(22 * var(--ui-px));
+  display: grid;
+  place-items: center;
+}
+
+.brief-column-add-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The user's own history entries a revert through history takes along. */
@@ -1312,7 +1901,7 @@
   display: flex;
   align-items: center;
   gap: calc(6 * var(--ui-px));
-  padding: calc(8 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
+  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px)) 0;
 }
 
 .versions-note {
@@ -1373,10 +1962,10 @@
   align-items: center;
   column-gap: calc(8 * var(--ui-px));
   row-gap: calc(3 * var(--ui-px));
-  padding: calc(8 * var(--ui-px));
+  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-card);
-  background: var(--background);
+  background: var(--card);
 }
 
 /* An agent's checkpoint takes the agent-presence rule, as agent text does in
@@ -1483,63 +2072,9 @@
   .editing-inspector { animation: none; }
 }
 
-/* The left drawer (`shell/EditingDrawer.tsx`): the tab rail, which stays when
-   the drawer collapses, and the open tab's panel. The rail's width is
-   `DRAWER_RAIL_WIDTH` in editingLayoutModel.ts. */
-.editing-drawer-rail {
-  width: calc(36 * var(--ui-px));
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: calc(4 * var(--ui-px)) 0;
-  background: var(--card);
-  border-right: 1px solid var(--border-soft);
-}
-
-.editing-drawer-tabs {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: calc(2 * var(--ui-px));
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.editing-drawer-tab,
-.editing-drawer-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(28 * var(--ui-px));
-  height: calc(28 * var(--ui-px));
-  flex: 0 0 auto;
-  align-self: center;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-control);
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-
-.editing-drawer-tab:hover,
-.editing-drawer-toggle:hover {
-  color: var(--foreground);
-}
-
-.editing-drawer-tab[aria-selected="true"] {
-  background: var(--surface-raised);
-  color: var(--foreground);
-  box-shadow: inset 2px 0 0 var(--ring);
-}
-
-.editing-drawer-tab:focus-visible,
-.editing-drawer-toggle:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
+/* Open library panel column (`shell/EditingDrawer.tsx`, ADR 0170): sits
+   directly beside the floating sidebar, separated from the preview by the
+   drawer splitter. */
 .editing-drawer-panel {
   display: flex;
   flex-direction: column;
@@ -1550,11 +2085,8 @@
   flex: 0 0 auto;
   padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
   border-bottom: 1px solid var(--border-soft);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-label);
-  font-weight: normal;
+  font-weight: 600;
   color: var(--muted-foreground);
 }
 

@@ -12,8 +12,7 @@ import { resolveEffectiveBindings } from "./bindings-context";
 import { logEmit } from "../ipc";
 import { describeRefusal } from "../errors/tryMutate";
 import { usePickSessionStore } from "../colorpick/pickColor";
-import { activeRegion } from "../focus/focusRegionStore";
-import type { PanelKind } from "../shell/panelKinds";
+import { activeRegion, type FocusRegion } from "../focus/focusRegionStore";
 
 export type Handler = () => void | Promise<void>;
 export type HandlerMap = Partial<Record<ActionId, Handler>>;
@@ -27,7 +26,7 @@ interface ResolvedEntry {
   captureGlobal: boolean;
   suppressInTransientWidget: boolean;
   /// `null` ⇒ global. See `ActionDef.scope`.
-  scope: readonly PanelKind[] | null;
+  scope: readonly FocusRegion[] | null;
   /// See `ActionDef.screening`.
   liveInScreening: boolean;
 }

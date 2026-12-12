@@ -19,9 +19,11 @@
 // (`openInEditing.ts`): the composition it stands on, a Group's included, and
 // its clip selected for a clip brief.
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { PlusIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AppDialog } from "../components/AppDialog";
+import { AppIcon } from "../components/AppIcon";
 import { Button } from "../components/ui/button";
 import { briefPointerTarget, canCopyPointer, copyBriefPointer } from "../commands/pointerCommands";
 import {
@@ -39,7 +41,8 @@ import { formatClock } from "../history/historyRows";
 import { useAgentActivity } from "../agent/activityStore";
 import { releaseReviewHover, setReviewFocus, setReviewHover, useIsReviewHovered, useReviewFocus } from "../agent/reviewFocus";
 import { useEffectiveBindings } from "../shortcuts/bindings-context";
-import { resolveAccelerator } from "../shortcuts/match";
+import { ariaKeyShortcut, resolveAccelerator } from "../shortcuts/match";
+import { openBriefComposer } from "../state/briefComposerStore";
 import { refreshBriefReview, useBriefReviewConsumer, useBriefReviewRead } from "../state/briefReviewStore";
 import {
   hoverBrief,
@@ -176,30 +179,60 @@ function Column({ root }: { root: CompositionSummary }) {
   }, [seek]);
 
   if (!loaded && entries.length === 0) return null;
-  if (entries.length === 0) return <EmptyColumn />;
   return (
-    <ol ref={listRef} className="brief-column" aria-label={t("shell.briefs.list")}>
-      {entries.map((e) =>
-        e.kind === "question" ? (
-          <QuestionCard key={`q-${e.tack.id}`} tack={e.tack} answers={e.answers} onSeek={seek} onPick={pick} />
-        ) : (
-          <BriefCard
-            key={e.brief.id}
-            brief={e.brief}
-            n={e.n}
-            reverts={e.reverts}
-            revertedBy={e.revertedBy}
-            selected={selectedId === e.brief.id}
-            hovered={hoveredId === e.brief.id}
-            onPick={pick}
-            onHover={onHover}
-            onUnhover={onUnhover}
-            onDeleted={onDeleted}
-            onDeleteRefused={onDeleteRefused}
-          />
-        ),
+    <div className="brief-column-scroll">
+      {entries.length === 0 ? (
+        <EmptyColumn />
+      ) : (
+        <ol ref={listRef} className="brief-column" aria-label={t("shell.briefs.list")}>
+          {entries.map((e) =>
+            e.kind === "question" ? (
+              <QuestionCard key={`q-${e.tack.id}`} tack={e.tack} answers={e.answers} onSeek={seek} onPick={pick} />
+            ) : (
+              <BriefCard
+                key={e.brief.id}
+                brief={e.brief}
+                n={e.n}
+                reverts={e.reverts}
+                revertedBy={e.revertedBy}
+                selected={selectedId === e.brief.id}
+                hovered={hoveredId === e.brief.id}
+                onPick={pick}
+                onHover={onHover}
+                onUnhover={onUnhover}
+                onDeleted={onDeleted}
+                onDeleteRefused={onDeleteRefused}
+              />
+            ),
+          )}
+        </ol>
       )}
-    </ol>
+      <AddBriefRow />
+    </div>
+  );
+}
+
+function AddBriefRow() {
+  const { t } = useTranslation();
+  const binding = useEffectiveBindings("newBrief");
+  const key = binding ? resolveAccelerator(binding) : "";
+  const keyShortcuts = binding ? ariaKeyShortcut(binding) : undefined;
+  const label = t("shell.briefs.add_new");
+  const title = key ? t("shell.shortcut_hint", { action: label, key }) : undefined;
+  return (
+    <button
+      type="button"
+      className="brief-column-add"
+      data-testid="brief-column-add"
+      {...(title ? { title } : {})}
+      {...(keyShortcuts ? { "aria-keyshortcuts": keyShortcuts } : {})}
+      onClick={() => openBriefComposer()}
+    >
+      <span className="brief-column-add-icon" aria-hidden="true">
+        <AppIcon icon={PlusIcon} size="heading" aria-hidden />
+      </span>
+      <span className="brief-column-add-label">{label}</span>
+    </button>
   );
 }
 
@@ -327,6 +360,10 @@ const BriefCard = memo(function BriefCard({
     }
   };
 
+  const headLabel = !editing && brief.text !== ""
+    ? t("shell.briefs.select_with_text", { n, status, place: placeText, text: brief.text })
+    : t("shell.briefs.select", { n, status, place: placeText });
+
   return (
     <li
       className="brief-card"
@@ -344,120 +381,124 @@ const BriefCard = memo(function BriefCard({
         type="button"
         className="brief-card-head"
         aria-pressed={selected}
-        aria-label={t("shell.briefs.select", { n, status, place: placeText })}
+        aria-label={headLabel}
         onClick={() => onPick(brief.id)}
       >
-        <span className="brief-card-number" aria-hidden="true">{n}</span>
-        <span className="brief-card-status" data-status={brief.status}>{status}</span>
-        <span className={brief.placed ? "brief-card-place" : "brief-card-place is-lost"}>{placeText}</span>
+        <span className="brief-card-number" data-status={brief.status} aria-hidden="true">{n}</span>
+        <span className="brief-card-main">
+          {!editing && <span className="brief-card-text">{brief.text}</span>}
+          <span className="brief-card-meta">
+            <span className="brief-card-status" data-status={brief.status}>{status}</span>
+            <span className="brief-card-meta-sep" aria-hidden="true">·</span>
+            <span className={brief.placed ? "brief-card-place" : "brief-card-place is-lost"}>{placeText}</span>
+          </span>
+        </span>
       </button>
-      {editing ? (
-        <BriefEditor
-          initial={brief.text}
-          busy={busy}
-          onCancel={() => setEditing(false)}
-          onSave={async (text) => {
-            if (await run(() => editBrief(brief.id, { text })) && mounted.current) setEditing(false);
-          }}
-        />
-      ) : (
-        <p className="brief-card-text">{brief.text}</p>
-      )}
-      {brief.reply_to !== null && <p className="brief-card-origin">{t("shell.briefs.reply_to")}</p>}
-      {reverts === "gone" && <p className="brief-card-origin">{t("shell.briefs.revert_request_for_gone")}</p>}
-      {reverts !== null && reverts !== "gone" && (
-        <div className="brief-card-answers">
-          <span>{t("shell.briefs.revert_request_for")}</span>
-          <button type="button" className="brief-card-answer" onClick={() => onPick(reverts.id)}>
-            {t("shell.briefs.number", { n: reverts.n })}
-          </button>
-        </div>
-      )}
-      {brief.reply !== null && (
-        <div className="brief-card-reply">
-          <p className="brief-card-reply-by">{t("shell.briefs.reply_label", { client: brief.reply.by.client })}</p>
-          {brief.reply.stale && <p className="brief-card-stale">{t("shell.briefs.reply_stale")}</p>}
-          <p className="brief-card-reply-text">{brief.reply.text}</p>
-        </div>
-      )}
-      {revertedBy.length > 0 && (
-        <div className="brief-card-answers">
-          <span>{t("shell.briefs.revert_asked_in")}</span>
-          {revertedBy.map((r) => (
-            <button key={r.id} type="button" className="brief-card-answer" onClick={() => onPick(r.id)}>
-              {t("shell.briefs.number", { n: r.n })}
-            </button>
-          ))}
-        </div>
-      )}
-      {asking && (
-        <BriefEditor
-          initial={t("shell.briefs.revert_ask_text")}
-          sendUnchanged
-          busy={busy}
-          label={t("shell.briefs.revert_ask_label")}
-          submitLabel={t("shell.briefs.revert_ask_send")}
-          onCancel={() => setAsking(false)}
-          onSave={askRevert}
-        />
-      )}
-      {/* The brief's changes (ADR 0166 § Attribution) have no source yet: a
-          brief-changes resource is still to come. */}
-      {!editing && !asking && (
-        <ReviewActions
-          brief={brief}
-          n={n}
-          served={served}
-          onAsk={() => { setCopied(false); setError(null); setAsking(true); }}
-          onAskOffered={setNoteOffersAsk}
-        />
-      )}
-      {!editing && !asking && (
-        <div className="brief-card-actions" ref={actionsRef}>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setCopied(false); setEditing(true); }}>
-            {t("shell.briefs.edit")}
-          </Button>
-          {actions.reopen && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => setBriefStatus(brief.id, "open"))}>
-              {t("shell.briefs.reopen")}
-            </Button>
-          )}
-          {actions.close && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => setBriefStatus(brief.id, "closed"))}>
-              {t("shell.briefs.close")}
-            </Button>
-          )}
-          {offered && !noteOffersAsk && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setCopied(false); setError(null); setAsking(true); }}>
-              {t("shell.briefs.revert_ask")}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!openable}
-            title={t(openable ? "shell.briefs.open_in_editing_hint" : "shell.briefs.open_in_editing_lost")}
-            aria-describedby={openable ? undefined : openLostId}
-            onClick={() => {
-              setCopied(false);
-              setError(null);
-              // The place went between the render and the press: nothing moved.
-              if (!openBriefInEditing(brief)) setError(t("shell.briefs.open_in_editing_lost"));
+      <div className="brief-card-details">
+        {editing && (
+          <BriefEditor
+            initial={brief.text}
+            busy={busy}
+            onCancel={() => setEditing(false)}
+            onSave={async (text) => {
+              if (await run(() => editBrief(brief.id, { text })) && mounted.current) setEditing(false);
             }}
-          >
-            {t("shell.briefs.open_in_editing")}
-          </Button>
-          {!openable && <span id={openLostId} className="sr-only">{t("shell.briefs.open_in_editing_lost")}</span>}
-          <Button size="sm" variant="ghost" disabled={!canCopyPointer(briefPointerTarget(brief))} onClick={() => void copy()}>
-            {t("shell.briefs.copy")}
-          </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDeleting(true)}>
-            {t("shell.briefs.delete")}
-          </Button>
-        </div>
-      )}
-      {error !== null && <p className="brief-card-error" role="alert">{error}</p>}
-      {copied && <p className="brief-card-note" role="status">{t("shell.briefs.copied")}</p>}
+          />
+        )}
+        {brief.reply_to !== null && <p className="brief-card-origin">{t("shell.briefs.reply_to")}</p>}
+        {reverts === "gone" && <p className="brief-card-origin">{t("shell.briefs.revert_request_for_gone")}</p>}
+        {reverts !== null && reverts !== "gone" && (
+          <div className="brief-card-answers">
+            <span>{t("shell.briefs.revert_request_for")}</span>
+            <button type="button" className="brief-card-answer" onClick={() => onPick(reverts.id)}>
+              {t("shell.briefs.number", { n: reverts.n })}
+            </button>
+          </div>
+        )}
+        {brief.reply !== null && (
+          <div className="brief-card-reply">
+            <p className="brief-card-reply-by">{t("shell.briefs.reply_label", { client: brief.reply.by.client })}</p>
+            {brief.reply.stale && <p className="brief-card-stale">{t("shell.briefs.reply_stale")}</p>}
+            <p className="brief-card-reply-text">{brief.reply.text}</p>
+          </div>
+        )}
+        {revertedBy.length > 0 && (
+          <div className="brief-card-answers">
+            <span>{t("shell.briefs.revert_asked_in")}</span>
+            {revertedBy.map((r) => (
+              <button key={r.id} type="button" className="brief-card-answer" onClick={() => onPick(r.id)}>
+                {t("shell.briefs.number", { n: r.n })}
+              </button>
+            ))}
+          </div>
+        )}
+        {asking && (
+          <BriefEditor
+            initial={t("shell.briefs.revert_ask_text")}
+            sendUnchanged
+            busy={busy}
+            label={t("shell.briefs.revert_ask_label")}
+            submitLabel={t("shell.briefs.revert_ask_send")}
+            onCancel={() => setAsking(false)}
+            onSave={askRevert}
+          />
+        )}
+        {!editing && !asking && (
+          <ReviewActions
+            brief={brief}
+            n={n}
+            served={served}
+            onAsk={() => { setCopied(false); setError(null); setAsking(true); }}
+            onAskOffered={setNoteOffersAsk}
+          />
+        )}
+        {!editing && !asking && (
+          <div className="brief-card-actions brief-card-actions--quiet" ref={actionsRef}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setCopied(false); setEditing(true); }}>
+              {t("shell.briefs.edit")}
+            </Button>
+            {actions.reopen && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => setBriefStatus(brief.id, "open"))}>
+                {t("shell.briefs.reopen")}
+              </Button>
+            )}
+            {actions.close && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => setBriefStatus(brief.id, "closed"))}>
+                {t("shell.briefs.close")}
+              </Button>
+            )}
+            {offered && !noteOffersAsk && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setCopied(false); setError(null); setAsking(true); }}>
+                {t("shell.briefs.revert_ask")}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!openable}
+              title={t(openable ? "shell.briefs.open_in_editing_hint" : "shell.briefs.open_in_editing_lost")}
+              aria-describedby={openable ? undefined : openLostId}
+              onClick={() => {
+                setCopied(false);
+                setError(null);
+                // The place went between the render and the press: nothing moved.
+                if (!openBriefInEditing(brief)) setError(t("shell.briefs.open_in_editing_lost"));
+              }}
+            >
+              {t("shell.briefs.open_in_editing")}
+            </Button>
+            {!openable && <span id={openLostId} className="sr-only">{t("shell.briefs.open_in_editing_lost")}</span>}
+            <Button size="sm" variant="ghost" disabled={!canCopyPointer(briefPointerTarget(brief))} onClick={() => void copy()}>
+              {t("shell.briefs.copy")}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDeleting(true)}>
+              {t("shell.briefs.delete")}
+            </Button>
+          </div>
+        )}
+        {error !== null && <p className="brief-card-error" role="alert">{error}</p>}
+        {copied && <p className="brief-card-note" role="status">{t("shell.briefs.copied")}</p>}
+      </div>
       {deleting && (
         <DeleteDialog
           n={n}
@@ -787,7 +828,10 @@ function QuestionCard({
   const comp = useComposition(tack.composition_id);
   const place = questionPlaceLine(tack, comp);
   const placeText = t(place.key, place.values);
-  const status = t(statusKey("question"));
+  const questionBy = t("shell.briefs.question_by", { client: tack.client });
+  const headLabel = tack.label !== ""
+    ? t("shell.briefs.select_question_with_text", { status: questionBy, place: placeText, text: tack.label })
+    : t("shell.briefs.select_question", { status: questionBy, place: placeText });
   const answerable = tackBriefPlace(tack) !== null;
   const [answering, setAnswering] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -843,7 +887,7 @@ function QuestionCard({
       <button
         type="button"
         className="brief-card-head"
-        aria-label={t("shell.briefs.select_question", { status, place: placeText })}
+        aria-label={headLabel}
         aria-pressed={focus !== null}
         onClick={() => {
           setReviewFocus({ kind: "tack", id: tack.id });
@@ -851,44 +895,54 @@ function QuestionCard({
         }}
       >
         <span className="brief-card-number is-question" aria-hidden="true">?</span>
-        <span className="brief-card-status" data-status="question">{status}</span>
-        <span className={tack.t_us === null ? "brief-card-place is-lost" : "brief-card-place"}>{placeText}</span>
+        <span className="brief-card-main">
+          <span className="brief-card-text brief-card-question-label">{tack.label}</span>
+          <span className="brief-card-meta">
+            <span className="brief-card-status" data-status="question">
+              {questionBy}
+            </span>
+            <span className="brief-card-meta-sep" aria-hidden="true">·</span>
+            <span className={tack.t_us === null ? "brief-card-place is-lost" : "brief-card-place"}>{placeText}</span>
+          </span>
+        </span>
       </button>
-      <div className="brief-card-reply">
-        <p className="brief-card-reply-by">{t("shell.briefs.question_by", { client: tack.client })}</p>
-        <p className="brief-card-reply-text brief-card-question-label">{tack.label}</p>
-        {tack.body !== "" && <p className="brief-card-reply-text">{tack.body}</p>}
+      <div className="brief-card-details">
+        {tack.body !== "" && (
+          <div className="brief-card-reply">
+            <p className="brief-card-reply-text">{tack.body}</p>
+          </div>
+        )}
+        {answers.length > 0 && (
+          <div className="brief-card-answers">
+            <span>{t("shell.briefs.answered_in")}</span>
+            {answers.map((a) => (
+              <button key={a.id} type="button" className="brief-card-answer" onClick={() => onPick(a.id)}>
+                {t("shell.briefs.number", { n: a.n })}
+              </button>
+            ))}
+          </div>
+        )}
+        {answering ? (
+          <BriefEditor
+            initial=""
+            busy={busy}
+            label={t("shell.briefs.answer_text")}
+            placeholder={t("shell.briefs.answer_placeholder")}
+            submitLabel={t("shell.briefs.answer_send")}
+            onCancel={() => setAnswering(false)}
+            onSave={answer}
+          />
+        ) : answerable ? (
+          <div className="brief-card-actions" ref={actionsRef}>
+            <Button size="sm" variant="default" onClick={() => { setError(null); setAnswering(true); }}>
+              {t("shell.briefs.answer")}
+            </Button>
+          </div>
+        ) : (
+          <p className="brief-card-note">{t("shell.briefs.answer_no_place")}</p>
+        )}
+        {error !== null && <p className="brief-card-error" role="alert">{error}</p>}
       </div>
-      {answers.length > 0 && (
-        <div className="brief-card-answers">
-          <span>{t("shell.briefs.answered_in")}</span>
-          {answers.map((a) => (
-            <button key={a.id} type="button" className="brief-card-answer" onClick={() => onPick(a.id)}>
-              {t("shell.briefs.number", { n: a.n })}
-            </button>
-          ))}
-        </div>
-      )}
-      {answering ? (
-        <BriefEditor
-          initial=""
-          busy={busy}
-          label={t("shell.briefs.answer_text")}
-          placeholder={t("shell.briefs.answer_placeholder")}
-          submitLabel={t("shell.briefs.answer_send")}
-          onCancel={() => setAnswering(false)}
-          onSave={answer}
-        />
-      ) : answerable ? (
-        <div className="brief-card-actions" ref={actionsRef}>
-          <Button size="sm" variant="default" onClick={() => { setError(null); setAnswering(true); }}>
-            {t("shell.briefs.answer")}
-          </Button>
-        </div>
-      ) : (
-        <p className="brief-card-note">{t("shell.briefs.answer_no_place")}</p>
-      )}
-      {error !== null && <p className="brief-card-error" role="alert">{error}</p>}
     </li>
   );
 }

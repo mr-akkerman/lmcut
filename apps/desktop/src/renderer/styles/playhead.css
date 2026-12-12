@@ -365,17 +365,13 @@
   padding: calc(5 * var(--ui-px)) calc(12 * var(--ui-px)) calc(1 * var(--ui-px));
   font-size: var(--font-size-caption);
   font-weight: 700;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--muted-foreground);
 }
 
-/* Subordinate to the section's name: same line, lighter weight, no uppercase
-   tracking — a number, not a second heading. */
+/* Subordinate to the section's name: same line, lighter weight — a count,
+   not a second heading. */
 .playhead-section-count {
   font-weight: 500;
-  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
 }

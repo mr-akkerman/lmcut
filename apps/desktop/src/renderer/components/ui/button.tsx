@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 // rules (e.g. `.preview-transport button`) beat these utilities — delete them
 // as call sites migrate.
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border font-(family-name:--font-display) font-medium tracking-(--display-tracking) uppercase whitespace-nowrap transition-colors select-none outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-(--radius-control) border font-medium whitespace-nowrap transition-colors select-none outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -27,17 +27,17 @@ const buttonVariants = cva(
           "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20",
       },
       size: {
-        // 4px 10px / 12px / r4 — the dominant legacy box.
-        default: "rounded-[4px] px-2.5 py-1 text-[length:var(--font-size-body)] leading-[1.333333]",
-        // Same box, 11px / r3 (copy rows, key chips toolbars).
-        sm: "rounded-[3px] px-2.5 py-1 text-[length:var(--font-size-caption)]",
-        // 2px 8px / 11px / r3 — small panel-header buttons.
-        xs: "rounded-[3px] px-2 py-px text-[length:var(--font-size-caption)]",
-        // 6px 14px / 12px — dialog CTAs.
-        lg: "rounded-[4px] px-3.5 py-1.5 text-[length:var(--font-size-body)] leading-[1.333333]",
-        icon: "size-8 rounded-[4px]",
-        "icon-sm": "size-7 rounded-[4px]",
-        "icon-xs": "size-6 rounded-[3px]",
+        // 4px 10px / body — the default action box.
+        default: "px-2.5 py-1 text-[length:var(--font-size-body)] leading-[1.333333]",
+        // Same box, caption size (copy rows, key chips toolbars).
+        sm: "px-2.5 py-1 text-[length:var(--font-size-caption)]",
+        // 2px 8px / caption — small panel-header buttons.
+        xs: "px-2 py-px text-[length:var(--font-size-caption)]",
+        // 6px 14px / body — dialog CTAs.
+        lg: "px-3.5 py-1.5 text-[length:var(--font-size-body)] leading-[1.333333]",
+        icon: "size-8",
+        "icon-sm": "size-7",
+        "icon-xs": "size-6",
       },
     },
     defaultVariants: {

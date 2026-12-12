@@ -479,9 +479,8 @@
 
 /* Names why a Role is silent; the full sentence is its `title`. It rides the
    card's controls line and a strip's own last row, never the identity line: it
-   is uppercase micro text, so its width moves with the translation and the UI
-   font, and it appears exactly when a line can least afford an extra fixed
-   box.
+   is micro text whose width moves with the translation and the UI font, and it
+   appears exactly when a line can least afford an extra fixed box.
 
    Which is why it is the item that gives way, in every layout it appears in:
    capped to its container and ellipsized rather than allowed to push a sibling
@@ -501,9 +500,6 @@
   color: var(--warning);
   font-size: var(--font-size-micro);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -654,11 +650,11 @@
      translation or a font — UI_METRICS.mixerConsoleMinWidth (`uiMetrics.ts`) is
      these summed with the Panel's inset, and that comment carries the sum.
      Each floor is what the column has to hold: a Role strip's readout and its
-     mute/solo/reset row are 58px apiece, the master strip's is its uppercase
-     "MASTER" head (its one reading is narrower), and the gutter's widest tick
-     is "-30" plus its mark. The few px over each is deliberate slack — the
-     uppercase implied-mute badge and the master's head are text, so their
-     width moves with the UI font and the translation. */
+     mute/solo/reset row are 58px apiece, the master strip's is its "Master"
+     head (its one reading is narrower), and the gutter's widest tick is "-30"
+     plus its mark. The few px over each is deliberate slack — the implied-mute
+     badge and the master's head are text, so their width moves with the UI font
+     and the translation. */
   --mixer-console-gap: calc(4 * var(--ui-px));
   --mixer-strip-min-width: calc(66 * var(--ui-px));
   --mixer-master-min-width: calc(58 * var(--ui-px));
@@ -734,9 +730,6 @@
 .mixer-strip-head .mixer-role-name {
   align-self: stretch;
   text-align: center;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
 }
 
 /* The fader's cell IS the shared fader row: stretching it is what makes the
@@ -895,7 +888,7 @@
      Pinned, the strip never moves; a reading only re-centers in its cell. This
      also caps the strip at the width the 392px threshold's arithmetic assumes,
      so the console floor is exact rather than approximate. The strip's own side
-     padding is dropped so the head's "MASTER" — the widest thing on it — gets
+     padding is dropped so the head's "Master" — the widest thing on it — gets
      the full budgeted width; `box-sizing: border-box` keeps the EXTERNAL width
      (the number the arithmetic pins) at `--mixer-master-min-width` regardless
      of padding. The `min-width` is restated because `.mixer-strip` sets the
@@ -1030,9 +1023,6 @@
   flex: 0 0 auto;
   font-size: var(--font-size-micro);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 
@@ -1188,9 +1178,6 @@
   flex: 1 1 auto;
   font-size: var(--font-size-caption);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 
@@ -1489,8 +1476,8 @@
 .pauses-summary > span { display: flex; align-items: center; gap: calc(5 * var(--ui-px)); }
 .pauses-summary-detail { color: var(--muted-foreground); }
 .pauses-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: calc(4 * var(--ui-px)); }
-/* Both rows wrap rather than run past an inspector at its floor: the button
-   labels are in the display face, whose stand-ins off macOS are wider. */
+/* Both rows wrap rather than run past an inspector at its floor: localized
+   button labels vary in width across languages and OS system fonts. */
 .pauses-write-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: calc(2 * var(--ui-px)); margin-inline-start: auto; min-width: 0; }
 /* Equal widths keep the menu and editor on the same left edge even when
    viewport collision handling shifts them away from the window's right edge. */
@@ -1635,9 +1622,8 @@
   color: var(--muted-foreground);
 }
 
-/* Explicit size: the card title inherits from .property-panel, which sets
-   none — leaving the effect name LARGER than the "Effects" section heading
-   above it and inverting the hierarchy. */
+/* Pin the card title to body size so it stays balanced with the Effects
+   section heading above it. */
 .prop-effect-name {
   flex: 1;
   min-width: 0;
@@ -1805,9 +1791,6 @@
   padding: calc(6 * var(--ui-px)) calc(10 * var(--ui-px)) calc(2 * var(--ui-px)) calc(10 * var(--ui-px));
   font-size: var(--font-size-micro);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 
@@ -2061,7 +2044,7 @@
  * Each axis keeps its own stopwatch because ADR 0060 has X and Y animate
  * independently — one shared stopwatch would misrepresent the model. */
 .anim-axis { display: flex; align-items: center; gap: calc(6 * var(--ui-px)); min-width: 0; flex: 1 1 0; }
-.anim-stopwatch { display: inline-flex; align-items: center; justify-content: center; width: calc(18 * var(--ui-px)); height: calc(18 * var(--ui-px)); flex: 0 0 auto; border-radius: var(--radius-control); color: var(--color-gray-500); background: transparent; border: none; cursor: pointer; }
+.anim-stopwatch { display: inline-flex; align-items: center; justify-content: center; width: calc(18 * var(--ui-px)); height: calc(18 * var(--ui-px)); flex: 0 0 auto; border-radius: calc(var(--radius-control) / 2); color: var(--color-gray-500); background: transparent; border: none; cursor: pointer; }
 .anim-stopwatch:hover:not(:disabled) { color: var(--muted-foreground); background: var(--secondary); }
 .anim-stopwatch.is-lit { color: var(--keyframe); }
 .anim-stopwatch:disabled { opacity: 0.35; cursor: default; }
@@ -2070,7 +2053,7 @@
  * the field(s) it governs. Same footprint family as .anim-stopwatch; lit =
  * linked. (No wrapper class: the chain is just the last child of the value
  * column, so the row stays one grid row like every other.) */
-.scale-link-toggle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: calc(18 * var(--ui-px)); height: calc(18 * var(--ui-px)); border-radius: var(--radius-control); color: var(--color-gray-500); background: transparent; border: none; cursor: pointer; }
+.scale-link-toggle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: calc(18 * var(--ui-px)); height: calc(18 * var(--ui-px)); border-radius: calc(var(--radius-control) / 2); color: var(--color-gray-500); background: transparent; border: none; cursor: pointer; }
 .scale-link-toggle:hover { color: var(--muted-foreground); background: var(--secondary); }
 .scale-link-toggle.is-linked { color: var(--accent-foreground); }
 
@@ -2248,10 +2231,8 @@
 }
 .keyframe-list-header {
   font-size: var(--font-size-caption);
+  font-weight: 600;
   color: var(--color-gray-500);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   padding: 0 calc(2 * var(--ui-px));
 }
 .keyframe-row input[type="number"],
@@ -2269,7 +2250,7 @@
   background: transparent;
   border: 1px solid var(--border);
   color: var(--muted-foreground);
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   cursor: pointer;
   font-size: var(--font-size-body);
   line-height: 1;

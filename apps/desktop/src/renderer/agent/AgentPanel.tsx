@@ -25,10 +25,17 @@ import { isWaiting, type ComputeJobSubject } from '../compute/computeJobView'
 import { useComputeJobsStore } from '../compute/computeJobsStore'
 import { COMPUTE_TOOLS, type ComputeJob, type ComputeTool } from '../../shared/compute-jobs'
 
+export interface AgentPanelProps {
+  /** Render whole-review Approve all / Revert all buttons in ChangesTab's
+   *  toolbar. `ScreeningMode` passes `false` because its pinned right-panel
+   *  footer owns those controls (ADR 0170). */
+  showReviewActions?: boolean | undefined
+}
+
 /** Screening's Activity tab: the agent's calls, its tacks and its changes. A
  *  call's clip or composition, a tack's place and a change's go to Editing
  *  through Open in Editing (`shell/openInEditing.ts`). */
-export function AgentPanel() {
+export function AgentPanel({ showReviewActions = true }: AgentPanelProps = {}) {
   const { t } = useTranslation()
   const snapshot = useAgentActivity(s => s.snapshot)
   const ready = useAgentActivity(s => s.ready)
@@ -168,7 +175,7 @@ export function AgentPanel() {
         title={id === 'tacks' ? t('tacks.subtitle') : id === 'changes' ? t('changes.subtitle') : undefined}
         onClick={() => useAgentActivity.setState({ tab: id })}>{t(`agent_panel.tab_${id}`)}{badge(id) > 0 && <span className={`agent-panel-tab-count tab-${id}`}>{badge(id)}</span>}</button>)}
     </div>
-    {tab === 'tacks' ? <TacksTab /> : tab === 'changes' ? <ChangesTab /> : <>
+    {tab === 'tacks' ? <TacksTab /> : tab === 'changes' ? <ChangesTab showReviewActions={showReviewActions} /> : <>
     <div className="agent-activity-toolbar" role="group" aria-label={t('agent_panel.filter')}>
       {(['all', 'errors'] as const).map(value => <button type="button" key={value} aria-pressed={filter === value} onClick={() => useAgentActivity.setState({ filter: value })}>{t(`agent_panel.filter_${value}`)}</button>)}
       {!following && <button type="button" onClick={() => useAgentActivity.setState({ following: true, anchor: null })}>{t('agent_panel.latest')}</button>}</div>

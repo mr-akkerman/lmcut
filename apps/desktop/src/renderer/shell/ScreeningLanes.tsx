@@ -89,7 +89,7 @@ import { LaneContextMenu, type LaneMenuAt } from "./LaneContextMenu";
 import { AudioRow, FilmRow } from "./LaneMediaRows";
 import { canCopyPointer, copyPointerLine, rangePointerTarget } from "../commands/pointerCommands";
 import { transportPause } from "../state/playbackStore";
-import { SCREENING_TABPANEL_ID, setScreeningTab, useShell } from "./shellStore";
+import { openScreeningPanel, SCREENING_TABPANEL_ID, useShell } from "./shellStore";
 
 /// Marks a press on a lane's own control, which the strip's gesture leaves alone.
 const MARK_ATTR = "data-lane-mark";
@@ -228,15 +228,16 @@ function useMarkHover(item: LaneItem, place: string) {
  *  every other kind's row in Activity's Tacks tab (`selectTack` opens it). */
 function selectLaneTack(id: string, kind: TackKind): void {
   selectTack(id);
-  if (kind !== "question") setScreeningTab("activity");
-  else if (useShell.getState().screeningTab !== "activity") setScreeningTab("briefs");
+  openScreeningPanel(
+    kind !== "question" || useShell.getState().screeningTab === "activity" ? "activity" : "briefs",
+  );
 }
 
 /** Select a change from its bar and open its row in Activity's Changes tab:
  *  the Review view's change, whatever call the Activity tab has selected. */
 function selectLaneChange(id: string): void {
   selectReviewChange(id);
-  setScreeningTab("activity");
+  openScreeningPanel("activity");
 }
 
 const pct = (f: number): string => `${f * 100}%`;
@@ -790,11 +791,12 @@ function useWidth(ref: { current: HTMLElement | null }): number {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    setW(Math.round(el.getBoundingClientRect().width));
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) setW(Math.round(e.contentRect.width));
     });
     ro.observe(el);
-    setW(Math.round(el.getBoundingClientRect().width));
     return () => ro.disconnect();
   }, [ref]);
   return w;

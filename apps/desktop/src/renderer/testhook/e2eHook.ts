@@ -43,7 +43,9 @@ import {
 import { getMotif } from "../render/motifs/catalog";
 import { requestPrebake } from "../render/motifs/prebakeIntents";
 import { mergeSettings, type ExportSettings } from "../render/exportSettings";
+import { commandAvailable, getCommand } from "../commands/registry";
 import { getGizmoProbe } from "../preview/gizmoProbeRegistry";
+import { useShell } from "../shell/shellStore";
 import { playheadTimeUs } from "../state/playheadStore";
 import { settleProjectStore, rootCompositionOf, useProjectStore } from "../state/projectStore";
 import {
@@ -542,6 +544,12 @@ export interface E2EHook {
   stageProfilingReset(): void;
   /// Per-stage percentiles + time-share for the window recorded so far.
   stageProfilingSnapshot(): StageSnapshot;
+  /// Run a registered renderer command by id through the command registry,
+  /// honouring `commandAvailable` (including Screening's no-edit gate). Returns
+  /// `false` when the command is unregistered or unavailable.
+  runCommand(id: string): Promise<boolean>;
+  /// Live registration, availability and checked state of a renderer command.
+  commandState(id: string): { registered: boolean; available: boolean; checked: boolean | null };
 }
 
 /// The two derived readings a text box has: what the shrink search did to the
@@ -699,6 +707,23 @@ export function installBootstrapHook(
   hookSlot().textBoxProbe = (layerId) => {
     const p = getGizmoProbe();
     return p ? { fit: p.textFitOf(layerId), natural: p.naturalSizeOf(layerId) } : null;
+  };
+  hookSlot().runCommand = async (id) => {
+    const cmd = getCommand(id);
+    if (!cmd || !commandAvailable(cmd, useShell.getState().doc.mode === "screening")) {
+      return false;
+    }
+    await cmd.run();
+    return true;
+  };
+  hookSlot().commandState = (id) => {
+    const cmd = getCommand(id);
+    if (!cmd) return { registered: false, available: false, checked: null };
+    return {
+      registered: true,
+      available: commandAvailable(cmd, useShell.getState().doc.mode === "screening"),
+      checked: cmd.checked ? cmd.checked() : null,
+    };
   };
 }
 

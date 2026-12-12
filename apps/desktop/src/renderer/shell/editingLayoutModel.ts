@@ -18,10 +18,6 @@ export const EDITING_ZONES = {
   drawer: "editing.drawer",
 } as const;
 
-/** The drawer's tab rail, which stays when the drawer collapses, in baseline
- *  px: one tab icon and its padding. */
-export const DRAWER_RAIL_WIDTH = 36;
-
 export interface ZoneBounds {
   /** The size a zone takes before the user drags it. */
   defaultSize: number;

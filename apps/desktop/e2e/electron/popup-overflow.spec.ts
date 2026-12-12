@@ -50,22 +50,24 @@ test('long menus fit the window, scroll to the last item and resize while open',
     await newProject(page, { parentFolder: tmpDir('lmcut-menu-overflow-'), name: 'Menu overflow',
       canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 } });
     await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
-    await resize(app, 1000, 640);
-    const trigger = page.getByRole('menuitem', { name: 'View', exact: true });
+    // Size the window shorter than the content-header project menu at 4K scale
+    // so the top-anchored dropdown overflows, scrolls, and re-clamps on resize.
+    await resize(app, 1000, 230);
+    const trigger = page.getByTestId('header-project-menu');
     await trigger.click();
     const popup = page.getByRole('menu');
     await expectOutsideTrigger(popup, trigger);
     await expectContained(popup);
     expect(await popup.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
     // Opening queues initial focus. End sent before that handoff can be
-    // processed by the menubar trigger instead of the scrollable popup.
+    // processed by the trigger instead of the scrollable popup.
     await expect(popup).toBeFocused();
     await page.keyboard.press('End');
     const last = popup.getByRole('menuitem').last();
     await expect(last).toBeFocused();
     await expectItemVisible(last);
     expect(await popup.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    await resize(app, 1000, 480);
+    await resize(app, 1000, 190);
     await expectOutsideTrigger(popup, trigger);
     await expectContained(popup);
     await page.keyboard.press('Home');
@@ -77,6 +79,7 @@ test('long menus fit the window, scroll to the last item and resize while open',
     await expect.poll(() => popup.evaluate(node => node.scrollTop)).toBeGreaterThan(beforeWheel);
     await page.keyboard.press('Escape');
     await expect(popup).toHaveCount(0);
+    await resize(app, 1000, 480);
     // Exercise the real context-menu handler with a cursor anchor inside the
     // reserved bottom strip, independent of where the zones put the track headers.
     const cursor = await page.evaluate(() => ({ clientX: 120, clientY: innerHeight - 8 }));

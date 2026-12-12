@@ -42,7 +42,7 @@ function isDigit(k: string): boolean {
   return k.length === 1 && k >= "0" && k <= "9";
 }
 
-export function parseBinding(spec: string): ParsedBinding {
+function parseBindingForPlatform(spec: string, mac: boolean): ParsedBinding {
   const parts = spec.split("+").map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0) throw new Error(`shortcuts: empty binding "${spec}"`);
   // Non-empty (guarded above), so the last element is defined.
@@ -54,7 +54,7 @@ export function parseBinding(spec: string): ParsedBinding {
   for (const raw of parts.slice(0, -1)) {
     switch (chordModifier(raw)) {
       // The one token whose meaning is platform-dependent; see the header.
-      case "mod": if (isMac) meta = true; else ctrl = true; break;
+      case "mod": if (mac) meta = true; else ctrl = true; break;
       case "ctrl": ctrl = true; break;
       case "meta": meta = true; break;
       case "shift": shift = true; break;
@@ -72,6 +72,10 @@ export function parseBinding(spec: string): ParsedBinding {
     key: normaliseKey(last),
     ...(code ? { code } : {}),
   };
+}
+
+export function parseBinding(spec: string): ParsedBinding {
+  return parseBindingForPlatform(spec, isMac);
 }
 
 function physicalCode(key: string): PhysicalCode | undefined {
@@ -194,6 +198,34 @@ export function resolveAccelerator(spec: string, mac: boolean = isMac): string {
     ...unknown,
     key,
   ].join("+");
+}
+
+/// Format a catalogue chord string for WAI-ARIA `aria-keyshortcuts`
+/// (`Meta+1` on macOS, `Control+1` elsewhere), or `undefined` when unparseable.
+/// `mac` defaults to the host platform and is injectable for cross-platform
+/// tests (matching `resolveAccelerator`).
+export function ariaKeyShortcut(
+  spec: string,
+  mac: boolean = isMac,
+): string | undefined {
+  try {
+    const parsed = parseBindingForPlatform(spec, mac);
+    const parts: string[] = [];
+    if (parsed.ctrl) parts.push("Control");
+    if (parsed.alt) parts.push("Alt");
+    if (parsed.shift) parts.push("Shift");
+    if (parsed.meta) parts.push("Meta");
+    const key =
+      parsed.key === " "
+        ? "Space"
+        : parsed.key.length === 1
+          ? parsed.key.toUpperCase()
+          : parsed.key;
+    parts.push(key);
+    return parts.join("+");
+  } catch {
+    return undefined;
+  }
 }
 
 /// Two bindings collide iff they parse to the exact same modifier

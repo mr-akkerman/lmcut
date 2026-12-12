@@ -29,12 +29,9 @@
 
 .settings-panel header h2 {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-display);
-  font-weight: 700;
-  line-height: 1;
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
   color: var(--foreground);
 }
 
@@ -238,7 +235,7 @@
 .settings-hardware-probe-meta { display: flex; flex-wrap: wrap; gap: calc(6 * var(--ui-px)) calc(16 * var(--ui-px)); margin-top: calc(12 * var(--ui-px)); padding-top: calc(8 * var(--ui-px)); border-top: 1px solid var(--border-soft); font-size: var(--font-size-caption); color: var(--muted-foreground); }
 .settings-hardware-probe-error { margin: calc(8 * var(--ui-px)) 0 0; font-size: var(--font-size-caption); color: var(--destructive); }
 .settings-hardware-codecs + .settings-hardware-codecs { margin-top: calc(20 * var(--ui-px)); }
-.settings-hardware-codec-group { margin: calc(8 * var(--ui-px)) 0; padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px)); border: 1px solid var(--border-soft); border-radius: calc(6 * var(--ui-px)); }
+.settings-hardware-codec-group { margin: calc(8 * var(--ui-px)) 0; padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px)); border: 1px solid var(--border-soft); border-radius: var(--radius-card); }
 .settings-hardware-codec-group h5 { margin: 0; color: var(--foreground); font-size: var(--font-size-body); font-weight: 500; }
 .settings-hardware-codec-group > .settings-toggle-hint { margin: calc(4 * var(--ui-px)) 0 calc(8 * var(--ui-px)); }
 .settings-hardware-codecs ul { margin: 0; padding: 0; list-style: none; }
@@ -250,7 +247,7 @@
 .settings-hardware-verdict { font-size: var(--font-size-body); }
 .settings-hardware-verdict[data-status="available"] { color: var(--success); }
 .settings-hardware-reason { color: var(--muted-foreground); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
-.settings-hardware-probe-output { max-height: calc(160 * var(--ui-px)); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: calc(8 * var(--ui-px)) 0 0; padding: calc(8 * var(--ui-px)); border-radius: calc(4 * var(--ui-px)); background: var(--background); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-caption); line-height: var(--line-height-body); }
+.settings-hardware-probe-output { max-height: calc(160 * var(--ui-px)); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: calc(8 * var(--ui-px)) 0 0; padding: calc(8 * var(--ui-px)); border-radius: var(--radius-control); background: var(--background); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-caption); line-height: var(--line-height-body); }
 .settings-performance-reset { align-self: flex-start; }
 
 .settings-radio-card[data-disabled] {
@@ -334,11 +331,9 @@
 .settings-badge {
   margin-left: auto;
   font-size: var(--font-size-micro);
+  font-weight: 500;
   padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
   border-radius: 999px;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .settings-badge-on {
@@ -361,8 +356,6 @@
   background: rgba(251, 191, 36, 0.12);
   border: 1px solid rgba(251, 191, 36, 0.4);
   line-height: 1.2;
-  text-transform: none;
-  letter-spacing: 0;
 }
 
 /* A second badge on the same row (e.g. the exact-word-timing capability badge
@@ -531,19 +524,25 @@
   display: flex;
   align-items: center;
   gap: calc(8 * var(--ui-px));
+  min-width: 0;
+  max-width: 100%;
   appearance: none;
   border: none;
   background: transparent;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   padding: calc(7 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-title);
+  font-size: var(--font-size-label);
   font-weight: 500;
   text-align: left;
   color: var(--muted-foreground);
   cursor: pointer;
+}
+
+.settings-nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings-nav-item:hover {
@@ -583,9 +582,6 @@
 .settings-pane-title {
   margin: 0 0 calc(14 * var(--ui-px));
   padding-bottom: calc(8 * var(--ui-px));
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-heading);
   font-weight: 700;
   color: var(--foreground);
@@ -621,11 +617,8 @@
 }
 
 .settings-section > h3 {
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-heading);
-  font-weight: 700;
+  font-size: var(--font-size-title);
+  font-weight: 600;
 }
 
 .settings-section > .settings-toggle-row,
@@ -825,7 +818,7 @@
 .settings-preview-status code {
   background: rgba(0, 0, 0, 0.3);
   padding: 0 calc(4 * var(--ui-px));
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   font-family: ui-monospace, Menlo, monospace;
 }
 .field-editor {
@@ -1211,9 +1204,6 @@
 
 .settings-panel .settings-page-title {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-display);
   font-weight: 700;
   line-height: 1.1;
@@ -1309,7 +1299,6 @@
   height: calc(24 * var(--ui-px));
   border-radius: 999px;
   border: 1px solid var(--border);
-  font-family: var(--font-display);
   font-size: var(--font-size-label);
   font-weight: 700;
   color: var(--foreground);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { invokeCmd, launchApp, newProject, tmpDir, viewMenuRow } from './helpers/driver'
+import { invokeCmd, launchApp, newProject, runCommand, tmpDir, viewMenuRow } from './helpers/driver'
 import type { AgentActivitySnapshot } from '../../src/shared/agent-activity'
 
 /// The Agent panel: Screening's Activity tab.
@@ -17,12 +17,8 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     await newProject(page, { parentFolder: tmpDir('lmcut-agent-panel-'), name: 'agent-panel', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
     await expect(page.locator('.splash-screen')).toHaveCount(0, { timeout: 15_000 })
     const snapshot = () => invokeCmd<AgentActivitySnapshot>(page, 'agent_activity_snapshot', {})
-    const menu = async (label: RegExp) => {
-      await page.locator('.menu-trigger').nth(2).click()
-      await page.locator('.app-menu-item').filter({ hasText: label }).click()
-    }
     // Going to watch the agent is a view change only: no session, no checkpoint.
-    await menu(/^Directing/)
+    await runCommand(page, 'goToScreening')
     await expect(page.locator('.screening-shell')).toBeVisible()
     expect((await snapshot()).session).toBeNull()
     expect((await snapshot()).checkpoints).toHaveLength(0)

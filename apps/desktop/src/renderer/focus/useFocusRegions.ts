@@ -14,7 +14,6 @@ import { useEffect } from "react";
 
 import { isEditableTarget, isInTransientWidget } from "../shortcuts/match";
 import { focusComposition } from "../state/compositionAnchorStore";
-import { isPanelKind } from "../shell/panelKinds";
 import {
   focusGroupOf,
   pressMovesFocus,
@@ -22,7 +21,7 @@ import {
   regionNameOf,
   regionRootOf,
 } from "./focusRegion";
-import { setActiveRegion } from "./focusRegionStore";
+import { isFocusRegion, setActiveRegion } from "./focusRegionStore";
 
 export function useFocusRegions(): void {
   useEffect(() => {
@@ -87,7 +86,7 @@ export function useFocusRegions(): void {
       // the panel registry — see the LANDMINE there.
       const target = e.target as Node | null;
       const name = regionNameOf(target);
-      const region = isPanelKind(name) ? name : null;
+      const region = isFocusRegion(name) ? name : null;
       setActiveRegion(region);
       // ADR 0041 under ADR 0053: `scope: "timeline"` resolves against the LAST
       // FOCUSED timeline Panel, so which composition that is gets recorded at

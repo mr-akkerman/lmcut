@@ -46,9 +46,6 @@
 .history-checkpoints-title {
   font-size: var(--font-size-caption);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 
@@ -272,7 +269,7 @@ button.history-row:disabled {
   margin-left: calc(4 * var(--ui-px));
   padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   background: transparent;
   color: var(--color-gray-500);
   cursor: pointer;

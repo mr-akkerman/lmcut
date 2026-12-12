@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { invokeCmd, launchApp, newProject, rootSummary, tmpDir } from './helpers/driver'
+import { invokeCmd, launchApp, newProject, rootSummary, tmpDir, viewMenuRow } from './helpers/driver'
 
 interface Summary {
   history: { len: number }
@@ -7,10 +7,9 @@ interface Summary {
 }
 const summary = (page: Page) => rootSummary<Summary>(page)
 const row = (page: Page, id: string) => page.locator(`[data-testid="timeline-track-row"][data-track-id="${id}"]`)
-/// All Tracks / A/B Roll, from the View menu.
+/// All Tracks / A/B Roll, via the View command registry.
 async function toggleDisplayMode(page: Page, to: 'All Tracks' | 'A/B Roll'): Promise<void> {
-  await page.getByRole('menuitem', { name: 'View', exact: true }).click()
-  await page.getByRole('menuitemradio', { name: to }).or(page.getByRole('menuitem', { name: to })).first().click()
+  await viewMenuRow(page, to)
 }
 
 test('All Tracks reorders a whole populated track between A/B, with menu, cancellation and one-step undo', async ({}, testInfo) => {

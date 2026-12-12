@@ -494,6 +494,8 @@ const ruRU: RussianResources<Resources> = {
     insert: "Вставка",
     view: "Вид",
     help: "Справка",
+    undo_typing: "Отменить ввод",
+    redo_typing: "Повторить ввод",
   },
   dev: {
     menu: "Разработка",
@@ -774,6 +776,7 @@ const ruRU: RussianResources<Resources> = {
     go_to_screening: "Перейти в Режиссуру",
     go_to_editing: "Перейти в Монтаж",
     toggle_shell_mode: "Переключить Режиссура / Монтаж",
+    toggle_sidebar: "Свернуть или развернуть боковую панель",
     new_brief: "Новая задача",
     create_checkpoint: "Создать контрольную точку…",
     create_checkpoint_hint:
@@ -2951,6 +2954,26 @@ const ruRU: RussianResources<Resources> = {
     brief: "Новая задача агенту",
   },
   shell: {
+    sidebar: {
+      label: "Боковая панель",
+      menu: "Меню приложения",
+      library: "Библиотека",
+      collapse: "Свернуть боковую панель",
+      expand: "Развернуть боковую панель",
+      toggle_hint: "{{action}} ({{key}})",
+    },
+    right_panel: {
+      label: "Правая панель",
+      collapse: "Свернуть панель",
+      expand: "Развернуть панель",
+    },
+    review_footer: {
+      label: "Действия ревью",
+    },
+    shortcut_hint: "{{action}} ({{key}})",
+    header: {
+      export: "Экспорт",
+    },
     agent_link: {
       short: "Ссылка агенту",
       copied: "Скопировано",
@@ -2977,7 +3000,6 @@ const ruRU: RussianResources<Resources> = {
       close_composition: "Закрыть «{{name}}»",
     },
     drawer: {
-      label: "Панели",
       collapse: "Свернуть панели",
       expand: "Развернуть панели",
     },
@@ -3049,6 +3071,7 @@ const ruRU: RussianResources<Resources> = {
     },
     briefs: {
       list: "Задачи и вопросы агента",
+      add_new: "Поставить новую задачу…",
       empty_title: "Задач пока нет",
       empty_hint: "Задача говорит агенту, что сделать в определённом месте фильма. Нажмите {{key}} или «+ Задача» на ленте, чтобы поставить задачу.",
       empty_hint_nokey: "Задача говорит агенту, что сделать в определённом месте фильма. Нажмите «+ Задача» на ленте, чтобы поставить задачу.",
@@ -3061,7 +3084,9 @@ const ruRU: RussianResources<Resources> = {
       },
       number: "Задача {{n}}",
       select: "Задача {{n}}, {{status}}, {{place}}",
+      select_with_text: "Задача {{n}}, {{status}}, {{place}}: {{text}}",
       select_question: "{{status}}, {{place}}",
+      select_question_with_text: "{{status}}, {{place}}: {{text}}",
       place_frame: "Кадр {{at}}",
       place_point: "Точка {{at}}",
       place_range: "Отрезок {{start}}–{{end}}",

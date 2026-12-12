@@ -172,9 +172,13 @@ test('Tab walks the header, the player and the lanes before the column', async (
     expect(seen).toContain('new-brief')
     expect(seen).not.toContain('column')
 
-    // Past the lane marks: the selected column tab, then its panel.
+    // Past the lane marks: the right panel's collapse toggle, the selected tab,
+    // then its panel.
     for (let i = 0; i < 10 && (await zoneOf()) !== 'column'; i += 1) await page.keyboard.press('Tab')
-    await expect(page.locator('.screening-tabs').getByRole('tab', { selected: true })).toBeFocused()
+    const columnTabs = page.getByRole('tablist', { name: 'Briefs, versions and activity' })
+    await expect(page.locator('.screening-column').getByTestId('right-panel-toggle')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(columnTabs.getByRole('tab', { selected: true })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.locator('#screening-tabpanel')).toBeFocused()
   } finally {
@@ -193,7 +197,8 @@ test('a film with no clip, no brief and no agent says what to do next', async ()
     await expect(page.getByTestId('lane-no-clips')).toHaveText('No clips yet')
 
     // No client has registered: the Activity tab says how to connect one.
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Activity' }).click()
+    const columnTabs = page.getByRole('tablist', { name: 'Briefs, versions and activity' })
+    await columnTabs.getByRole('tab', { name: 'Activity' }).click()
     const hint = page.getByTestId('agent-not-connected')
     await expect(hint).toContainText('No agent connected')
     await hint.getByRole('button', { name: 'Connect an agent…' }).click()
@@ -202,7 +207,7 @@ test('a film with no clip, no brief and no agent says what to do next', async ()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
 
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Briefs' }).click()
+    await columnTabs.getByRole('tab', { name: 'Briefs' }).click()
     await expect(page.getByText('No briefs yet')).toBeVisible()
 
     // The way to clips is Editing.

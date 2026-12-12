@@ -2,7 +2,17 @@ import { expect, test, type Page } from '@playwright/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
-import { invokeCmd, launchApp, newProject, tmpDir, waitForHook, rootSummary } from './helpers/driver'
+import {
+  commandState,
+  invokeCmd,
+  launchApp,
+  nativeMenuItemState,
+  newProject,
+  tmpDir,
+  viewMenuRow,
+  waitForHook,
+  rootSummary,
+} from './helpers/driver'
 
 /**
  * Markers painted in the timeline's marker lane, and the one switch that
@@ -75,15 +85,16 @@ test('the lane paints markers, and one toggle silences them from either surface'
     const markerLane = page.locator('[data-testid="timeline-marker-lane"]')
     const markerLayer = page.locator('[data-testid="timeline-marker-layer"]')
     const labels = page.locator('[data-testid="timeline-marker-label"]')
-    const viewMenu = page.locator('.menu-trigger').nth(2)
-    const showMarkersItem = page
-      .locator('.app-menu-item')
-      .filter({ hasText: /^Show markers$/ })
-    // The menu row's check reads the setting back; Escape closes the menu.
+    // The View command registry (and on macOS the native View menu) reads the setting back.
     const menuShowsMarkers = async (on: boolean) => {
-      await viewMenu.click()
-      await expect(showMarkersItem.locator('.app-menu-item-check svg')).toHaveCount(on ? 1 : 0)
-      await page.keyboard.press('Escape')
+      await expect
+        .poll(async () => (await commandState(page, 'toggleMarkersVisible')).checked)
+        .toBe(on)
+      if (process.platform === 'darwin') {
+        await expect
+          .poll(async () => (await nativeMenuItemState(app, 'View', 'Show markers'))?.checked)
+          .toBe(on)
+      }
     }
     // The search palette's row runs the same command and carries its state.
     const paletteRow = async () => {
@@ -179,19 +190,16 @@ test('the lane paints markers, and one toggle silences them from either surface'
     await expect(marks).toHaveCount(2)
     await menuShowsMarkers(true)
 
-    // ── …and from the View menu, which is the same one setting ────────────
-    await viewMenu.click()
-    await expect(showMarkersItem).toHaveCount(1)
-    await showMarkersItem.click()
+    // ── …and from the View menu command, which is the same one setting ────
+    await viewMenuRow(page, 'Show markers')
     await expect(marks).toHaveCount(0)
-    // The proof that it is ONE setting and not two: flipping it in the menu
+    // The proof that it is ONE setting and not two: flipping it via View
     // unchecks the palette's row.
     row = await paletteRow()
     await expect(row).toHaveAttribute('aria-checked', 'false')
     await page.keyboard.press('Escape')
 
-    await viewMenu.click()
-    await showMarkersItem.click()
+    await viewMenuRow(page, 'Show markers')
     await expect(marks).toHaveCount(2)
     await menuShowsMarkers(true)
   } finally {
@@ -209,8 +217,6 @@ test('markers are authorable from the keyboard and the lane — no MCP client an
 
     const marks = page.locator('[data-testid="timeline-marker"]')
     const labels = page.locator('[data-testid="timeline-marker-label"]')
-    const viewMenu = page.locator('.menu-trigger').nth(2)
-    const showMarkersItem = page.locator('.app-menu-item').filter({ hasText: /^Show markers$/ })
     const markerLane = page.getByTestId('timeline-marker-lane')
     const renameInput = page.getByLabel('Marker label')
 
@@ -263,8 +269,7 @@ test('markers are authorable from the keyboard and the lane — no MCP client an
     expect(afterDelete.markers).toHaveLength(0)
 
     // ── M under a hidden layer turns the layer back on with the new mark ───
-    await viewMenu.click()
-    await showMarkersItem.click()
+    await viewMenuRow(page, 'Show markers')
     await expect(markerLane).toHaveCount(0)
     await page.keyboard.press('M')
     await expect(marks).toHaveCount(1)

@@ -29,142 +29,124 @@
 .header-left {
   display: flex;
   align-items: center;
-  gap: calc(16 * var(--ui-px));
+  min-width: 0;
+  gap: calc(8 * var(--ui-px));
+}
+
+/* Keep a readable project-name floor until the final squeeze step so
+   `useHeaderSqueeze` sheds pill detail and button labels before shrinking
+   the title down to its chevron. */
+.header-left:not(:empty) {
+  min-width: calc(120 * var(--ui-px));
 }
 
 .header-right {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: var(--app-chrome-gap);
   /* Let the caption buttons stretch to the header's full height. */
   align-self: stretch;
 }
 
-/* "Copy link for the agent" (`shell/AgentLinkButton.tsx`): the one way to
-   hand the agent the open project, so it reads as an action, labelled and in
-   the accent, on .locale-toggle's height so the bar keeps its size. */
-.header-agent-link {
+/* Quiet content-header action buttons (`shell/AgentLinkButton.tsx`, Export in
+   `app/AppMenuBar.tsx`, ADR 0170): matched 28px baseline height on the raised
+   control surface so the right group reads as one quiet row beside the pill. */
+.header-agent-link,
+.header-export-button {
   display: inline-flex;
   align-items: center;
-  gap: calc(5 * var(--ui-px));
-  background: color-mix(in oklab, var(--primary) 16%, transparent);
-  border: 1px solid color-mix(in oklab, var(--primary) 55%, transparent);
+  justify-content: center;
+  gap: calc(6 * var(--ui-px));
+  height: calc(28 * var(--ui-px));
+  padding: 0 calc(11 * var(--ui-px));
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
   color: var(--foreground);
-  padding: calc(3 * var(--ui-px)) calc(9 * var(--ui-px));
   font-size: var(--font-size-body);
-  font-weight: 600;
+  font-weight: 500;
   border-radius: var(--radius-control);
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
-.header-agent-link svg {
-  color: var(--primary);
+.header-agent-link svg,
+.header-export-button svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
 }
 
-.header-agent-link:hover {
-  background: color-mix(in oklab, var(--primary) 28%, transparent);
+.header-agent-link:hover:not(:disabled),
+.header-export-button:hover:not(:disabled) {
+  background: var(--popover);
+  border-color: var(--border-on-dark-strong);
+}
+
+.header-agent-link:hover:not(:disabled) svg,
+.header-export-button:hover:not(:disabled) svg {
+  color: var(--foreground);
+}
+
+.header-agent-link:active:not(:disabled),
+.header-export-button:active:not(:disabled) {
+  background: var(--active-neutral);
 }
 
 .header-agent-link[data-copied] {
-  border-color: var(--primary);
+  border-color: var(--ring);
 }
 
-.header-agent-link:focus-visible {
+.header-agent-link[data-copied] svg {
+  color: var(--ring);
+}
+
+.header-export-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.header-agent-link:focus-visible,
+.header-export-button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
-/* Header search entry — a <button> skinned as an input box (same skin
-   variables as .app-input). The auto left margin pushes it against the
-   right header group, inside the space between the left (brand + menus)
-   and right (locale + window controls) groups, so it can never overlap
-   the menus. */
-.header-search {
-  margin-left: auto;
-  /* The same bar rhythm .header-right spaces its own items by. */
-  margin-right: var(--app-chrome-gap);
-  min-width: max-content;
-  display: flex;
-  align-items: center;
-  gap: calc(7 * var(--ui-px));
-  width: var(--header-search-width);
-  max-width: 100%;
-  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-family: inherit;
-  font-size: var(--font-size-body);
-  color: var(--muted-foreground);
-  background: var(--card);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-
-.header-search:hover {
-  color: var(--foreground);
-  border-color: var(--border);
-}
-
-.header-search:focus-visible {
-  outline: none;
-  border-color: var(--ring);
-}
-
-.header-search-label {
-  flex: 1;
-  min-width: max-content;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.header-search-kbd {
-  flex-shrink: 0;
-  font-family: inherit;
-  font-size: var(--font-size-micro);
-  opacity: 0.6;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  padding: calc(1 * var(--ui-px)) calc(5 * var(--ui-px));
-}
-
 /* What the header gives up when its items do not fit on one line, in the
    order app/useHeaderSqueeze.ts takes the steps (it measures; nothing here
-   guesses a width). Menus, search text and caption buttons stay usable
-   throughout. The locale button keeps its globe, accessible name and tooltip
-   until the last step, when Settings keeps the language. */
-.app-header[data-squeeze~="brand"] :is(.app-brand h1, .locale-toggle-label, .header-search-kbd, .header-agent-link-label) {
+   guesses a width). Project menu, Export and caption buttons stay usable
+   throughout. */
+.app-header[data-squeeze~="pill"] :is(.agent-pill-brief, .agent-pill-brief-status, .agent-pill-step) {
   display: none;
 }
 
-.app-header[data-squeeze~="brand"] .header-left {
+.app-header[data-squeeze~="pill"] .header-right {
   gap: calc(8 * var(--ui-px));
 }
 
-.app-header[data-squeeze~="brand"] .menu-trigger {
-  padding-inline: calc(6 * var(--ui-px));
-}
-
-/* The chevrons only decorate, the labels stay. */
-.app-header[data-squeeze~="chevrons"] .menu-trigger .menu-chevron {
+.app-header[data-squeeze~="labels"] :is(.header-agent-link-label, .header-export-label) {
   display: none;
 }
 
-/* At the last step "Copy link for the agent" stays in the palette. */
-.app-header[data-squeeze~="tight"] :is(.locale-toggle, .header-agent-link) {
+.app-header[data-squeeze~="labels"] :is(.header-agent-link, .header-export-button) {
+  padding: 0 calc(7 * var(--ui-px));
+}
+
+/* At the last step "Copy link for the agent" stays in the palette, and the
+   decorative chevron gives way while the project name remains the menu
+   trigger. The left group clips so Export and Windows/Linux caption buttons
+   stay inside the window. */
+.app-header[data-squeeze~="tight"] :is(.header-agent-link, .header-project-chevron) {
   display: none;
 }
 
-.app-header[data-squeeze~="tight"] .header-left {
+.app-header[data-squeeze~="tight"] .header-right {
   gap: calc(6 * var(--ui-px));
 }
 
-.app-header[data-squeeze~="tight"] .menu-trigger {
-  padding-inline: calc(4 * var(--ui-px));
-}
-
-/* Past the last step nothing else gives way, so the left group clips at its
-   end instead of the bar overflowing: the right group, which carries the
-   caption buttons on Windows and Linux, stays inside the window. */
 .app-header[data-squeeze~="tight"] .header-left {
   min-width: 0;
   overflow: hidden;

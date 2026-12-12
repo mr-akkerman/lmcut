@@ -59,7 +59,7 @@ import { MotifWorkspace } from './motif/workspace.js'
 import { builtinAssetDir } from './motif/builtinAssets.js'
 import { createSecondary, actOnSecondary, secondaryExists, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
 import { registerScreenPick } from './screenPick.js'
-import type { SecondaryWinOpts } from './windowConfig.js'
+import { mainWindowChromeConfig, type SecondaryWinOpts } from './windowConfig.js'
 import { taskbarProgressArgs } from './taskbarProgress.js'
 import { shouldClearApplicationMenu } from './inputPolicy.js'
 import { windowsAppIdentity } from './appIdentity.js'
@@ -251,6 +251,7 @@ function installApplicationMenu(projection: MenuProjection | null): void {
         projection,
         appName: app.getName(),
         dispatch: (actionId) => emitToRenderer('menu:action', { actionId }),
+        dispatchCommand: (commandId) => emitToRenderer('menu:action', { commandId }),
       }),
     ),
   )
@@ -366,39 +367,12 @@ async function createWindow(): Promise<BrowserWindow> {
     // set backgroundColor there's no white flash, so show on create. A
     // background E2E run shows it inactive right after (windowRaise.ts).
     show: showOnCreate(),
-    // Titlebar strategy is platform-split so the green stoplight behaves like a
-    // native app on macOS:
-    //   • macOS — `titleBarStyle: 'hidden'` hides the bar but KEEPS the native
-    //     traffic lights (red/amber/green) in the top-left. With `fullscreenable`
-    //     left at its default (true), the green button enters the native
-    //     fullscreen Space ("its own screen") with the system animation, exactly
-    //     like a native app — no custom wiring needed. The renderer suppresses
-    //     its own caption glyphs on macOS (see WindowControls / platform.ts) and
-    //     insets its titlebars to clear the traffic lights.
-    //   • Windows / Linux — a fully frameless window; the renderer draws its own
-    //     titlebar (app-header / startup-titlebar) + caption buttons, since
-    //     those platforms have no traffic-light equivalent.
-    // trafficLightPosition centres the buttons in our slim caption bars instead
-    // of the taller macOS default. The buttons occupy a 14px-tall band whose TOP
-    // is `y` (measured on Electron 42; fractional values round to whole points),
-    // so centring in a bar of height H means y = (H - 14) / 2. H here is the
-    // renderer's shared chrome band, --app-chrome-height in app.css — 42.5px,
-    // .app-header's content-driven height, which the startup strip takes too —
-    // giving y = 14. Chromium then reports
-    // env(titlebar-area-height) as 2y + 14 = 42px, and the band's centre is
-    // always exactly half of that, so the invariant is simply "bar height ==
-    // env(titlebar-area-height)". One number for every bar, so this y has
-    // to match it. The e2e window-chrome spec fails if they drift apart.
-    // titleBarOverlay exposes the button geometry to CSS as
-    // env(titlebar-area-*), which is how the renderer insets its titlebars —
-    // Chromium updates those in lockstep with the native frame, including at the
-    // START of the leave-fullscreen animation (~500ms before Electron's
-    // 'leave-full-screen' fires), so the title never overlaps the reappearing
-    // buttons. macOS ONLY: on Windows the same flag makes the OS draw its own
-    // caption buttons on top of our <WindowControls/>.
-    ...(process.platform === 'darwin'
-      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 13, y: 14 }, titleBarOverlay: true }
-      : { frame: false }),
+    // Platform-split titlebar chrome lives in windowConfig.ts (ADR 0170):
+    // macOS keeps the native frame with hidden titlebar, traffic lights inside
+    // the floating sidebar top bar, and titleBarOverlay so env(titlebar-area-*)
+    // tracks native fullscreen transitions; Windows/Linux are frameless with
+    // renderer-drawn caption buttons (<WindowControls/>).
+    ...mainWindowChromeConfig(),
     backgroundColor: '#0a0a0a',
     webPreferences: {
       preload: path.join(import.meta.dirname, '../preload/index.js'),
@@ -1412,7 +1386,9 @@ app.whenReady().then(async () => {
   // never show a stale label or a rebound chord. Payload is renderer-authored,
   // hence sanitised before it reaches Menu.buildFromTemplate.
   ipcMain.handle('menu:sync', (_e, projection: unknown) => {
-    installApplicationMenu(sanitizeMenuProjection(projection))
+    installApplicationMenu(
+      sanitizeMenuProjection(projection, { allowDevMenu: isDev }),
+    )
   })
   // About-dialog identity: app version + runtime tags, pulled by the renderer
   // (Help → About) since the bundle has no package.json access.
