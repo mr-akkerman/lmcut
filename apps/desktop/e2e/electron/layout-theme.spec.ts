@@ -170,23 +170,32 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1600, 1000));
     await first.page.locator('.startup-settings-toggle').click();
     const dialog = first.page.locator('.settings-panel--nav');
-    const chooser = first.page.getByRole('combobox', { name: 'Layout theme', exact: true });
+    await expect(first.page.getByRole('combobox', { name: 'Layout theme', exact: true })).toHaveCount(0);
+    const sizeGroup = first.page.getByRole('radiogroup', { name: 'Layout theme', exact: true });
+    const densityGroup = first.page.getByRole('radiogroup', { name: 'Density', exact: true });
+    await expect(sizeGroup.getByRole('radio')).toHaveCount(3);
+    await expect(densityGroup.getByRole('radio')).toHaveCount(2);
     const presets = [
       // --dialog-width-preferences (820px) times each preset's width scale.
-      ['1080p-standard', '1080p · Standard', 820, 12],
-      ['1080p-wide', '1080p · Relaxed', 1025, 13.2],
-      ['2k-standard', '2K (1440p) · Standard', 984, 14.4],
-      ['2k-wide', '2K (1440p) · Relaxed', 1230, 15.84],
-      ['4k-standard', '4K · Standard', 1230, 18],
-      ['4k-wide', '4K · Relaxed', 1538, 19.8],
+      ['1080p-standard', '1080p', 'Standard', 820, 12],
+      ['1080p-wide', '1080p', 'Relaxed', 1025, 13.2],
+      ['2k-standard', '2K', 'Standard', 984, 14.4],
+      ['2k-wide', '2K', 'Relaxed', 1230, 15.84],
+      ['4k-standard', '4K', 'Standard', 1230, 18],
+      ['4k-wide', '4K', 'Relaxed', 1538, 19.8],
     ] as const;
-    for (const [id, label, width, fontSize] of presets) {
-      await chooser.click();
-      // The preset matching the CI display also carries a "Recommended" tag.
-      const name = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(Recommended)?$`);
-      await first.page.getByRole('option', { name }).click();
+    for (const [id, sizeLabel, densityLabel, width, fontSize] of presets) {
+      // The size card matching the CI display also carries a "Recommended" tag.
+      const sizeCard = sizeGroup.getByRole('radio', {
+        name: new RegExp(`^${sizeLabel}\\s*(Recommended)?$`),
+      });
+      const densityOption = densityGroup.getByRole('radio', { name: densityLabel, exact: true });
+      await sizeCard.click();
+      await densityOption.click();
+      await expect(sizeCard).toHaveAttribute('aria-checked', 'true');
+      await expect(densityOption).toHaveAttribute('aria-checked', 'true');
       await expect(first.page.locator('html')).toHaveAttribute('data-layout-theme', id);
-      await expect(chooser).toHaveCSS('font-size', `${fontSize}px`);
+      await expect(sizeCard).toHaveCSS('font-size', `${fontSize}px`);
       await expect.poll(async () => Math.round((await dialog.boundingBox())!.width)).toBe(width);
       expect((await invokeCmd<AppSettings>(first.page, 'app_settings_get')).layout_theme).toBe(id);
     }
@@ -263,7 +272,10 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     });
     expect(restored.minimum).toEqual(restored.expected);
     await restarted.page.locator('.startup-settings-toggle').click();
-    await expect(restarted.page.getByRole('combobox', { name: 'Layout theme', exact: true })).toContainText('4K · Relaxed');
+    const restartedSizes = restarted.page.getByRole('radiogroup', { name: 'Layout theme', exact: true });
+    const restartedDensity = restarted.page.getByRole('radiogroup', { name: 'Density', exact: true });
+    await expect(restartedSizes.getByRole('radio', { name: /^4K\s*(Recommended)?$/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(restartedDensity.getByRole('radio', { name: 'Relaxed', exact: true })).toHaveAttribute('aria-checked', 'true');
   } finally {
     await restarted.app.close();
   }

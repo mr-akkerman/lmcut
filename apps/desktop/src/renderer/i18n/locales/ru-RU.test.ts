@@ -98,6 +98,10 @@ describe("ru-RU locale", () => {
     "canvas.fps_note.ntsc",
     "export_dialog.crf",
     "mixer.master_rms",
+    // Display resolution standards.
+    "settings.layout_theme_sizes.1080p",
+    "settings.layout_theme_sizes.2k",
+    "settings.layout_theme_sizes.4k",
     // Axis letters.
     "property_panel.x",
     "property_panel.y",

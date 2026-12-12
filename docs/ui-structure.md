@@ -814,7 +814,8 @@ Transcription, Video understanding). Справа открытая страни�
   строки секции разделены волосяной линией.
 1. **General:**
    - Basics (`CardGroup`): Auto-open last project, Auto-install updates, Language (`AppSelect`),
-     Layout theme (`AppSelect`);
+     Layout theme (три карточки размера `1080p / 2K / 4K` с отметкой «Рекомендуется» для текущего
+     экрана и `SegmentedControl` плотности `Standard / Relaxed`);
    - Data location и Default text font (`CardGroup`);
    - Timeline (`CardGroup`): ось колеса (`SegmentedControl`: Time / Tracks), автоудаление пустых
      дорожек, snapping и его сила;
