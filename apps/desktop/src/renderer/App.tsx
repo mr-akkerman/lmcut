@@ -94,6 +94,12 @@ import { ShellFrame } from "./shell/ShellFrame";
 import { SidebarCollapseButton } from "./shell/SidebarCollapseButton";
 import { SidebarMenuButton } from "./shell/SidebarMenuButton";
 import { SidebarProjects } from "./shell/SidebarProjects";
+import {
+  EditorNewProjectDialog,
+  ProjectSwitchNotice,
+  useProjectSwitching,
+} from "./shell/ProjectSwitching";
+import { flushViewState } from "./state/viewState";
 import { SidebarSearchButton } from "./shell/SidebarSearchButton";
 import { revealPanel } from "./shell/revealPanel";
 import {
@@ -205,9 +211,9 @@ interface AppProps {
   /// Hop the root router back to the StartupScreen — wired by `main.tsx`.
   /// Called by File → Save and Close after a successful save flush.
   onCloseProject: () => void;
-  /// Hop the root router back to the editor after a project open — wired by
-  /// `main.tsx`. Used by Dev menu › Motif cold start, whose reopen outlives
-  /// this editor.
+  /// Hop the root router back to the editor (remounting `<App>`) after a
+  /// workspace swap or reopen — wired by `main.tsx`. Used by the sidebar
+  /// Projects section (switch / create) and Dev menu › Motif cold start.
   onWorkspaceReady: () => void;
 }
 
@@ -518,6 +524,36 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     revealExportedFile,
   } = useExportFlow({ previewRef, proxyStateRef, decodeProbeMemo });
 
+  // Mirror main's `exportJobs.isActive()`: includes an export awaiting retry of
+  // its final save (`onRetry`), because main still refuses project switches.
+  const exportActive =
+    exportState !== null &&
+    exportState.kind !== "complete" &&
+    (exportState.kind !== "error" || Boolean(exportState.onRetry));
+
+  const refreshProjectsList = useCallback(() => {
+    setProjectsRefreshKey((n) => n + 1);
+  }, []);
+
+  const {
+    switchingProject,
+    creatingProject,
+    newProjectOpen,
+    switchDisabled,
+    switchNotice,
+    dismissSwitchNotice,
+    handleSelectProject,
+    openNewProject,
+    closeNewProject,
+    handleNewProjectCreated,
+    setCreatingProject,
+  } = useProjectSwitching({
+    busy,
+    exportActive,
+    onWorkspaceReady,
+    onRefreshProjects: refreshProjectsList,
+  });
+
   // ---- Menu-bar action handlers ----
 
   const saveProjectNow = useCallback(async () => {
@@ -525,10 +561,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   }, [run]);
 
   const saveAndClose = useCallback(async () => {
-    if (busy) return;
+    if (busy || switchingProject || creatingProject) return;
     setBusy(true);
     setError(null);
     try {
+      await flushViewState();
       // Saves, and tells the backend nothing is open any more.
       await projectClose();
       onCloseProject();
@@ -544,10 +581,10 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     } finally {
       setBusy(false);
     }
-  }, [busy, onCloseProject]);
+  }, [busy, switchingProject, creatingProject, onCloseProject]);
 
   const runMotifColdStart = useCallback(() => {
-    if (busy) return;
+    if (busy || switchingProject || creatingProject) return;
     void motifColdStart({
       openFolder: async () =>
         (await invoke<{ dir: string } | null>("project_open_state"))?.dir ?? null,
@@ -568,7 +605,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     }).catch((error) => {
       console.error("[lmcut/motif-cold-start] failed:", error);
     });
-  }, [busy, onCloseProject, onWorkspaceReady]);
+  }, [busy, switchingProject, creatingProject, onCloseProject, onWorkspaceReady]);
 
   const saveProject = useCallback(async () => {
     const path = await saveDialog({
@@ -1079,12 +1116,13 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   const exportLocked =
     !summary ||
     busy ||
-    (!!exportState &&
-      exportState.kind !== "complete" &&
-      exportState.kind !== "error");
+    switchingProject ||
+    creatingProject ||
+    exportActive;
 
   const canUndo = !!summary?.history.can_undo;
   const canRedo = !!summary?.history.can_redo;
+  const appBusy = busy || switchingProject || creatingProject;
 
   useCommandProvider(
     () =>
@@ -1116,13 +1154,13 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
           openVoiceoverDialog: openVoiceoverPrompt,
         },
         {
-          busy,
+          busy: appBusy,
           canUndo,
           canRedo,
           exportLocked,
         },
       ),
-    [busy, canUndo, canRedo, exportLocked],
+    [appBusy, canUndo, canRedo, exportLocked],
   );
 
   // Project File, Edit, View, Insert, Help (and dev-only Dev) into the macOS
@@ -1225,6 +1263,9 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             collapsed={sidebarCollapsed}
             currentProjectId={summary?.project_id ?? null}
             currentProjectName={summary?.name ?? null}
+            onSelectProject={handleSelectProject}
+            onNewProject={openNewProject}
+            switchDisabled={switchDisabled}
             refreshKey={projectsRefreshKey}
           />
         </>
@@ -1378,6 +1419,18 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
           {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
           {updatesOpen && <UpdateDialog onClose={() => setUpdatesOpen(false)} />}
           {reportOpen && <DiagnosticReport onClose={() => setReportOpen(false)} />}
+          <EditorNewProjectDialog
+            open={newProjectOpen}
+            creating={creatingProject}
+            disabled={busy || switchingProject || exportActive}
+            onClose={closeNewProject}
+            onCreated={handleNewProjectCreated}
+            onBusyChange={setCreatingProject}
+          />
+          <ProjectSwitchNotice
+            notice={switchNotice}
+            onDismiss={dismissSwitchNotice}
+          />
           <ComputeJobNotice />
         </>
       }

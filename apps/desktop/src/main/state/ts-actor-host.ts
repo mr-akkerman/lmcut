@@ -472,12 +472,14 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
   // Serialize all cache-root/session changes, including Save As and Close.
   let persistenceTail: Promise<unknown> = Promise.resolve()
   const replaceWorkspace = <T>(replace: () => Promise<T>, closing = false): Promise<T> => {
+    if (!closing && quitting) return Promise.reject(new Error('LMCut is quitting'))
     deps.exportJobs?.assertWritable()
     // Invalidate immediately, before a flush or another lifecycle call yields.
     importGeneration++
     workspaceTransitions++
     deps.onWorkspaceChanging?.()
     const next = persistenceTail.then(async () => {
+      if (!closing && quitting) throw new Error('LMCut is quitting')
       importGeneration++
       deps.onWorkspaceChanging?.()
       replacing = true
@@ -504,7 +506,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         // Publish that actual replacement; failures before the swap retain the
         // old settled project, including a Close whose flush failed.
         const dir = replacementOccurred ? deps.workspaceDir() : publishedDir
-        opened = dir === null ? null : { dir }
+        opened = quitting || dir === null ? null : { dir }
         if (opened !== null) workspaceOpened()
         throw error
       }
@@ -580,8 +582,30 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
    *  then through the real path (symlinks, and on Windows and macOS the
    *  on-disk case) when the host can read it. */
   const sameFolder = (a: string, b: string): boolean => {
-    const norm = (p: string) => resolvePath(deps.realPath ? deps.realPath(p) : p)
+    const norm = (p: string) => {
+      if (!deps.realPath) return resolvePath(p)
+      try { return resolvePath(deps.realPath(p)) }
+      catch { return resolvePath(p) }
+    }
     return norm(a) === norm(b)
+  }
+  /** Editor-initiated project switch (ADR 0170): atomic `replaceWorkspace`
+   *  when targeting another folder, and a pure no-op when `dir` names the
+   *  already-open project so undo history, checkpoints, tacks, and any active
+   *  agent session survive intact. Serializes behind in-flight transitions
+   *  before deciding so a queued repeat targeting the newly opened folder stays
+   *  a no-op rather than reopening it. */
+  const switchProject = async (dir: string): Promise<{ switched: boolean }> => {
+    if (quitting) throw new Error('LMCut is quitting')
+    if (workspaceTransitions > 0) {
+      await persistenceTail
+      return switchProject(dir)
+    }
+    if (opened !== null && sameFolder(opened.dir, dir)) {
+      return { switched: false }
+    }
+    await persistence.open(dir)
+    return { switched: true }
   }
   const agentProjects: TsActorHost['projects'] = {
     shuttingDown: () => quitting,
@@ -912,7 +936,10 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         }
         return { applied, view: reviewView(includeUser) } satisfies ReviewActionResult
       }
-      case 'open': return persistence.open((args as { path: string }).path)
+      case 'open': {
+        const { path, skipIfOpen } = args as { path: string; skipIfOpen?: boolean }
+        return skipIfOpen === true ? switchProject(path) : persistence.open(path)
+      }
       case 'saveAs': return persistence.saveAs((args as { path: string }).path)
       case 'newWorkspace': return persistence.newWorkspace(args as never)
       case 'save': return persistence.save()

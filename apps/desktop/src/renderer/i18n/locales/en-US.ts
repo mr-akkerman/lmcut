@@ -3421,6 +3421,9 @@ const enUS = {
       collapse: "Collapse sidebar",
       expand: "Expand sidebar",
       toggle_hint: "{{action}} ({{key}})",
+      switch_failed_title: "Could not switch project",
+      switch_export_busy: "Finish or discard the active export before switching or creating a project.",
+      notice_dismiss: "Dismiss",
     },
     right_panel: {
       label: "Side panel",

@@ -836,6 +836,8 @@ function radioArrows(e: ReactKeyboardEvent<HTMLElement>) {
 export function NewProjectForm({
   initialFormat = null,
   disabled = false,
+  inDialog = false,
+  beforeCreate,
   onCancel,
   onCreated,
   onBusyChange,
@@ -845,6 +847,13 @@ export function NewProjectForm({
   /// Disables the form while the host runs another workspace transition
   /// (such as opening a recent or dropped project from the sidebar).
   disabled?: boolean;
+  /// True when hosted inside an `AppDialog` modal sheet over the editor: omits
+  /// the duplicate heading and lets `AppDialog` own Escape dismissal while
+  /// keeping `Mod+Enter` working inside the sheet.
+  inDialog?: boolean;
+  /// Optional hook run immediately before `projectNewWorkspace` (used by the
+  /// editor sheet to flush pending `view.json` edits before main swaps workspaces).
+  beforeCreate?: (() => Promise<void>) | undefined;
   onCancel: () => void;
   onCreated: () => void;
   /// Reports in-flight creation to the host so sibling startup actions stay
@@ -852,6 +861,7 @@ export function NewProjectForm({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const formRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const nameInputId = useId();
   const nameErrorId = useId();
@@ -986,6 +996,7 @@ export function NewProjectForm({
     setBusy(true);
     setSubmitError(null);
     try {
+      await beforeCreate?.();
       await projectNewWorkspace({
         parentFolder,
         name: name.trim(),
@@ -1004,15 +1015,23 @@ export function NewProjectForm({
       setSubmitError(describeCreateError(e, previewPath ?? "", t));
       setBusy(false);
     }
-  }, [canCreate, parentFolder, name, size.width, size.height, fps, previewPath, t, onCreated]);
+  }, [canCreate, beforeCreate, parentFolder, name, size.width, size.height, fps, previewPath, t, onCreated]);
 
-  // Handle Escape (cancel back to startup home) and Mod+Enter (create) at the
-  // window level so they keep working after SegmentedControl releases pointer
-  // focus, while yielding to fields that consumed Escape and to modal dialogs.
+  // Handle Escape (inline startup mode) and Mod+Enter (create) at the window
+  // level so they keep working after SegmentedControl releases pointer focus,
+  // while yielding to fields that consumed Escape and to stacked modal dialogs.
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.isComposing || hasOpenDialog()) return;
+      if (e.defaultPrevented || e.repeat || e.isComposing) return;
+      if (inDialog) {
+        const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"]');
+        const topDialog = dialogs.length > 0 ? dialogs.item(dialogs.length - 1) : null;
+        if (topDialog !== null && formRef.current && !topDialog.contains(formRef.current)) return;
+      } else if (hasOpenDialog()) {
+        return;
+      }
       if (
+        !inDialog &&
         e.key === "Escape" &&
         !e.metaKey &&
         !e.ctrlKey &&
@@ -1035,7 +1054,7 @@ export function NewProjectForm({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [formBusy, canCreate, onCancel, submit]);
+  }, [inDialog, formBusy, canCreate, onCancel, submit]);
 
   const orientation =
     size.width === size.height
@@ -1046,13 +1065,18 @@ export function NewProjectForm({
 
   return (
     <section
-      className="project-create"
-      aria-labelledby={titleId}
+      ref={formRef}
+      className={inDialog ? "project-create project-create--dialog" : "project-create"}
+      {...(inDialog
+        ? { "aria-label": t("new_project.title") }
+        : { "aria-labelledby": titleId })}
       data-testid="new-project-form"
     >
-      <header className="project-create-header">
-        <h1 id={titleId}>{t("new_project.title")}</h1>
-      </header>
+      {!inDialog && (
+        <header className="project-create-header">
+          <h1 id={titleId}>{t("new_project.title")}</h1>
+        </header>
+      )}
 
       <div className="project-create-grid">
         <div className="project-create-form">

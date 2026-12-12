@@ -1036,6 +1036,39 @@ html.platform-mac .perf-titlebar {
   }
 }
 
+/* Modal sheet hosting the shared NewProjectForm over the editor (ADR 0170).
+ * Uses --background so the nested --card form groups and summary preserve
+ * surface contrast, matching SettingsPanel and the inline startup view. */
+.project-create-dialog {
+  width: min(var(--dialog-width-create), calc(100vw - 32px)); /* fixed-px: viewport gutter */
+  max-height: calc(100vh - 32px); /* fixed-px: viewport gutter */
+  overflow-y: auto;
+  padding: calc(20 * var(--ui-px));
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  gap: calc(16 * var(--ui-px));
+  container-type: inline-size;
+}
+
+.project-create-dialog > header {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--ui-px));
+}
+
+.project-create-dialog > header h2 {
+  margin: 0;
+  font-size: var(--font-size-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: var(--line-height-tight);
+  color: var(--foreground);
+}
+
 
 /* --- Compact form dialog (new project, workspace name, rename, checkpoint) --- */
 

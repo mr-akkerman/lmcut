@@ -101,9 +101,18 @@ function render(err: WorkspaceError, ctx: CopyContext): string {
   return (COPY[err.error] as (e: WorkspaceError, c: CopyContext) => string)(err, ctx);
 }
 
-/// Localize a `projectOpen` rejection. Anything main could not classify falls
-/// back to the generic line — which is where a napi or fs throw lands, since
-/// neither has copy of its own.
+const EXPORT_BUSY_MESSAGE =
+  "An export is active; finish or discard it before editing or switching projects";
+
+/// True when main refused a workspace switch or creation because an export job
+/// is still active (including one awaiting retry of its final save).
+export function isExportBusyError(err: unknown): boolean {
+  return cleanIpcDetail(err) === EXPORT_BUSY_MESSAGE;
+}
+
+/// Localize a `projectOpen` / `projectSwitch` rejection. Anything main could
+/// not classify falls back to the generic line — which is where a napi or fs
+/// throw lands, since neither has copy of its own.
 export function describeOpenError(
   err: unknown,
   path: string,
@@ -111,6 +120,7 @@ export function describeOpenError(
 ): string {
   const parsed = parseWorkspaceError(err);
   if (parsed) return render(parsed, { t, path });
+  if (isExportBusyError(err)) return t("shell.sidebar.switch_export_busy");
   return t("startup.recent_open_failed", { detail: cleanIpcDetail(err) });
 }
 
@@ -123,6 +133,7 @@ export function describeCreateError(
 ): string {
   const parsed = parseWorkspaceError(err);
   if (parsed) return render(parsed, { t, path });
+  if (isExportBusyError(err)) return t("shell.sidebar.switch_export_busy");
   return t("new_project.create_failed", { detail: cleanIpcDetail(err) });
 }
 

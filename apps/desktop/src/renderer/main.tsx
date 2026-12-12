@@ -25,6 +25,7 @@ import { wireAppSettingsStream } from './settings/appSettingsStore';
 import { applyLayoutTheme } from './settings/layoutTheme';
 import { SplashScreen } from "./startup/SplashScreen";
 import { StartupScreen } from "./startup/StartupScreen";
+import { resetEditorSession } from "./state/editorSessionReset";
 import {
 startRendererInitialization,
 type StartupProgress,
@@ -84,11 +85,10 @@ if (!import.meta.env.DEV) {
   });
 }
 
-/// Top-level router. The app boots into the
-/// StartupScreen by default; once the user picks Create / Open / Recent
-/// (or the "Reopen last project on launch" auto-open fires), we flip to
-/// the editor. Reverse transition (back to startup) isn't supported yet —
-/// quitting and reopening is the natural flow.
+/// Top-level router. The app boots into StartupScreen by default; once a
+/// project is opened or created (from StartupScreen, the editor's sidebar
+/// Projects section, MCP, `lmcut://`, or reopen-on-launch), Root mounts the
+/// editor keyed by `projectEpoch` so switching projects remounts `<App>` cleanly.
 function Root() {
   // `boot`: still resolving "reopen on launch" — keep the surface blank for
   // a beat so we don't flash StartupScreen for users who *did* opt into
@@ -103,9 +103,10 @@ function Root() {
   // replay of the splash cannot unmount a live editor underneath it.
   const [splashIntroDone, setSplashIntroDone] = useState(false);
   const [editorPainted, setEditorPainted] = useState(false);
-  // Bumped when an agent opens or creates a project. It keys <App>, so an
-  // editor already on screen remounts on the new project exactly as a UI Close
-  // + Open would, and no store of the previous project survives.
+  // Bumped whenever the active workspace swaps (editor sidebar switch/create,
+  // MCP open/create, `lmcut://`, or startup entry). Keying `<App>` on it
+  // remounts the editor from scratch so no renderer store or GPU/audio resource
+  // of the previous project survives.
   const [projectEpoch, setProjectEpoch] = useState(0);
 
   useEffect(() => {
@@ -114,6 +115,7 @@ function Root() {
     let received = false;
     void listen<ProjectOpenedPayload>(PROJECT_OPENED_EVENT, () => {
       received = true;
+      resetEditorSession();
       setProjectEpoch((n) => n + 1);
       setStage("editor");
     }).then((u) => {
@@ -288,8 +290,15 @@ function Root() {
     return () => window.clearTimeout(t);
   }, []);
 
-  const onWorkspaceReady = useCallback(() => setStage("editor"), []);
-  const onCloseProject = useCallback(() => setStage("startup"), []);
+  const onWorkspaceReady = useCallback(() => {
+    resetEditorSession();
+    setProjectEpoch((n) => n + 1);
+    setStage("editor");
+  }, []);
+  const onCloseProject = useCallback(() => {
+    resetEditorSession();
+    setStage("startup");
+  }, []);
   const onSplashIntroComplete = useCallback(() => setSplashIntroDone(true), []);
   const onSplashComplete = useCallback(() => {
     setSplashVisible(false);

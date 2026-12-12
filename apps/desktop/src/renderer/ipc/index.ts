@@ -915,6 +915,17 @@ export async function projectOpen(path: string): Promise<void> {
   return invoke<void>("project_open", { path });
 }
 
+export interface ProjectSwitchResult {
+  switched: boolean;
+}
+
+/// Switch from an open project to `path` via main's atomic replacement path
+/// (ADR 0170). Returns `{ switched: false }` without flushing or reloading when
+/// `path` resolves to the project already open.
+export async function projectSwitch(path: string): Promise<ProjectSwitchResult> {
+  return invoke<ProjectSwitchResult>("project_open", { path, skipIfOpen: true });
+}
+
 /// Save the open project and tell the backend nothing is open any more, so an
 /// agent cannot keep writing into the project the user just left.
 export async function projectClose(): Promise<void> {

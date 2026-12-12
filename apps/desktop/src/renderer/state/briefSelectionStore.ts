@@ -72,6 +72,12 @@ export function useIsBriefHovered(id: string): boolean {
   return useBriefSelection(s => s.hoveredId === id)
 }
 
+export function resetBriefSelection(): void {
+  const s = useBriefSelection.getState()
+  if (s.selectedId === null && s.hoveredId === null) return
+  useBriefSelection.setState({ selectedId: null, hoveredId: null })
+}
+
 useProjectStore.subscribe((s, prev) => {
-  if (s.summary?.project_id !== prev.summary?.project_id) useBriefSelection.setState({ selectedId: null, hoveredId: null })
+  if (s.summary?.project_id !== prev.summary?.project_id) resetBriefSelection()
 })

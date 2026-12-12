@@ -4,6 +4,7 @@ import { viewStateDefaults, type ViewState } from "../../shared/view-state";
 import {
   VIEW_SAVE_DEBOUNCE_MS,
   compositionTabIntent,
+  flushViewState,
   loadViewState,
   noteTabScroll,
   noteTabZoom,
@@ -284,5 +285,67 @@ describe("view-state owner", () => {
     notePreviewRenderTarget(G2);
     vi.advanceTimersByTime(VIEW_SAVE_DEBOUNCE_MS);
     expect(ipc.viewStateSet).not.toHaveBeenCalled();
+  });
+
+  it("flushes a pending debounced write immediately before a project switch without double-writing", async () => {
+    await open();
+    noteTabZoom(ROOT, 240);
+    expect(ipc.viewStateSet).not.toHaveBeenCalled();
+
+    await flushViewState();
+    expect(ipc.viewStateSet).toHaveBeenCalledOnce();
+    expect(written()?.composition_tabs).toEqual([tab(ROOT, { px_per_sec: 240 })]);
+
+    // The cancelled debounce timer does not fire a second time after flush.
+    vi.advanceTimersByTime(VIEW_SAVE_DEBOUNCE_MS);
+    expect(ipc.viewStateSet).toHaveBeenCalledOnce();
+  });
+
+  it("awaits an already in-flight view write before resolving flushViewState", async () => {
+    await open();
+    let resolveWrite!: () => void;
+    ipc.viewStateSet.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWrite = resolve;
+        }),
+    );
+
+    noteTabZoom(ROOT, 160);
+    vi.advanceTimersByTime(VIEW_SAVE_DEBOUNCE_MS);
+    expect(ipc.viewStateSet).toHaveBeenCalledOnce();
+
+    let flushed = false;
+    const pendingFlush = flushViewState().then(() => {
+      flushed = true;
+    });
+    await Promise.resolve();
+    expect(flushed).toBe(false);
+
+    resolveWrite();
+    await pendingFlush;
+    expect(flushed).toBe(true);
+  });
+
+  it("is a no-op when clean or unloaded and swallows write errors without disarming the current project", async () => {
+    await flushViewState();
+    expect(ipc.viewStateSet).not.toHaveBeenCalled();
+
+    await open();
+    await flushViewState();
+    expect(ipc.viewStateSet).not.toHaveBeenCalled();
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      ipc.viewStateSet.mockRejectedValueOnce(new Error("disk full"));
+      noteTabZoom(ROOT, 300);
+      await expect(flushViewState()).resolves.toBeUndefined();
+      // Subsequent edits still mark dirty if the switch fails and this project stays open.
+      noteTabZoom(ROOT, 320);
+      vi.advanceTimersByTime(VIEW_SAVE_DEBOUNCE_MS);
+      expect(ipc.viewStateSet).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

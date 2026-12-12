@@ -3024,6 +3024,9 @@ const ruRU: RussianResources<Resources> = {
       collapse: "Свернуть боковую панель",
       expand: "Развернуть боковую панель",
       toggle_hint: "{{action}} ({{key}})",
+      switch_failed_title: "Не удалось переключить проект",
+      switch_export_busy: "Сначала завершите или отмените активный экспорт, прежде чем переключать или создавать проект.",
+      notice_dismiss: "Закрыть",
     },
     right_panel: {
       label: "Правая панель",
