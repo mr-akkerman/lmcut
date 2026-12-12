@@ -1265,9 +1265,14 @@
 .inspector-card-rows > .prop-field,
 .inspector-card-rows > .position-fields,
 .inspector-card-rows > .prop-retime-row,
-.inspector-card-rows > .prop-field-pair,
-.inspector-card-rows > .motif-params-frame {
+.inspector-card-rows > .prop-field-pair {
   padding-block: calc(6 * var(--ui-px));
+}
+
+/* Keep vertical spacing outside the border-box iframe so its inner viewport
+   height stays equal to the author-declared inline height. */
+.inspector-card-rows > .motif-params-frame {
+  margin-block: calc(6 * var(--ui-px));
 }
 
 .inspector-card-rows > .position-fields {

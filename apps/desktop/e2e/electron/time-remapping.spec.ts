@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
-import { launchApp, newProject, tmpDir, importAndPlaceMedia, invokeCmd, summary, driveExport } from './helpers/driver';
+import { launchApp, newProject, openInspectorTab, tmpDir, importAndPlaceMedia, invokeCmd, summary, driveExport } from './helpers/driver';
 
 const media = path.resolve(process.env.LMCUT_TEST_MEDIA || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/media'), 'test_tones_10s.m4a');
 
@@ -17,6 +17,7 @@ test('time remapping: Timing UI, undo, nested audio preparation and export', asy
     const layer = async () => (await summary(page)).tracks.flatMap(t => t.layers).find(l => l.id === layerId)!;
     const before = await layer();
     await page.evaluate(id => (window as any).__lmcutTest.revealLayer({ layerId: id }), layerId);
+    await openInspectorTab(page, 'Time');
     await page.getByRole('button', { name: 'Speed', exact: true }).click();
     const rate = page.getByRole('textbox', { name: 'Speed', exact: true });
     await expect(rate).toBeVisible();

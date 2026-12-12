@@ -41,17 +41,24 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     // A session leaves the user where they are.
     await expect(page.locator('.editing-shell')).toBeVisible()
     await expect(page.locator('.screening-shell')).toHaveCount(0)
-    // One status row: the session's reason is its live state, End beside it.
-    // Its text is the renderer having heard of the session.
+    // Session status, End work session and Unlock undo live in the header's
+    // agent pill popover (ADR 0170), while Directing's Activity tab holds the
+    // activity stream without duplicating connection chrome.
     await toScreening(page)
     await page.locator('#screening-tab-activity').click()
     await expect(agentPanel(page)).toHaveCount(1)
-    const statusRow = page.locator('.agent-status-row')
-    await expect(statusRow.getByRole('status')).toHaveText('Interview rough cut')
-    await expect(statusRow.getByRole('button', { name: 'End work session', exact: true })).toBeVisible()
+    await expect(page.locator('.agent-status-row')).toHaveCount(0)
+    const pill = page.getByTestId('agent-pill')
+    await pill.click()
+    const popover = page.getByTestId('agent-pill-popover')
+    await expect(popover).toBeVisible()
+    await expect(popover.getByTestId('agent-popover-session')).toContainText('Interview rough cut')
+    await expect(popover.getByRole('button', { name: 'End work session', exact: true })).toBeVisible()
     const first = (await snapshot()).session!
-    // The session took the undo lock with its reason; the panel offers Unlock.
-    await expect(page.locator('.agent-history-lock').getByRole('button', { name: 'Unlock undo', exact: true })).toBeVisible()
+    // The session took the undo lock with its reason; the popover offers Unlock.
+    await expect(popover.getByTestId('agent-popover-lock').getByRole('button', { name: 'Unlock undo', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
     expect((await snapshot()).session?.id).toBe(first.id)
     expect((await snapshot()).lock_reason).toBe('Interview rough cut')
     // Switching the shell mode mid-session neither ends the session nor
@@ -79,8 +86,12 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     await invokeCmd(page, 'log_clear', {})
     expect((await snapshot()).activities.length).toBe(count)
     await page.screenshot({ path: testInfo.outputPath('agent-panel-editor.png') })
-    await page.getByRole('button', { name: 'End work session', exact: true }).click()
+    await pill.click()
+    await expect(popover).toBeVisible()
+    await popover.getByRole('button', { name: 'End work session', exact: true }).click()
     await expect.poll(async () => (await snapshot()).session).toBeNull()
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
     await expect(agentPanel(page)).toHaveCount(1)
     await call('add_layers', { layers: [{ track_id: trackId, t_start_us: 0, t_end_us: 1_000_000, content: { kind: 'color', color: { r: 51, g: 102, b: 153, a: 255 } } }] })
     expect((await snapshot()).activities.at(-1)?.session_id).toBeNull()
@@ -97,9 +108,13 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     await call('begin_agent_session', { reason: 'Final review' })
     await expect.poll(async () => (await snapshot()).session?.reason).toBe('Final review')
     await expect(page.locator('.screening-shell')).toBeVisible()
-    await page.getByRole('button', { name: 'MCP service ready' }).click()
-    await expect(page.locator('.agent-connection-details')).toContainText('Panel test agent')
+    await pill.click()
+    await expect(popover).toBeVisible()
+    await expect(popover.getByTestId('agent-popover-service')).toContainText('MCP service ready')
+    await expect(popover.getByTestId('agent-popover-clients')).toContainText('Panel test agent')
     await page.screenshot({ path: testInfo.outputPath('agent-panel-view.png') })
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
     await transport.terminateSession()
     await expect.poll(async () => (await snapshot()).session).toBeNull()
     expect((await snapshot()).lock_reason).toBeNull()

@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { launchApp, newProject, importAndPlaceMedia, invokeCmd, summary, driveExport, tmpDir } from './helpers/driver'
+import { launchApp, newProject, importAndPlaceMedia, invokeCmd, openInspectorTab, summary, driveExport, tmpDir } from './helpers/driver'
 
 // Effect gates on the live compositor. Every test here is GPU-dependent, so
 // all of them are local-only (mirrors motif-export.spec.ts): the Pixi
@@ -332,8 +332,9 @@ test('effects UI: add/edit/reorder/remove a blur from the inspector panel', asyn
   }
   if (!sharp) throw new Error('text never composited (warmup failed)')
 
-  // Select the layer so the inspector renders its EffectsSection.
+  // Select the layer and open the Effects tab so the inspector renders its EffectsSection.
   await page.evaluate((id) => (window as any).__lmcutTest.revealLayer({ layerId: id }), layerId)
+  await openInspectorTab(page, 'Effects')
   // Wait for the panel to render before clicking Add (guards the selection→render race).
   await page.getByTestId('effect-add').waitFor({ state: 'visible' })
 

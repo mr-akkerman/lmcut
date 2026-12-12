@@ -184,6 +184,16 @@ export async function openPanel(page: Page, kind: string): Promise<Locator> {
   return panel
 }
 
+/** Switch Editing's clip inspector to one of its pill tabs (`Frame`, `Time`, `Audio`, `Effects`). */
+export async function openInspectorTab(
+  page: Page,
+  name: 'Frame' | 'Time' | 'Audio' | 'Effects',
+): Promise<Locator> {
+  const inspector = page.getByTestId('editing-inspector')
+  await inspector.getByRole('tab', { name, exact: true }).click()
+  return inspector
+}
+
 export interface CommandStateSnapshot {
   registered: boolean
   available: boolean

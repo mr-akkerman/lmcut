@@ -127,7 +127,7 @@ async function openParamsPage(page: Page, fontSize: number): Promise<FrameLocato
 /// outside the panel's viewport), or 'unrouted' (the pointer is over the control
 /// and the frame still doesn't see it).
 async function clickInParams(page: Page, target: Locator): Promise<void> {
-  const scroller = panelBody(page, 'attribute').locator('.editing-zone-scroll')
+  const scroller = panelBody(page, 'attribute').locator('.right-panel-body--scroll')
   await expect
     .poll(
       async () => {
@@ -279,9 +279,9 @@ test('countdown keeps the generated fallback form — no params page', async () 
     await expect(page.locator('.splash-screen')).toHaveCount(0, { timeout: 15_000 })
 
     // The generated form is live (Title Case labels off the bare prop keys).
-    // Scoped to the Props section: the layer's own name field is also called
-    // "Label", one section up.
-    const props = panelBody(page, 'attribute').getByRole('region', { name: 'Props' })
+    // Scoped to the Props card group: the layer's own name field is also called
+    // "Label", in the Clip card below.
+    const props = panelBody(page, 'attribute').getByRole('group', { name: 'Props' })
     const label = props.getByRole('textbox', { name: /^Label$/ })
     await expect(label).toBeVisible({ timeout: 30_000 })
     // No page was embedded, because countdown ships no params.html. Both paths

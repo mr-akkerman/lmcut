@@ -39,12 +39,17 @@ test('Screening offers connecting an agent, and the header copies a link to the 
     await page.getByRole('button', { name: 'Directing', exact: true }).click()
     await page.getByRole('tablist', { name: 'Briefs, versions and activity' }).getByRole('tab', { name: 'Briefs' }).click()
 
-    // No client has registered: the column says so above the briefs.
-    const connect = page.getByTestId('screening-agent-connect')
+    // No client has registered: the column omits the old banner and the
+    // header's agent pill popover offers connecting one via Settings → Agent.
+    await expect(page.getByTestId('screening-agent-connect')).toHaveCount(0)
+    await page.getByTestId('agent-pill').click()
+    const connect = page.getByTestId('agent-popover-not-connected')
     await expect(connect).toContainText('No agent connected')
     await connect.getByRole('button', { name: 'Connect an agent…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Agent connection settings' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await expect(dialog).toBeVisible()
+    await expect(dialog.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByTestId('agent-status-section')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
 

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { launchApp, newProject, importAndPlaceMedia, invokeCmd, rootSummary, driveExport, tmpDir, waitForHook } from './helpers/driver';
+import { launchApp, newProject, importAndPlaceMedia, invokeCmd, openInspectorTab, rootSummary, driveExport, tmpDir, waitForHook } from './helpers/driver';
 
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
@@ -50,6 +50,7 @@ test('highlights: picker, MCP, both directions, protected shadows, undo, save/re
     const placed = await importAndPlaceMedia(page, { mediaAbsPath: image });
     await waitForHook(page, 'revealLayer');
     await page.evaluate(id => (window as any).__lmcutTest.revealLayer({ layerId: id }), placed.layerId);
+    await openInspectorTab(page, 'Effects');
     await page.getByTestId('effect-add').click();
     await page.getByTestId('effect-pick-highlights').click();
     await expect.poll(async () => (await layer(page, placed.layerId)).effects.length).toBe(1);

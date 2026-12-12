@@ -200,14 +200,18 @@ test('a film with no clip, no brief and no agent says what to do next', async ()
     await expect(empty).toContainText('Nothing to watch yet')
     await expect(page.getByTestId('lane-no-clips')).toHaveText('No clips yet')
 
-    // No client has registered: the Activity tab says how to connect one.
+    // No client has registered: Activity stays free of connection chrome while
+    // the header's agent pill popover says how to connect one via Settings → Agent.
     const columnTabs = page.getByRole('tablist', { name: 'Briefs, versions and activity' })
     await columnTabs.getByRole('tab', { name: 'Activity' }).click()
-    const hint = page.getByTestId('agent-not-connected')
+    await expect(page.getByTestId('agent-not-connected')).toHaveCount(0)
+    await page.getByTestId('agent-pill').click()
+    const hint = page.getByTestId('agent-popover-not-connected')
     await expect(hint).toContainText('No agent connected')
     await hint.getByRole('button', { name: 'Connect an agent…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Agent connection settings' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await expect(dialog).toBeVisible()
+    await expect(dialog.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
 

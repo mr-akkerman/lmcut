@@ -83,7 +83,7 @@ test('primary selection remains visible over clip thumbnails', async ({}, testIn
     for (const linked of [false, true]) {
       if (linked) await invokeCmd(page, 'links_create', { layerIds: [a.layerId, b.layerId] })
       await first.click({ position: { x: 80, y: 12 } })
-      await expect(page.locator('.attribute-panel').getByLabel('Label', { exact: true })).toHaveValue('Clip A')
+      await expect(page.getByTestId('editing-inspector').getByLabel('Label', { exact: true })).toHaveValue('Clip A')
       await page.screenshot({ path: testInfo.outputPath(`primary-a-${linked ? 'linked' : 'multi'}.png`) })
       expect(await paintedSelectionRows(second, secondaryColor)).toBeGreaterThan(0)
       expect(await paintedSelectionRows(first, primaryColor)).toBeGreaterThanOrEqual((await paintedSelectionRows(second, secondaryColor)) + 1)
@@ -94,7 +94,7 @@ test('primary selection remains visible over clip thumbnails', async ({}, testIn
       try { expect(await paintedSelectionRows(first, primaryColor)).toBe(0) }
       finally { await outline.evaluate(el => { el.style.visibility = '' }) }
       await second.click({ position: { x: 80, y: 12 } })
-      await expect(page.locator('.attribute-panel').getByLabel('Label', { exact: true })).toHaveValue('Clip B')
+      await expect(page.getByTestId('editing-inspector').getByLabel('Label', { exact: true })).toHaveValue('Clip B')
       await page.screenshot({ path: testInfo.outputPath(`primary-b-${linked ? 'linked' : 'multi'}.png`) })
       expect(await paintedSelectionRows(first, secondaryColor)).toBeGreaterThan(0)
       expect(await paintedSelectionRows(second, primaryColor)).toBeGreaterThanOrEqual((await paintedSelectionRows(first, secondaryColor)) + 1)
