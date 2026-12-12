@@ -70,7 +70,11 @@ test('nested video rates produce the same exported frames as the equivalent flat
     const baseline = path.join(folder, 'flat.mp4');
     const nested = path.join(folder, 'nested.mp4');
     const run = async (outputAbsPath: string) => {
-      const result = await driveExport(page, { outputAbsPath, settings: { includeVideo: true, includeAudio: false } }, { hook: 'exportTimeline' });
+      // LANDMINE: encode both legs in software — macOS VideoToolbox produces
+      // different bitstreams for identical frames while other parallel encode
+      // sessions share the hardware (SSIM 0.92–0.97 vs 1.0 alone), so `auto`
+      // compares encoder load instead of the retimed composite.
+      const result = await driveExport(page, { outputAbsPath, settings: { includeVideo: true, includeAudio: false, hwAccel: 'software' } }, { hook: 'exportTimeline' });
       expect(result.done.ok, JSON.stringify(result)).toBe(true);
     };
     await run(baseline);
