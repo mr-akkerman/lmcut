@@ -37,7 +37,7 @@ test('Screening offers connecting an agent, and the header copies a link to the 
     })
 
     await page.getByRole('button', { name: 'Directing', exact: true }).click()
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Briefs' }).click()
+    await page.getByRole('tablist', { name: 'Briefs, versions and activity' }).getByRole('tab', { name: 'Briefs' }).click()
 
     // No client has registered: the column says so above the briefs.
     const connect = page.getByTestId('screening-agent-connect')
