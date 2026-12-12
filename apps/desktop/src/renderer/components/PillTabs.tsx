@@ -450,10 +450,15 @@ export function PillTabs<T extends string = string>({
             }}
             onClick={(event) => {
               if (isTabDisabled) return;
+              // Release mouse focus BEFORE notifying the owner: moving focus to
+              // the enclosing focus region fires `focusin` synchronously, and
+              // `useFocusRegions` reads `data-focus-region-instance` off the DOM
+              // (still the outgoing tab until React commits), which would revert
+              // a composition switch if focus moved afterwards.
+              blurAfterMouseActivation(event);
               if (tab.value !== value) {
                 onValueChange(tab.value);
               }
-              blurAfterMouseActivation(event);
             }}
             {...(!trailingAction && safeDataAttributes
               ? (safeDataAttributes as unknown as HTMLAttributes<HTMLButtonElement>)

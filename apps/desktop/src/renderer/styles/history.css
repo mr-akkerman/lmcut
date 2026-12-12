@@ -74,11 +74,15 @@
   list-style: none;
 }
 
+/* Two-row grid fits the 240 px default drawer (`EDITING_ZONE_BOUNDS.drawer`):
+   row 1 carries actor, ellipsized label and clock; row 2 right-aligns Restore
+   and Delete so neither button clips past the card edge. */
 .history-checkpoint-row {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: calc(6 * var(--ui-px));
+  column-gap: calc(6 * var(--ui-px));
+  row-gap: calc(4 * var(--ui-px));
   padding: calc(4 * var(--ui-px)) calc(6 * var(--ui-px));
   border-radius: var(--radius-control);
   transition: background var(--transition-fast);
@@ -88,10 +92,36 @@
   background: var(--hover-neutral);
 }
 
+.history-checkpoint-row > .history-row-actor {
+  grid-column: 1;
+  grid-row: 1;
+}
+
 .history-checkpoint-label {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.history-checkpoint-row > .history-row-time {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.history-checkpoint-restore {
+  grid-column: 1 / 3;
+  grid-row: 2;
+  justify-self: end;
+}
+
+.history-checkpoint-delete {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
 }
 
 /* Delete confirmation — the `settings-panel` skin MediaPool's remove-media

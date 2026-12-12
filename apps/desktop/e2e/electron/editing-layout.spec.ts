@@ -141,6 +141,7 @@ test('Editing zone bounds fit 1440 × 900 with sidebar, drawer and inspector, an
 
     // Select a clip so sidebar, library drawer, preview, inspector and timeline
     // are all mounted together.
+    await expect(page.locator('.splash-screen')).toHaveCount(0, { timeout: 15_000 })
     await page.locator(`.editing-timeline [data-layer-id="${clipId}"]`).click()
     await expect(page.getByTestId('editing-drawer-panel')).toBeVisible()
     await expect(page.getByTestId('editing-inspector')).toBeVisible()
@@ -171,6 +172,13 @@ test('Editing zone bounds fit 1440 × 900 with sidebar, drawer and inspector, an
     await expect
       .poll(async () => Math.abs(Number(await inspectorSplitter.getAttribute('aria-valuemax')) - expectedInspectorMax))
       .toBeLessThanOrEqual(1)
+
+    // Wait for the inspector's slide-in animation (`editing-inspector-in`) to
+    // settle so boundingBox() measures its settled layout rather than a mid-slide
+    // translateX offset past the right window edge.
+    await page.getByTestId('editing-inspector').evaluate(async (el) => {
+      await Promise.allSettled(el.getAnimations().map((a) => a.finished))
+    })
 
     // Every zone stays inside 1440 × 900 in non-overlapping order, and the
     // preview gets its full horizontal budget with an unclipped transport bar.

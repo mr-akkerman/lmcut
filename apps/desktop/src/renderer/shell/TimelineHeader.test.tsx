@@ -46,6 +46,7 @@ vi.mock("./EditingDrawer", () => ({
 
 import i18n from "../i18n";
 import { registerCommandProvider, type CommandDef } from "../commands/registry";
+import { useFocusRegions } from "../focus/useFocusRegions";
 import type { ProjectSummary, TrackSummary } from "../ipc";
 import type { PanelContracts } from "../panels/PanelBodies";
 import {
@@ -431,6 +432,59 @@ describe("Editing timeline header: composition pill tabs", () => {
 
     fireEvent.click(rootTab);
     expect(panel.getAttribute("aria-labelledby")).toBe(rootTab.id);
+  });
+
+  it("keeps composition switches and closes intact when useFocusRegions listens to focusin", () => {
+    function EditingWithFocusRegions({ summary }: { summary: ProjectSummary }) {
+      useFocusRegions();
+      return <EditingMode contracts={makeContracts(summary)} onOpenPalette={vi.fn()} />;
+    }
+
+    const summary = makeTwoGroupProject();
+    act(() => {
+      openComposition(GROUP_1, "ref-g1-a");
+    });
+
+    render(<EditingWithFocusRegions summary={summary} />);
+    const zone = document.querySelector<HTMLElement>('[data-focus-region="timeline"]')!;
+    expect(useCompositionAnchorStore.getState().focusedId).toBe(GROUP_1);
+    expect(zone.getAttribute("data-focus-region-instance")).toBe(GROUP_1);
+
+    // Mouse click on the root tab must switch focus to ROOT_ID and not revert
+    // when `blurAfterMouseActivation` focuses the timeline zone.
+    const rootTab = screen.getByRole("tab", { name: "Timeline" });
+    rootTab.focus();
+    clickWithDetail(rootTab, 1);
+    expect(useCompositionAnchorStore.getState().focusedId).toBe(ROOT_ID);
+    expect(zone.getAttribute("data-focus-region-instance")).toBe(ROOT_ID);
+    expect(document.activeElement).toBe(zone);
+
+    // Re-enter Group 1 and close it via mouse click on its close button:
+    // the closed Group must not be re-added to anchors by a stale focusin.
+    act(() => {
+      openComposition(GROUP_1, "ref-g1-a");
+    });
+    const closeIntroMouse = screen.getByRole("button", { name: "Close Intro" });
+    closeIntroMouse.focus();
+    clickWithDetail(closeIntroMouse, 1);
+    expect(useCompositionAnchorStore.getState().focusedId).toBe(ROOT_ID);
+    expect([...useCompositionAnchorStore.getState().anchors.keys()]).toEqual([ROOT_ID]);
+    expect(screen.queryByRole("tablist", { name: "Open compositions" })).toBeNull();
+    expect(document.activeElement).toBe(zone);
+
+    // Re-enter Group 1 and close the last Group via keyboard Delete:
+    // unmounting the tab strip must hand focus to the zone only after
+    // `data-focus-region-instance` updates to ROOT_ID.
+    act(() => {
+      openComposition(GROUP_1, "ref-g1-a");
+    });
+    const introTab = screen.getByRole("tab", { name: "Intro" });
+    introTab.focus();
+    fireEvent.keyDown(introTab, { key: "Delete" });
+    expect(useCompositionAnchorStore.getState().focusedId).toBe(ROOT_ID);
+    expect([...useCompositionAnchorStore.getState().anchors.keys()]).toEqual([ROOT_ID]);
+    expect(screen.queryByRole("tablist", { name: "Open compositions" })).toBeNull();
+    expect(document.activeElement).toBe(zone);
   });
 });
 

@@ -459,6 +459,8 @@ function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts;
   const rootId = props.summary?.root_id ?? null;
   const timelinePanelId = useId();
   const compositionTabsIdPrefix = `${timelinePanelId}-comp`;
+  const zoneRef = useRef<HTMLElement | null>(null);
+  const pendingZoneFocusRef = useRef(false);
 
   // The project's remembered Group tabs come back once its root is known.
   useEffect(() => {
@@ -467,8 +469,21 @@ function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts;
 
   const id = comp?.id ?? null;
   const hasCompositionTabs = anchors.size >= 2 && props.summary !== null;
+
+  // Hand focus to the timeline zone AFTER React commits the updated
+  // `data-focus-region-instance` attribute when the tab strip unmounts while
+  // holding focus (the last Group closed or was undone, ADR 0041). Focusing
+  // inside the child unmount cleanup would run before the `<section>` attribute
+  // updates and let `useFocusRegions` re-focus the closed Group.
+  useLayoutEffect(() => {
+    if (!pendingZoneFocusRef.current) return;
+    pendingZoneFocusRef.current = false;
+    zoneRef.current?.focus({ preventScroll: true });
+  }, [id, hasCompositionTabs]);
+
   return (
     <section
+      ref={zoneRef}
       className="editing-zone editing-timeline"
       aria-label={t("shell.zone.timeline")}
       tabIndex={-1}
@@ -487,6 +502,7 @@ function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts;
           focusedId={id}
           idPrefix={compositionTabsIdPrefix}
           panelId={timelinePanelId}
+          pendingZoneFocusRef={pendingZoneFocusRef}
         />
         <SelectionBar />
       </div>
@@ -533,11 +549,13 @@ function CompositionTabs({
   focusedId,
   idPrefix,
   panelId,
+  pendingZoneFocusRef,
 }: {
   summary: ProjectSummary | null;
   focusedId: string | null;
   idPrefix: string;
   panelId: string;
+  pendingZoneFocusRef: RefObject<boolean>;
 }) {
   const anchors = useCompositionAnchorStore((s) => s.anchors);
   if (anchors.size < 2 || summary === null) return null;
@@ -547,6 +565,7 @@ function CompositionTabs({
       focusedId={focusedId}
       idPrefix={idPrefix}
       panelId={panelId}
+      pendingZoneFocusRef={pendingZoneFocusRef}
     />
   );
 }
@@ -560,11 +579,13 @@ function CompositionTabStrip({
   focusedId,
   idPrefix,
   panelId,
+  pendingZoneFocusRef,
 }: {
   summary: ProjectSummary;
   focusedId: string | null;
   idPrefix: string;
   panelId: string;
+  pendingZoneFocusRef: RefObject<boolean>;
 }) {
   const { t } = useTranslation();
   const anchors = useCompositionAnchorStore((s) => s.anchors);
@@ -589,8 +610,8 @@ function CompositionTabStrip({
     }
   }, [anchors, menu]);
 
-  // Hand the keyboard to the timeline focus region if the tab strip unmounts
-  // while it owns focus (the last Group closed or was undone, ADR 0041).
+  // Defer handing the keyboard to the timeline focus region until `TimelineZone`
+  // commits the surviving composition's `data-focus-region-instance` attribute.
   useLayoutEffect(() => {
     const el = stripRef.current;
     return () => {
@@ -599,9 +620,9 @@ function CompositionTabStrip({
         Boolean(el && el.contains(document.activeElement));
       pendingCloseFocusRef.current = null;
       if (!heldFocus) return;
-      el?.closest<HTMLElement>(`[${FOCUS_REGION_ATTR}]`)?.focus({ preventScroll: true });
+      pendingZoneFocusRef.current = true;
     };
-  }, []);
+  }, [pendingZoneFocusRef]);
 
   // After closing a Group tab while other tabs remain open: keyboard closes
   // move focus to the surviving active tab, while pointer closes return focus
@@ -691,9 +712,12 @@ function CompositionTabStrip({
             className: "editing-composition-tab-close",
             onClick: (event) => {
               const keyboard = (event.nativeEvent as UIEvent).detail === 0;
+              // Release mouse focus BEFORE `close(id)` so the synchronous
+              // `focusin` fires while `data-focus-region-instance` still names
+              // the outgoing composition rather than re-opening the closed one.
+              if (!keyboard) blurAfterMouseActivation(event);
               pendingCloseFocusRef.current = keyboard ? "tab" : "region";
               close(id);
-              if (!keyboard) blurAfterMouseActivation(event);
             },
           }
         : undefined,
