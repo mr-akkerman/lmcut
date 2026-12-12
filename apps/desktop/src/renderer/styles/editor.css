@@ -407,13 +407,13 @@
 
 /* Line 1 — identity and value, and deliberately nothing else. The glyph and the
    readout are the only fixed boxes on it (13px, and 59px at the widest gain
-   value), so over the ~186px of card content the narrowest legal drawer leaves,
-   the flexible Role name still measures ~102px — near double what the longest
-   translated name needs. That margin is the whole reason the flags and the
-   reset gutter have a line of their own: back here they take 72px with their
-   gaps, the name is down to ~30px and ellipsizes, and the implied-mute badge on
-   top of that overflows the card in exactly the state the badge exists to
-   explain. */
+   value), so over the ~159px of card content the narrowest legal drawer leaves
+   beside a scrollbar, the flexible Role name still measures ~76px — room for
+   the longest translated name without ellipsis. That margin is the whole reason
+   the flags and the reset gutter have a line of their own: back here they take
+   72px with their gaps, leaving no room for the name, and the implied-mute
+   badge on top of that overflows the card in exactly the state the badge exists
+   to explain. */
 .mixer-card-head {
   display: flex;
   align-items: center;

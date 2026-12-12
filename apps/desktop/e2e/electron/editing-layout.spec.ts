@@ -5,6 +5,12 @@
 // Reset layout takes it back to the defaults.
 import { expect, test, type Page } from '@playwright/test'
 
+import {
+  EDITING_ZONE_BOUNDS,
+  SPLITTER_KEY_STEP,
+  SPLITTER_THICKNESS,
+} from '../../src/renderer/shell/editingLayoutModel'
+import { LAYOUT_MINIMUM_WINDOW, LAYOUT_THEMES } from '../../src/shared/layout-theme'
 import { invokeCmd, launchApp, newProject, rootSummary, tmpDir, viewMenuRow } from './helpers/driver'
 
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
@@ -108,5 +114,149 @@ test('the Editing layout: zones, tools, inspector on selection, Briefs row, pers
     await expect(splitter).not.toHaveAttribute('aria-valuenow', String(timelineSize))
   } finally {
     await second.app.close()
+  }
+})
+
+test('Editing zone bounds fit 1440 × 900 with sidebar, drawer and inspector, and widen preview on sidebar collapse', async () => {
+  const { app, page } = await launchApp()
+  const viewport = await page.context().newCDPSession(page)
+  try {
+    await newProject(page, { parentFolder: tmpDir('lmcut-editing-bounds-'), name: 'editing-bounds', canvas: CANVAS })
+    const root = await rootSummary<Root>(page)
+    const aRoll = root.tracks.find((t) => t.role === 'a-roll')!
+    const clipId = await invokeCmd<string>(page, 'add_color_layer', { trackId: aRoll.id, tStartUs: 0, durationUs: 2_000_000, color: RED })
+
+    await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '1080p-standard')
+    const deviceScaleFactor = await page.evaluate(() => window.devicePixelRatio)
+    const defaultWindow = LAYOUT_THEMES['1080p-standard'].window
+    await viewport.send('Emulation.setDeviceMetricsOverride', {
+      width: defaultWindow.width,
+      height: defaultWindow.height,
+      mobile: false,
+      deviceScaleFactor,
+    })
+    await expect
+      .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]))
+      .toEqual([defaultWindow.width, defaultWindow.height])
+
+    // Select a clip so sidebar, library drawer, preview, inspector and timeline
+    // are all mounted together.
+    await page.locator(`.editing-timeline [data-layer-id="${clipId}"]`).click()
+    await expect(page.getByTestId('editing-drawer-panel')).toBeVisible()
+    await expect(page.getByTestId('editing-inspector')).toBeVisible()
+
+    const drawerSplitter = page.getByRole('separator', { name: 'Resize the panels' })
+    const inspectorSplitter = page.getByRole('separator', { name: 'Resize the inspector' })
+    const timelineSplitter = page.getByRole('separator', { name: 'Resize the timeline' })
+
+    // Defaults land cleanly without clamping, and splitter max bounds honour
+    // the preview floor after both splitters.
+    await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.drawer.defaultSize))
+    await expect(drawerSplitter).toHaveAttribute('aria-valuemin', String(EDITING_ZONE_BOUNDS.drawer.min))
+    await expect(inspectorSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.inspector.defaultSize))
+    await expect(inspectorSplitter).toHaveAttribute('aria-valuemin', String(EDITING_ZONE_BOUNDS.inspector.min))
+    await expect(timelineSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.timeline.defaultSize))
+    await expect(timelineSplitter).toHaveAttribute('aria-valuemin', String(EDITING_ZONE_BOUNDS.timeline.min))
+
+    const shellBox = await box(page, '.editing-shell')
+    const expectedDrawerMax = Math.round(
+      shellBox.width - SPLITTER_THICKNESS * 2 - EDITING_ZONE_BOUNDS.inspector.min - EDITING_ZONE_BOUNDS.drawer.otherMin,
+    )
+    const expectedInspectorMax = Math.round(
+      shellBox.width - SPLITTER_THICKNESS * 2 - EDITING_ZONE_BOUNDS.drawer.defaultSize - EDITING_ZONE_BOUNDS.inspector.otherMin,
+    )
+    await expect
+      .poll(async () => Math.abs(Number(await drawerSplitter.getAttribute('aria-valuemax')) - expectedDrawerMax))
+      .toBeLessThanOrEqual(1)
+    await expect
+      .poll(async () => Math.abs(Number(await inspectorSplitter.getAttribute('aria-valuemax')) - expectedInspectorMax))
+      .toBeLessThanOrEqual(1)
+
+    // Every zone stays inside 1440 × 900 in non-overlapping order, and the
+    // preview gets its full horizontal budget with an unclipped transport bar.
+    const sidebarBox = await box(page, '[data-testid="shell-sidebar"]')
+    const drawerBox = await box(page, '[data-testid="editing-drawer-panel"]')
+    const previewBox = await box(page, '.editing-preview')
+    const inspectorBox = await box(page, '[data-testid="editing-inspector"]')
+    const timelineBox = await box(page, '.editing-timeline')
+
+    expect(sidebarBox.x).toBeGreaterThanOrEqual(0)
+    expect(sidebarBox.x + sidebarBox.width).toBeLessThanOrEqual(drawerBox.x + 1)
+    expect(drawerBox.x + drawerBox.width).toBeLessThanOrEqual(previewBox.x + 1)
+    expect(previewBox.x + previewBox.width).toBeLessThanOrEqual(inspectorBox.x + 1)
+    expect(inspectorBox.x + inspectorBox.width).toBeLessThanOrEqual(defaultWindow.width + 1)
+    expect(previewBox.y + previewBox.height).toBeLessThanOrEqual(timelineBox.y + 1)
+    expect(timelineBox.y + timelineBox.height).toBeLessThanOrEqual(defaultWindow.height + 1)
+
+    const expectedPreview =
+      shellBox.width -
+      EDITING_ZONE_BOUNDS.drawer.defaultSize -
+      EDITING_ZONE_BOUNDS.inspector.defaultSize -
+      SPLITTER_THICKNESS * 2
+    expect(previewBox.width).toBeGreaterThanOrEqual(EDITING_ZONE_BOUNDS.inspector.otherMin)
+    expect(Math.abs(previewBox.width - expectedPreview)).toBeLessThanOrEqual(2)
+
+    const transportFit = await page.locator('.editing-preview .preview-transport').evaluate((el) => {
+      const host = el.closest('.editing-preview')!.getBoundingClientRect()
+      const bar = el.getBoundingClientRect()
+      const palette = el.querySelector('.editing-palette')?.getBoundingClientRect() ?? null
+      return {
+        overflow: el.scrollWidth - el.clientWidth,
+        rightDelta: bar.right - host.right,
+        paletteRightDelta: palette ? palette.right - host.right : null,
+      }
+    })
+    expect(transportFit.overflow).toBeLessThanOrEqual(1)
+    expect(transportFit.rightDelta).toBeLessThanOrEqual(1)
+    expect(transportFit.paletteRightDelta).not.toBeNull()
+    expect(transportFit.paletteRightDelta!).toBeLessThanOrEqual(1)
+
+    // Shrinking the drawer via keyboard stops cleanly at its floor.
+    const stepsToFloor =
+      Math.ceil((EDITING_ZONE_BOUNDS.drawer.defaultSize - EDITING_ZONE_BOUNDS.drawer.min) / SPLITTER_KEY_STEP) + 1
+    await drawerSplitter.focus()
+    for (let i = 0; i < stepsToFloor; i++) {
+      await page.keyboard.press('ArrowLeft')
+    }
+    await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.drawer.min))
+
+    // Reset back to defaults before checking sidebar collapse.
+    await viewMenuRow(page, 'Reset layout')
+    await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.drawer.defaultSize))
+
+    // Collapsing the floating sidebar hands its freed width straight to the
+    // preview while drawer and inspector keep their sizes.
+    const sidebarBefore = await box(page, '[data-testid="shell-sidebar"]')
+    const previewBefore = await box(page, '.editing-preview')
+    await page.getByTestId('shell-sidebar-toggle').click()
+    await expect(page.getByTestId('shell-sidebar')).toHaveAttribute('data-collapsed', '')
+    const sidebarAfter = await box(page, '[data-testid="shell-sidebar"]')
+    const freed = sidebarBefore.width - sidebarAfter.width
+    expect(freed).toBeGreaterThan(0)
+    await expect
+      .poll(async () => Math.abs((await box(page, '.editing-preview')).width - (previewBefore.width + freed)))
+      .toBeLessThanOrEqual(2)
+    await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.drawer.defaultSize))
+    await expect(inspectorSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.inspector.defaultSize))
+
+    // At the minimum window width with the sidebar expanded, drawer and
+    // inspector clamp cleanly to their floors and preview stays positive.
+    await page.getByTestId('shell-sidebar-toggle').click()
+    await expect(page.getByTestId('shell-sidebar')).not.toHaveAttribute('data-collapsed', '')
+    await viewport.send('Emulation.setDeviceMetricsOverride', {
+      width: LAYOUT_MINIMUM_WINDOW.width,
+      height: LAYOUT_MINIMUM_WINDOW.height,
+      mobile: false,
+      deviceScaleFactor,
+    })
+    await expect
+      .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]))
+      .toEqual([LAYOUT_MINIMUM_WINDOW.width, LAYOUT_MINIMUM_WINDOW.height])
+    await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.drawer.min))
+    await expect(inspectorSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.inspector.min))
+    await expect.poll(async () => (await box(page, '.editing-preview')).width).toBeGreaterThan(0)
+  } finally {
+    await viewport.detach()
+    await app.close()
   }
 })

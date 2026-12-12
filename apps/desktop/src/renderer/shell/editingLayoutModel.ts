@@ -1,6 +1,8 @@
-// The geometry of Editing's fixed layout (ADR 0169): which zones have a
-// splitter, their defaults and floors in baseline UI px, and how a stored size
-// is fitted to the room the window has now. Pure; `EditingMode.tsx` draws.
+// The geometry of Editing's fixed layout (ADR 0169, ADR 0170): which zones have
+// a splitter, their defaults and floors in baseline UI px, how fixed top-row
+// tracks (splitters and a collapsed inspector rail) come out of the window's
+// room, and how a stored size is fitted to what remains. Pure; `EditingMode.tsx`
+// draws.
 //
 // Sizes are stored in shell.json in baseline px (`ShellZoneGeometry.size`), so
 // a layout-theme change rescales them instead of leaving them at the old
@@ -28,24 +30,81 @@ export interface ZoneBounds {
   otherMin: number;
 }
 
-/** Floors follow what the zone's content needs to stay usable: the inspector
- *  its field column, the preview a picture with its transport, the timeline
- *  the ruler, the fixed rows and one track. */
+/** Floors follow what each zone's content needs inside the sidebar-framed
+ *  window (ADR 0170): the inspector holds its four compact pill tabs and field
+ *  column, the drawer holds a media row and a mixer card whose Role name stays
+ *  whole beside a classic scrollbar (Windows, most Linux), the preview keeps a
+ *  picture with its transport, and the timeline keeps the ruler, the fixed rows
+ *  and one track. Defaults leave the preview ~648 baseline px at 1440 × 900
+ *  with the sidebar, drawer and inspector all expanded. */
 export const EDITING_ZONE_BOUNDS: Readonly<Record<keyof typeof EDITING_ZONES, ZoneBounds>> = {
-  inspector: { defaultSize: 320, min: 240, otherMin: 320 },
+  inspector: { defaultSize: 300, min: 240, otherMin: 320 },
   timeline: { defaultSize: 300, min: 180, otherMin: 180 },
-  // The drawer's floor holds a media tile row and a mixer card whose Role
-  // name stays whole where the card list's scrollbar takes width (Windows,
-  // most Linux); its other side is the preview, with the inspector's room
-  // already taken out.
-  drawer: { defaultSize: 280, min: 240, otherMin: 320 },
+  drawer: { defaultSize: 240, min: 220, otherMin: 320 },
 };
 
 /** A splitter's thickness, in baseline px (`.editing-splitter`). */
 export const SPLITTER_THICKNESS = 6;
 
+/** Width of a collapsed `RightPanel` rail (`.right-panel--collapsed`), in
+ *  baseline px. */
+export const INSPECTOR_COLLAPSED_WIDTH = 40;
+
 /** One arrow-key press on a splitter, in baseline px. */
 export const SPLITTER_KEY_STEP = 16;
+
+export type InspectorVisibility = "closed" | "collapsed" | "expanded";
+
+/** Baseline px height shared by `.editing-top` and `.editing-timeline` after
+ *  taking out the horizontal timeline splitter. Returns `0` while unmeasured
+ *  (`height <= 0`), and at least `1` once measured so `useZone` fits against
+ *  the zone's floor rather than falling back to `defaultSize`. */
+export function timelineRoomHeight(height: number): number {
+  if (height <= 0) return 0;
+  return Math.max(1, height - SPLITTER_THICKNESS);
+}
+
+/** Baseline px claimed by non-resizable horizontal tracks in `.editing-top`
+ *  (visible splitters and a collapsed inspector rail). */
+export function editingTopFixedWidth(
+  drawerOpen: boolean,
+  inspector: InspectorVisibility,
+): number {
+  return (
+    (drawerOpen ? SPLITTER_THICKNESS : 0) +
+    (inspector === "expanded"
+      ? SPLITTER_THICKNESS
+      : inspector === "collapsed"
+        ? INSPECTOR_COLLAPSED_WIDTH
+        : 0)
+  );
+}
+
+/** Baseline px room for fitting Editing's drawer (drawer + preview), after
+ *  removing fixed top-row tracks and reserving the expanded inspector's floor.
+ *  Returns `0` while unmeasured (`width <= 0`). */
+export function drawerRoomWidth(
+  width: number,
+  inspector: InspectorVisibility,
+): number {
+  if (width <= 0) return 0;
+  const fixed = editingTopFixedWidth(true, inspector);
+  const reserved = inspector === "expanded" ? EDITING_ZONE_BOUNDS.inspector.min : 0;
+  return Math.max(1, width - fixed - reserved);
+}
+
+/** Baseline px room for fitting Editing's expanded inspector (inspector +
+ *  preview), after removing fixed top-row tracks and the open drawer's current
+ *  width. Returns `0` while unmeasured (`width <= 0`). */
+export function inspectorRoomWidth(
+  width: number,
+  drawerOpen: boolean,
+  drawerSize: number,
+): number {
+  if (width <= 0) return 0;
+  const fixed = editingTopFixedWidth(drawerOpen, "expanded");
+  return Math.max(1, width - fixed - (drawerOpen ? drawerSize : 0));
+}
 
 /** The size the zone shows: the stored one (or the default), held between the
  *  zone's floor and what the room leaves after the other zone's floor. When

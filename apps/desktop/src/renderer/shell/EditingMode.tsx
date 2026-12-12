@@ -94,8 +94,12 @@ import { Timeline } from "../timeline/Timeline";
 import { anchorEntryLabel, compositionPathText, timelineTabLabel } from "./timelineTabName";
 import { DrawerPanel } from "./EditingDrawer";
 import {
+  drawerRoomWidth,
   EDITING_ZONE_BOUNDS,
   EDITING_ZONES,
+  inspectorRoomWidth,
+  timelineRoomHeight,
+  type InspectorVisibility,
 } from "./editingLayoutModel";
 import { restoreMaximizedZone, useMaximizedZone } from "./editingZones";
 import { RightPanel } from "./RightPanel";
@@ -109,9 +113,6 @@ import {
   useRightPanelCollapsed,
   useShell,
 } from "./shellStore";
-
-/** Baseline px width of a collapsed `RightPanel` rail (`.right-panel--collapsed`). */
-const INSPECTOR_COLLAPSED_WIDTH = 40;
 
 export interface EditingModeProps {
   /** What App lends the zones and the drawer's panels. */
@@ -179,24 +180,25 @@ export const EditingMode = forwardRef(function EditingMode(
   const showInspector = inspectorOpen && shows("attribute");
   const showSplitters = maxShown === null;
 
-  const timeline = useEditingZone("timeline", room.height);
-  // The top row is the open library column (when expanded), the preview and
-  // the inspector. The drawer is fitted first, leaving the inspector its
-  // floor (or collapsed rail width), and the inspector takes what the drawer
-  // leaves; either way the preview keeps its.
-  const inspectorReserved = !inspectorOpen
-    ? 0
+  const inspectorVisibility: InspectorVisibility = !inspectorOpen
+    ? "closed"
     : inspectorCollapsed
-      ? INSPECTOR_COLLAPSED_WIDTH
-      : EDITING_ZONE_BOUNDS.inspector.min;
+      ? "collapsed"
+      : "expanded";
+  const timeline = useEditingZone("timeline", timelineRoomHeight(room.height));
+  // The top row is the open library column (when expanded), the preview and
+  // the inspector. Splitters and a collapsed inspector rail are taken out
+  // first; the drawer is fitted next (reserving the expanded inspector's
+  // floor), and the inspector takes what the drawer leaves so the preview
+  // keeps its floor on both sides.
   const drawer = useEditingZone(
     "drawer",
-    room.width > 0 ? room.width - inspectorReserved : 0,
+    drawerRoomWidth(room.width, inspectorVisibility),
     "before",
   );
   const inspector = useEditingZone(
     "inspector",
-    room.width > 0 ? room.width - (drawerOpen ? drawer.size : 0) : 0,
+    inspectorRoomWidth(room.width, drawerOpen, drawer.size),
   );
 
   // The preview overlays read a cached canvas box (`preview/layoutRectCache.ts`);
