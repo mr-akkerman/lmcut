@@ -1,16 +1,19 @@
-// Screening («Режиссура», UI word Directing; ADR 0169, ADR 0170): the player,
-// the lane strip under it, the persistent inline brief bar below the strip and
-// the collapsible right panel with Briefs, Versions and Activity pill tabs
-// (`RightPanel`). One fixed layout owned by this file; the App frame around it
-// owns the floating sidebar, the header, the dialogs and the status bar.
+// Screening («Режиссура», UI word Directing; ADR 0169, ADR 0170): the rounded
+// player with its transport row (`ScreeningTransport`), the single-card lane
+// strip under it (`ScreeningLanes`), the persistent inline brief bar below the
+// strip and the collapsible right panel with Briefs, Versions and Activity pill
+// tabs (`RightPanel`). One fixed layout owned by this file; the App frame
+// around it owns the floating sidebar, the header, the dialogs and the status
+// bar.
 //
 // The player is THE player surface while Screening is up: the Editing preview
 // is unmounted with Editing, so there is still one decode session. It shows
 // the root and the brief marks (`PreviewSurface`'s `screening`), with the
-// film's timecode under it (`ScreeningTimecode`); the lane strip is
-// `ScreeningLanes`, the Briefs tab `BriefColumn`, the Versions tab
-// `VersionsColumn`. With no agent connected, Briefs and Versions open on the
-// way to connect one: a brief waits for an agent that is not there.
+// transport row and film timecode under it (`ScreeningTransport`,
+// `ScreeningTimecode`); the lane strip is `ScreeningLanes`, the Briefs tab
+// `BriefColumn`, the Versions tab `VersionsColumn`. With no agent connected,
+// Briefs and Versions open on the way to connect one: a brief waits for an
+// agent that is not there.
 import { forwardRef, useLayoutEffect, useMemo, useRef, type ForwardedRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PillTabItem } from '../components/PillTabs'
@@ -25,7 +28,7 @@ import { RightPanel } from './RightPanel'
 import { ScreeningBriefBar } from './ScreeningBriefBar'
 import { ScreeningLanes } from './ScreeningLanes'
 import { ScreeningReviewFooter } from './ScreeningReviewFooter'
-import { ScreeningTimecode } from './ScreeningTimecode'
+import { ScreeningTransport } from './ScreeningTransport'
 import { VersionsColumn } from './VersionsColumn'
 import { SCREENING_COMPOSER_HEIGHT, SCREENING_ZONE_BOUNDS, SCREENING_ZONES } from './screeningLayoutModel'
 import { SPLITTER_THICKNESS } from './editingLayoutModel'
@@ -78,11 +81,12 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
     [t],
   )
   // The player's overlays read a cached canvas box; the strip resizing, the
-  // composer changing height, or the right panel collapsing/expanding is a
-  // relayout no canvas observer catches ahead of the next frame.
+  // composer changing height, the right panel collapsing/expanding, the stage
+  // resizing, or the transport row mounting/unmounting is a relayout no canvas
+  // observer catches ahead of the next frame.
   useLayoutEffect(() => {
     bumpPreviewLayoutEpoch()
-  }, [lanes.size, scale, columnCollapsed, composerHeight])
+  }, [lanes.size, scale, columnCollapsed, composerHeight, room.width, room.height, hasContent])
   return (
     <div
       ref={rootRef}
@@ -100,7 +104,7 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
             {...(previewDecodableOf ? { previewDecodableOf } : {})}
           />
         </div>
-        {hasContent && <ScreeningTimecode />}
+        {hasContent && <ScreeningTransport hasContent={hasContent} />}
       </section>
       <div className="screening-lanes-splitter">
         <Splitter zone={lanes} axis="y" label={t('shell.zone.lanes_splitter')} />

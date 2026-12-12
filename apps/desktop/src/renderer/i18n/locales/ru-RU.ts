@@ -3064,6 +3064,9 @@ const ruRU: RussianResources<Resources> = {
         copy_frame: "Скопировать кадр для агента",
       },
     },
+    transport: {
+      label: "Управление плеером",
+    },
     timecode: {
       label: "Таймкод фильма",
       current: "Плейхед",

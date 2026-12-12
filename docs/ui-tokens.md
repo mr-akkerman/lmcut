@@ -77,7 +77,7 @@ the selected outline of a question row or the border of an agent's checkpoint
 (45% mixed into `--border-soft`), and Versions' line saying Restore is
 unavailable while an agent session holds the history. The lane strip's Changes
 row uses the review hues; its selected range is `--review-focus` (12% fill, 60%
-hairline); its playhead is `--color-red-500`, as on the timeline.
+hairline); its playhead is `--ring`.
 
 One-off categorical palettes (log category pills, kind badges, motif status
 badges) may stay literal or use the pinned `--color-*` shades; promote to a role

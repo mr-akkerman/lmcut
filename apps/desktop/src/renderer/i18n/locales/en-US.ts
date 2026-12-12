@@ -3463,6 +3463,9 @@ const enUS = {
         copy_frame: "Copy this frame for the agent",
       },
     },
+    transport: {
+      label: "Player transport",
+    },
     timecode: {
       label: "Film timecode",
       current: "Playhead",

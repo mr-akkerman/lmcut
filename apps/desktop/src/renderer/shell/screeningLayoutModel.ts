@@ -18,4 +18,4 @@ export const SCREENING_ZONE_BOUNDS: Readonly<Record<keyof typeof SCREENING_ZONES
 
 /** Fallback height of the inline brief bar slot below the lane strip before
  *  ResizeObserver measures it, in baseline px. */
-export const SCREENING_COMPOSER_HEIGHT = 58
+export const SCREENING_COMPOSER_HEIGHT = 72

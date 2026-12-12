@@ -506,7 +506,7 @@ function Lanes({ root }: { root: CompositionSummary }) {
         </div>
         <SelectedRange root={root} at={at} width={width} />
         <RangeBar root={root} extentUs={extentUs} at={at} width={width} />
-        <AgentPlayhead root={root} at={at} width={width} />
+        <AgentPlayhead root={root} extentUs={extentUs} at={at} width={width} />
         <UserPlayhead root={root} extentUs={extentUs} at={at} />
       </div>
       {menu && <LaneContextMenu at={menu} onClose={() => setMenu(null)} />}
@@ -864,9 +864,10 @@ function UserPlayhead({ root, extentUs, at }: { root: CompositionSummary; extent
 /** The agent's playhead and focus span on the root (ADR 0167): `working`
  *  full, `viewing` dimmed, `idle` not drawn. */
 function AgentPlayhead({
-  root, at, width,
+  root, extentUs, at, width,
 }: {
   root: CompositionSummary;
+  extentUs: number;
   at: (us: number) => string;
   width: (a: number, b: number) => string;
 }) {
@@ -896,7 +897,13 @@ function AgentPlayhead({
         style={{ left: at(mark.t_us) }}
       >
         <span className="agent-playhead-line" />
-        <span className="screening-lane-agent-tag" aria-hidden="true">{name}</span>
+        <span
+          className="screening-lane-agent-tag"
+          data-edge={laneEdge(laneFraction(mark.t_us, extentUs))}
+          aria-hidden="true"
+        >
+          {name}
+        </span>
       </span>
     </>
   );
