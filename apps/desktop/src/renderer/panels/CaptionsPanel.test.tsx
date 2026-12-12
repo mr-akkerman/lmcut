@@ -264,34 +264,40 @@ describe("CaptionsPanel", () => {
     ]);
     await i18n.changeLanguage("en-US");
 
-    render(<CaptionPanel onMutated={async () => {}} onActivateCue={ignoreCueActivation} />);
+    try {
+      render(<CaptionPanel onMutated={async () => {}} onActivateCue={ignoreCueActivation} />);
 
-    const allTab = screen.getByRole("tab", { name: "All tracks" });
-    const track2Tab = screen.getByRole("tab", { name: "Caption 2" });
-    const panel = screen.getByRole("tabpanel");
-    expect(allTab.getAttribute("aria-controls")).toBe(panel.id);
-    expect(panel.getAttribute("aria-labelledby")).toBe(allTab.id);
+      const allTab = screen.getByRole("tab", { name: "All tracks" });
+      const track2Tab = screen.getByRole("tab", { name: "Captions 2" });
+      const panel = screen.getByRole("tabpanel");
+      expect(allTab.getAttribute("aria-controls")).toBe(panel.id);
+      expect(panel.getAttribute("aria-labelledby")).toBe(allTab.id);
 
-    // Selecting the empty second track with an empty search box shows the track-empty copy.
-    fireEvent.click(track2Tab);
-    expect(panel.getAttribute("aria-labelledby")).toBe(track2Tab.id);
-    expect(screen.getByText("No captions on this track.")).toBeTruthy();
+      // Selecting the empty second track with an empty search box shows the track-empty copy.
+      fireEvent.click(track2Tab);
+      expect(panel.getAttribute("aria-labelledby")).toBe(track2Tab.id);
+      expect(screen.getByText("No captions on this track.")).toBeTruthy();
 
-    // Switching to Russian localizes the track-empty copy too.
-    await act(async () => {
-      await i18n.changeLanguage("ru-RU");
-    });
-    expect(screen.getByText("На этой дорожке нет субтитров.")).toBeTruthy();
+      // Switching to Russian localizes the track-empty copy too.
+      await act(async () => {
+        await i18n.changeLanguage("ru-RU");
+      });
+      expect(screen.getByText("На этой дорожке нет субтитров.")).toBeTruthy();
 
-    // Typing a non-matching search query still reports the search miss with the query.
-    await act(async () => {
-      await i18n.changeLanguage("en-US");
-    });
-    fireEvent.click(screen.getByRole("tab", { name: "All tracks" }));
-    fireEvent.change(screen.getByLabelText("Filter captions…"), {
-      target: { value: "missing" },
-    });
-    expect(screen.getByText("No captions match “missing”.")).toBeTruthy();
+      // Typing a non-matching search query still reports the search miss with the query.
+      await act(async () => {
+        await i18n.changeLanguage("en-US");
+      });
+      fireEvent.click(screen.getByRole("tab", { name: "All tracks" }));
+      fireEvent.change(screen.getByLabelText("Filter captions…"), {
+        target: { value: "missing" },
+      });
+      expect(screen.getByText("No captions match “missing”.")).toBeTruthy();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("en-US");
+      });
+    }
   });
 });
 

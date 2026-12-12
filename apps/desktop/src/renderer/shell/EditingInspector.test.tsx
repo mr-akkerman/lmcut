@@ -464,7 +464,7 @@ describe("Editing clip inspector on RightPanel", () => {
     expect(shellCss).toMatch(/\.editing-inspector\.right-panel\s*\{[^}]*background:\s*var\(--background\)/);
   });
 
-  it("opens the framed inspector without nested landmarks for transitions, media items, and Media Pool groups", async () => {
+  it("opens the framed inspector without nested landmarks for transitions, media items, and Media Pool groups", () => {
     const mediaItem: MediaSummary = {
       id: "media-1",
       label: "clip.mp4",

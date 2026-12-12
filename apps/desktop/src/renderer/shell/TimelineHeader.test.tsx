@@ -376,6 +376,7 @@ describe("Editing timeline header: composition pill tabs", () => {
 
     // Right-clicking Group 2 and clicking "Close Group 2" must hand focus to the
     // timeline zone rather than trapping ArrowLeft/ArrowRight inside the tablist.
+    group2Tab.focus();
     fireEvent.contextMenu(group2Tab);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Close Group 2" }));
     await act(async () => {
@@ -426,10 +427,10 @@ describe("Editing timeline header: composition pill tabs", () => {
     expect(panel.classList.contains("timeline")).toBe(true);
     expect(rootTab.getAttribute("aria-controls")).toBe(panel.id);
     expect(introTab.getAttribute("aria-controls")).toBe(panel.id);
-    expect(panel.getAttribute("aria-labelledby")).toBe(rootTab.id);
-
-    fireEvent.click(introTab);
     expect(panel.getAttribute("aria-labelledby")).toBe(introTab.id);
+
+    fireEvent.click(rootTab);
+    expect(panel.getAttribute("aria-labelledby")).toBe(rootTab.id);
   });
 });
 
