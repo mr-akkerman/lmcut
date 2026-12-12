@@ -504,6 +504,7 @@ export function PillTabs<T extends string = string>({
         return (
           <span
             key={tab.value}
+            role="presentation"
             className={cn("app-pill-tab-item", tab.className)}
             data-value={tab.value}
             {...(isSelected ? { "data-active": "" } : {})}
@@ -517,6 +518,7 @@ export function PillTabs<T extends string = string>({
               type="button"
               className={cn("app-pill-tab-action", trailingAction.className)}
               disabled={isActionDisabled}
+              tabIndex={isActionDisabled ? -1 : tab.value === effectiveTabStop ? 0 : -1}
               {...(actionLabel ? { "aria-label": actionLabel } : {})}
               {...(actionTitle ? { title: actionTitle } : {})}
               {...(trailingAction.testId !== undefined

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, fireEvent } from "@testing-library/react";
-import "../i18n";
+import i18n from "../i18n";
 import { CaptionPanel } from "./CaptionPanel";
 import { useProjectStore } from "../state/projectStore";
 
@@ -255,6 +255,43 @@ describe("CaptionsPanel", () => {
     expect(screen.getByDisplayValue("Restored")).toBeTruthy();
     expect((screen.getByLabelText("Font size (px)") as HTMLInputElement).value).toBe("72");
     expect((screen.getByLabelText("Outline width (px), 0 for none") as HTMLInputElement).value).toBe("5");
+  });
+
+  it("shows a track-empty message instead of a blank search miss when filtering to an empty caption track, and wires tabpanel ARIA", async () => {
+    apply([
+      captionTrack("t1", [textLayer("L1", 1_000_000, "Hello")]),
+      captionTrack("t2", []),
+    ]);
+    await i18n.changeLanguage("en-US");
+
+    render(<CaptionPanel onMutated={async () => {}} onActivateCue={ignoreCueActivation} />);
+
+    const allTab = screen.getByRole("tab", { name: "All tracks" });
+    const track2Tab = screen.getByRole("tab", { name: "Caption 2" });
+    const panel = screen.getByRole("tabpanel");
+    expect(allTab.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(allTab.id);
+
+    // Selecting the empty second track with an empty search box shows the track-empty copy.
+    fireEvent.click(track2Tab);
+    expect(panel.getAttribute("aria-labelledby")).toBe(track2Tab.id);
+    expect(screen.getByText("No captions on this track.")).toBeTruthy();
+
+    // Switching to Russian localizes the track-empty copy too.
+    await act(async () => {
+      await i18n.changeLanguage("ru-RU");
+    });
+    expect(screen.getByText("На этой дорожке нет субтитров.")).toBeTruthy();
+
+    // Typing a non-matching search query still reports the search miss with the query.
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "All tracks" }));
+    fireEvent.change(screen.getByLabelText("Filter captions…"), {
+      target: { value: "missing" },
+    });
+    expect(screen.getByText("No captions match “missing”.")).toBeTruthy();
   });
 });
 

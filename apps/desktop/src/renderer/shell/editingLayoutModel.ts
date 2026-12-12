@@ -40,7 +40,7 @@ export interface ZoneBounds {
 export const EDITING_ZONE_BOUNDS: Readonly<Record<keyof typeof EDITING_ZONES, ZoneBounds>> = {
   inspector: { defaultSize: 300, min: 240, otherMin: 320 },
   timeline: { defaultSize: 300, min: 180, otherMin: 180 },
-  drawer: { defaultSize: 240, min: 220, otherMin: 320 },
+  drawer: { defaultSize: 240, min: 240, otherMin: 320 },
 };
 
 /** A splitter's thickness, in baseline px (`.editing-splitter`). */

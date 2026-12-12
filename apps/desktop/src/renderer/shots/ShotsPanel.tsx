@@ -14,7 +14,7 @@
 // clicking clips is the highest-frequency gesture in the app, and the floor scan
 // is a whole-source decode. `shotsStore.ts` is where that rule is enforced.
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { Checkbox } from "@base-ui/react/checkbox";
@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { AppCheckbox } from "../components/AppCheckbox";
 import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
 import { AppNumberField } from "../components/AppNumberField";
-import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { formatMediaDuration, formatTimecode } from "../frames";
 import {
   getMediaFrame,
@@ -1213,6 +1213,9 @@ type ShotFilter = "all" | "kept" | "flagged";
 
 export function ShotsPanel() {
   const { t } = useTranslation();
+  const filterIdBase = useId();
+  const filterTabsId = `${filterIdBase}-filter`;
+  const filterPanelId = `${filterIdBase}-panel`;
   const ordinals = useGroupOrdinals();
   const subject = useShotSubject();
   const [shotFilter, setShotFilter] = useState<ShotFilter>("all");
@@ -1488,6 +1491,8 @@ export function ShotsPanel() {
         <div className="library-filter-bar shots-filter-bar">
           <PillTabs
             size="compact"
+            idPrefix={filterTabsId}
+            panelId={filterPanelId}
             value={shotFilter}
             onValueChange={setShotFilter}
             ariaLabel={t("shots_panel.filter_label")}
@@ -1495,29 +1500,40 @@ export function ShotsPanel() {
           />
         </div>
       )}
-      <ul className="shots-list" data-testid="shots-list">
-        {visibleRows.map((row) => (
-          <ShotRowView
-            key={row.srcStartUs}
-            row={row}
-            mediaId={clip.media_id}
-            fpsNum={composition.fps_num}
-            fpsDen={composition.fps_den}
-            onActivate={onActivate}
-            threshold={threshold}
-            describeBlocker={describeBlocker}
-            onDescribe={onDescribe}
-          />
-        ))}
-      </ul>
-      {rows.length === 0 ? (
-        // A scanned source with no interior candidate above the threshold is
-        // one shot, or none once the window closes over it — the honest answer,
-        // not a failure, and the sentence says which.
-        <p className="shots-empty">{t("shots_panel.no_shots")}</p>
-      ) : visibleRows.length === 0 ? (
-        <p className="shots-empty">{t("shots_panel.filter_empty")}</p>
-      ) : null}
+      <div
+        className="shots-results"
+        {...(rows.length > 0
+          ? {
+              id: filterPanelId,
+              role: "tabpanel" as const,
+              "aria-labelledby": pillTabId(filterTabsId, shotFilter),
+            }
+          : {})}
+      >
+        <ul className="shots-list" data-testid="shots-list">
+          {visibleRows.map((row) => (
+            <ShotRowView
+              key={row.srcStartUs}
+              row={row}
+              mediaId={clip.media_id}
+              fpsNum={composition.fps_num}
+              fpsDen={composition.fps_den}
+              onActivate={onActivate}
+              threshold={threshold}
+              describeBlocker={describeBlocker}
+              onDescribe={onDescribe}
+            />
+          ))}
+        </ul>
+        {rows.length === 0 ? (
+          // A scanned source with no interior candidate above the threshold is
+          // one shot, or none once the window closes over it — the honest answer,
+          // not a failure, and the sentence says which.
+          <p className="shots-empty">{t("shots_panel.no_shots")}</p>
+        ) : visibleRows.length === 0 ? (
+          <p className="shots-empty">{t("shots_panel.filter_empty")}</p>
+        ) : null}
+      </div>
     </div>
   );
 }

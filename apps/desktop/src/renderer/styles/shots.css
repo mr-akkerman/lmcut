@@ -30,6 +30,13 @@
   color: var(--foreground);
 }
 
+.shots-results {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+  min-width: 0;
+}
+
 /* The three sentences that are not a row list: what to select, what has not
    been analyzed, and a scanned source with no shots in the window. */
 .shots-empty {

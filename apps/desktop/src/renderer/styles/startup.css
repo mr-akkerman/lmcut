@@ -739,68 +739,104 @@ html.platform-mac .perf-titlebar {
   pointer-events: none;
 }
 
-/* --- New project: form on the left, the canvas it will make on the right --- */
+/* --- New project: inline in the content pane — form cards left, summary right --- */
 
-.project-create-panel {
-  width: min(var(--dialog-width-create), calc(100vw - calc(32 * var(--ui-px))));
-  max-height: calc(100vh - calc(48 * var(--ui-px)));
-  overflow-y: auto;
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-modal);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(300 * var(--ui-px));
-  grid-template-rows: auto 1fr;
-}
-
-/* The title heads the form column; the summary runs the dialog's full height. */
-.project-create-panel > header {
-  grid-column: 1;
-  grid-row: 1;
-  padding: calc(22 * var(--ui-px)) calc(26 * var(--ui-px)) 0;
-}
-
-.project-create-panel h2 {
-  margin: 0;
-  font-size: var(--font-size-display);
-  font-weight: 700;
-}
-
-.project-create {
-  display: contents;
-}
-
-.project-create-form {
-  grid-column: 1;
-  grid-row: 2;
+.project-create-page {
+  width: min(calc(1040 * var(--ui-px)), 100%);
+  margin: 0 auto;
+  padding: calc(36 * var(--ui-px)) calc(36 * var(--ui-px)) calc(28 * var(--ui-px));
   display: flex;
   flex-direction: column;
-  gap: calc(18 * var(--ui-px));
-  padding: calc(18 * var(--ui-px)) calc(26 * var(--ui-px)) calc(24 * var(--ui-px));
+  gap: calc(20 * var(--ui-px));
   min-width: 0;
 }
 
-.project-create-field {
-  display: flex;
-  flex-direction: column;
-  gap: calc(6 * var(--ui-px));
+.project-create-page > .startup-error {
+  margin: 0;
 }
 
-.project-create-label {
-  font-size: var(--font-size-caption);
-  color: var(--muted-foreground);
-  font-weight: 500;
+.project-create {
+  display: flex;
+  flex-direction: column;
+  gap: calc(20 * var(--ui-px));
+  min-width: 0;
+}
+
+.project-create-header h1 {
+  margin: 0;
+  font-size: var(--font-size-hero);
+  font-weight: 700;
+  line-height: var(--line-height-tight);
+  color: var(--foreground);
+}
+
+.project-create-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(300 * var(--ui-px));
+  gap: calc(20 * var(--ui-px));
+  align-items: stretch;
+  min-width: 0;
+}
+
+.project-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--ui-px));
+  min-width: 0;
+}
+
+.project-create-card .app-input {
+  background: var(--surface-sunken);
+  border-color: var(--border);
+}
+
+.project-create-card .app-input:focus {
+  border-color: var(--ring);
+}
+
+.project-create-card .app-input--invalid {
+  border-color: var(--destructive);
+}
+
+.project-create-name-control {
+  flex: 0 1 calc(320 * var(--ui-px));
+  width: min(calc(320 * var(--ui-px)), 100%);
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(4 * var(--ui-px));
 }
 
 .project-create-name {
-  font-size: var(--font-size-heading);
+  font-size: var(--font-size-label);
+  padding: calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
+}
+
+.project-create-size-control {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(4 * var(--ui-px));
+}
+
+.project-create-location-row .app-card-row-hint {
+  overflow: hidden;
+}
+
+.project-create-folder-path {
+  display: block;
+  min-width: 0;
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .project-create-formats {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: calc(8 * var(--ui-px));
+  width: 100%;
 }
 
 .project-create-format {
@@ -809,7 +845,7 @@ html.platform-mac .perf-titlebar {
   align-items: center;
   gap: calc(6 * var(--ui-px));
   padding: calc(10 * var(--ui-px)) calc(4 * var(--ui-px));
-  background: var(--card);
+  background: var(--surface-raised);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-card);
   color: var(--foreground);
@@ -820,7 +856,7 @@ html.platform-mac .perf-titlebar {
 
 .project-create-format:hover:not(:disabled) {
   border-color: var(--border);
-  background: var(--surface-raised);
+  background: var(--hover-neutral-strong);
 }
 
 .project-create-format:focus-visible {
@@ -845,105 +881,51 @@ html.platform-mac .perf-titlebar {
   height: calc(40 * var(--ui-px));
 }
 
-.project-create-seg {
-  display: inline-flex;
-  flex-wrap: wrap;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  overflow: hidden;
-  align-self: flex-start;
-}
-
-.project-create-seg > button {
-  min-width: calc(48 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
-  background: var(--secondary);
-  border: none;
-  border-right: 1px solid var(--border);
-  color: var(--foreground);
-  font-size: var(--font-size-body);
+.project-create-res-seg,
+.project-create-rate-seg {
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.project-create-seg > button:last-child {
-  border-right: none;
-}
-
-.project-create-seg > button:hover:not(:disabled):not(.is-on) {
-  background: var(--accent);
-}
-
-.project-create-seg > button:focus-visible {
-  outline: none;
-  box-shadow: inset var(--focus-ring);
-}
-
-.project-create-seg > button.is-on {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  flex-wrap: wrap;
 }
 
 .project-create-rates {
-  display: flex;
-  align-items: center;
-  gap: calc(10 * var(--ui-px));
   flex-wrap: wrap;
+  gap: calc(8 * var(--ui-px));
 }
 
 .project-create-more {
-  padding: calc(4 * var(--ui-px)) calc(6 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(8 * var(--ui-px));
   background: transparent;
   border: none;
   border-radius: var(--radius-control);
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
   cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.project-create-more:hover {
+.project-create-more:hover:not(:disabled) {
   color: var(--foreground);
   background: var(--hover-neutral);
 }
 
-.project-create-location {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(6 * var(--ui-px)) calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
-  background: var(--card);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
-  color: var(--muted-foreground);
+.project-create-more:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
-.project-create-location .new-project-folder-path {
-  flex: 1;
-  padding: 0;
-  background: none;
-  border: none;
-  font-family: inherit;
-  min-width: 0;
-  color: var(--foreground);
-  font-size: var(--font-size-body);
-  direction: rtl;
-  text-align: left;
-  unicode-bidi: plaintext;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.project-create-more:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .project-create-summary {
-  grid-column: 2;
-  grid-row: 1 / 3;
   display: flex;
   flex-direction: column;
   gap: calc(12 * var(--ui-px));
-  padding: calc(18 * var(--ui-px)) calc(22 * var(--ui-px)) calc(22 * var(--ui-px));
+  padding: calc(18 * var(--ui-px)) calc(20 * var(--ui-px)) calc(20 * var(--ui-px));
   background: var(--card);
-  border-left: 1px solid var(--border-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
   min-width: 0;
 }
 
@@ -1000,24 +982,57 @@ html.platform-mac .perf-titlebar {
   display: flex;
   justify-content: flex-end;
   gap: calc(8 * var(--ui-px));
+  flex-wrap: wrap;
 }
 
-@media (max-width: 760px) {
-  .project-create-panel {
+/* Adapt the inline two-column layout to the content column width (sidebar
+ * expanded/collapsed and scaled themes such as 4K Relaxed in narrow viewports). */
+@container (max-width: 48rem) {
+  .project-create-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
-  }
-
-  .project-create-summary {
-    grid-column: 1;
-    grid-row: 3;
-    border-left: none;
-    border-top: 1px solid var(--border-soft);
   }
 
   .project-create-stage {
     aspect-ratio: auto;
     height: calc(140 * var(--ui-px));
+  }
+}
+
+@container (max-width: 36rem) {
+  .project-create-page {
+    padding: calc(24 * var(--ui-px)) calc(20 * var(--ui-px));
+  }
+
+  .project-create-card > .app-card-row:not(.app-card-row--stacked) {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: calc(8 * var(--ui-px));
+    padding: calc(10 * var(--ui-px)) 0;
+  }
+
+  .project-create-card > .app-card-row:not(.app-card-row--stacked) > .app-card-row-copy {
+    flex: 0 0 auto;
+  }
+
+  .project-create-card > .app-card-row:not(.app-card-row--stacked) > .app-card-row-control {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .project-create-name-control {
+    width: 100%;
+  }
+
+  .project-create-size-control {
+    align-items: flex-start;
+  }
+}
+
+@container (max-width: 28rem) {
+  .project-create-formats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

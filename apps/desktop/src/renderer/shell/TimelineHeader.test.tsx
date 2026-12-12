@@ -362,6 +362,75 @@ describe("Editing timeline header: composition pill tabs", () => {
     expect(screen.queryByRole("tablist", { name: "Open compositions" })).toBeNull();
     expect(document.activeElement).toBe(zone);
   });
+
+  it("keeps focus in the timeline zone when closing a Group tab from a mouse context menu, and returns focus to the surviving tab for keyboard closes and Delete", async () => {
+    const summary = makeTwoGroupProject();
+    act(() => {
+      openComposition(GROUP_1, "ref-g1-a");
+      openComposition(GROUP_2, "ref-g2");
+    });
+
+    render(<EditingMode contracts={makeContracts(summary)} onOpenPalette={vi.fn()} />);
+    const zone = document.querySelector<HTMLElement>('[data-focus-region="timeline"]')!;
+    const group2Tab = screen.getByRole("tab", { name: "Group 2" });
+
+    // Right-clicking Group 2 and clicking "Close Group 2" must hand focus to the
+    // timeline zone rather than trapping ArrowLeft/ArrowRight inside the tablist.
+    fireEvent.contextMenu(group2Tab);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Close Group 2" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("tab", { name: "Group 2" })).toBeNull();
+    expect(document.activeElement).toBe(zone);
+
+    // Reopen Group 2, open its menu via Shift+F10, and close it: keyboard close
+    // moves focus to the surviving active tab.
+    act(() => {
+      openComposition(GROUP_2, "ref-g2");
+    });
+    const reopenedG2 = screen.getByRole("tab", { name: "Group 2" });
+    reopenedG2.focus();
+    fireEvent.keyDown(reopenedG2, { key: "F10", shiftKey: true });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Close Group 2" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("tab", { name: "Group 2" })).toBeNull();
+    const survivingActive = screen.getByRole("tab", { name: "Timeline" });
+    expect(survivingActive.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(survivingActive);
+
+    // Pressing Delete on a focused Group tab closes it directly and focuses the surviving tab.
+    act(() => {
+      openComposition(GROUP_2, "ref-g2");
+    });
+    const deletableG2 = screen.getByRole("tab", { name: "Group 2" });
+    deletableG2.focus();
+    fireEvent.keyDown(deletableG2, { key: "Delete" });
+    expect(screen.queryByRole("tab", { name: "Group 2" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Timeline" }));
+  });
+
+  it("wires composition tabs to the timeline section as a WAI-ARIA tabpanel while a Group is open", () => {
+    const summary = makeTwoGroupProject();
+    act(() => {
+      openComposition(GROUP_1, "ref-g1-a");
+    });
+
+    render(<EditingMode contracts={makeContracts(summary)} onOpenPalette={vi.fn()} />);
+    const rootTab = screen.getByRole("tab", { name: "Timeline" });
+    const introTab = screen.getByRole("tab", { name: "Intro" });
+    const panel = screen.getByRole("tabpanel");
+
+    expect(panel.classList.contains("timeline")).toBe(true);
+    expect(rootTab.getAttribute("aria-controls")).toBe(panel.id);
+    expect(introTab.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(rootTab.id);
+
+    fireEvent.click(introTab);
+    expect(panel.getAttribute("aria-labelledby")).toBe(introTab.id);
+  });
 });
 
 describe("SelectionBar segmented strip behavior", () => {

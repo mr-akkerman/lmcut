@@ -1174,6 +1174,7 @@ const enUS = {
     groups_rename_confirm: "Rename",
   },
   preview: {
+    transport_label: "Preview transport",
     edit_text: "Edit text",
     empty_hint: "Add a clip to start the preview",
     preparing: "Preparing preview…",
@@ -2741,6 +2742,7 @@ const enUS = {
     search_placeholder: "Filter captions…",
     clear_search: "Clear filter",
     no_matches: "No captions match “{{query}}”.",
+    track_empty: "No captions on this track.",
     filter_track_label: "Filter captions by track",
     filter_all_tracks: "All tracks",
   },

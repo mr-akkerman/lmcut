@@ -290,10 +290,11 @@ describe("Editing transport tools segmented control", () => {
     expect(textEl.getAttribute("title")).toBe(`${i18n.t("actions.select_text_tool")} (T)`);
     expect(textEl.getAttribute("aria-keyshortcuts")).toBe("T");
 
-    // Switching locale updates the radiogroup and segment labels in place.
+    // Switching locale updates the transport toolbar, radiogroup and segment labels in place.
     await act(async () => {
       await i18n.changeLanguage("ru-RU");
     });
+    expect(transport.getAttribute("aria-label")).toBe("Управление превью");
     expect(segment.getAttribute("aria-label")).toBe("Инструменты");
     expect(bladeEl.getAttribute("aria-label")).toBe(i18n.t("actions.toggle_blade_mode"));
     expect(bladeEl.getAttribute("title")).toBe(`${i18n.t("actions.toggle_blade_mode")} (C)`);

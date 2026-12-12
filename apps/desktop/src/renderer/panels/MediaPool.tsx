@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -43,7 +43,7 @@ import {
 } from "../timeline/mediaDrag";
 import { AppDialog } from "../components/AppDialog";
 import { AppInput } from "../components/AppInput";
-import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { Button } from "../components/ui/button";
 import {
   type MediaPoolLayout,
@@ -267,6 +267,9 @@ export function MediaPool({
   onImportMedia: () => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
+  const filterIdBase = useId();
+  const filterTabsId = `${filterIdBase}-kind`;
+  const filterPanelId = `${filterIdBase}-panel`;
   const [query, setQuery] = useState("");
   const layout = useMediaPoolLayout();
   // Groups live on the whole composition set, not on the media list this Panel
@@ -582,13 +585,20 @@ export function MediaPool({
       <div className="library-filter-bar media-pool-filters">
         <PillTabs
           size="compact"
+          idPrefix={filterTabsId}
+          panelId={filterPanelId}
           value={effectiveKindFilter}
           onValueChange={setKindFilter}
           ariaLabel={t("media_pool.filter_kind_label")}
           tabs={kindTabs}
         />
       </div>
-      <div className="media-pool-inner">
+      <div
+        className="media-pool-inner"
+        id={filterPanelId}
+        role="tabpanel"
+        aria-labelledby={pillTabId(filterTabsId, effectiveKindFilter)}
+      >
         {visible.length === 0 ? (
           <p className="placeholder">
             {/* Distinguish an empty pool, an empty kind slice, "everything is

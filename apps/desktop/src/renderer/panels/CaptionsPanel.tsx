@@ -11,7 +11,7 @@
 // Each caption cue is a first-class Text Layer built by `apply_subtitles` (a
 // pooled subtitle document) or `apply_transcripts` (a transcription).
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { tryMutate } from "../errors/tryMutate";
 import { useOpenComposition } from "../state/projectStore";
@@ -19,7 +19,7 @@ import { AppColorField, hexToRgba, rgbaToHex } from "../components/AppColorField
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
 import { CardGroup, CardGroupRow } from "../components/CardGroup";
-import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { TextCorrectionDialog } from "../speech/TextCorrectionDialog";
 import { Button } from "../components/ui/button";
 import { useProjectStore } from "../state/projectStore";
@@ -157,6 +157,9 @@ function ApplyingStatus() {
 
 export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: CaptionPanelProps) {
   const { t } = useTranslation();
+  const trackFilterIdBase = useId();
+  const trackTabsId = `${trackFilterIdBase}-tracks`;
+  const trackPanelId = `${trackFilterIdBase}-panel`;
   const comp = useOpenComposition();
   const projectId = useProjectStore(s => s.summary?.project_id);
   const [correctionProject, setCorrectionProject] = useState<string | null>(null);
@@ -332,6 +335,8 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
             <div className="library-filter-bar captions-track-filter">
               <PillTabs
                 size="compact"
+                idPrefix={trackTabsId}
+                panelId={trackPanelId}
                 value={effectiveTrackFilter}
                 onValueChange={setTrackFilter}
                 ariaLabel={t("captions.filter_track_label")}
@@ -358,20 +363,37 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
       )}
       {cues.length === 0 ? (
         <p className="placeholder">{t("captions.empty")}</p>
-      ) : visibleCues.length === 0 ? (
-        <p className="placeholder">{t("captions.no_matches", { query: trimmedQuery })}</p>
       ) : (
-        <ul className="captions-list">
-          {visibleCues.map((cue) => (
-            <CaptionCueRow
-              key={cue.layer.id}
-              cue={cue}
-              selected={cue.layer.id === selectedLayerId}
-              onActivate={activateCue}
-              onCommit={commitText}
-            />
-          ))}
-        </ul>
+        <div
+          className="captions-results"
+          {...(trackTabs.length > 0
+            ? {
+                id: trackPanelId,
+                role: "tabpanel" as const,
+                "aria-labelledby": pillTabId(trackTabsId, effectiveTrackFilter),
+              }
+            : {})}
+        >
+          {visibleCues.length === 0 ? (
+            <p className="placeholder">
+              {trimmedQuery !== ""
+                ? t("captions.no_matches", { query: trimmedQuery })
+                : t("captions.track_empty")}
+            </p>
+          ) : (
+            <ul className="captions-list">
+              {visibleCues.map((cue) => (
+                <CaptionCueRow
+                  key={cue.layer.id}
+                  cue={cue}
+                  selected={cue.layer.id === selectedLayerId}
+                  onActivate={activateCue}
+                  onCommit={commitText}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </section>
   );

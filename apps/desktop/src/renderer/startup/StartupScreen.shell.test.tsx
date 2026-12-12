@@ -215,9 +215,13 @@ describe("StartupScreen on the shared shell", () => {
     await waitFor(() => expect(mocks.projectOpen).toHaveBeenCalledWith("/home/u/Videos/Reel"));
     expect(onReady).toHaveBeenCalledTimes(2);
 
-    // Clicking New project opens the form dialog.
+    // Clicking New project renders the form inline in the content pane (no modal dialog).
     await user.click(newRow);
-    expect(await screen.findByRole("dialog", { name: "New project" })).toBeTruthy();
+    const content = screen.getByTestId("shell-content");
+    expect(await within(content).findByTestId("new-project-form")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull();
+    expect(newRow.hasAttribute("data-active")).toBe(true);
+    expect(newRow.getAttribute("aria-current")).toBe("page");
   });
 
   it("omits the sidebar Recents section when there are no recent projects yet", async () => {

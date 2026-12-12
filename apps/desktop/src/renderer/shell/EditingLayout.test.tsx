@@ -433,12 +433,12 @@ describe("EditingMode splitter budgets", () => {
       String(room.height - SPLITTER_THICKNESS - EDITING_ZONE_BOUNDS.timeline.otherMin),
     );
 
-    // Stepping drawer left clamps at drawer.min (below defaultSize).
+    // Stepping drawer right widens it, then stepping left clamps cleanly at drawer.min.
+    fireEvent.keyDown(drawerSplitter, { key: "ArrowRight" });
+    const widened = EDITING_ZONE_BOUNDS.drawer.defaultSize + SPLITTER_KEY_STEP;
+    expect(drawerSplitter.getAttribute("aria-valuenow")).toBe(String(widened));
     const stepsToFloor =
-      Math.ceil(
-        (EDITING_ZONE_BOUNDS.drawer.defaultSize - EDITING_ZONE_BOUNDS.drawer.min) /
-          SPLITTER_KEY_STEP,
-      ) + 1;
+      Math.ceil((widened - EDITING_ZONE_BOUNDS.drawer.min) / SPLITTER_KEY_STEP) + 1;
     for (let i = 0; i < stepsToFloor; i++) {
       fireEvent.keyDown(drawerSplitter, { key: "ArrowLeft" });
     }

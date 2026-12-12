@@ -16,13 +16,13 @@
 // anchoring effort began from — a mark inside a Group invisible from the root,
 // merely in a list instead of on a lane.
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
 import { useTranslation } from "react-i18next";
 import { Anchor, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { AppColorField, hexToRgba } from "../components/AppColorField";
 import { AppInput } from "../components/AppInput";
-import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { tryMutate } from "../errors/tryMutate";
 import { formatTimecode, formatWallClock } from "../frames";
 import {
@@ -481,6 +481,9 @@ type MarkerFilter = "all" | "anchored" | "free" | "hibernating";
 
 export function MarkerPanel() {
   const { t } = useTranslation();
+  const filterIdBase = useId();
+  const filterTabsId = `${filterIdBase}-filter`;
+  const filterPanelId = `${filterIdBase}-panel`;
   const summary = useProjectSummary();
   const ordinals = useGroupOrdinals();
   const [filter, setFilter] = useState<MarkerFilter>("all");
@@ -539,6 +542,8 @@ export function MarkerPanel() {
         <div className="library-filter-bar marker-filter-bar">
           <PillTabs
             size="compact"
+            idPrefix={filterTabsId}
+            panelId={filterPanelId}
             value={effectiveFilter}
             onValueChange={setFilter}
             ariaLabel={t("marker_panel.filter_label")}
@@ -546,24 +551,35 @@ export function MarkerPanel() {
           />
         </div>
       )}
-      {effectiveFilter !== "all" && visibleSections.length === 0 ? (
-        <p className="library-empty">{t("marker_panel.filter_empty")}</p>
-      ) : (
-        visibleSections.map((section) => (
-          <MarkerSectionView
-            key={section.id}
-            section={section}
-            collapsed={collapsed.has(section.id)}
-            onToggle={() =>
-              setCollapsed((prev) => {
-                const next = new Set(prev);
-                if (!next.delete(section.id)) next.add(section.id);
-                return next;
-              })
+      <div
+        className="flex flex-col gap-3"
+        {...(sections.length > 0
+          ? {
+              id: filterPanelId,
+              role: "tabpanel" as const,
+              "aria-labelledby": pillTabId(filterTabsId, effectiveFilter),
             }
-          />
-        ))
-      )}
+          : {})}
+      >
+        {effectiveFilter !== "all" && visibleSections.length === 0 ? (
+          <p className="library-empty">{t("marker_panel.filter_empty")}</p>
+        ) : (
+          visibleSections.map((section) => (
+            <MarkerSectionView
+              key={section.id}
+              section={section}
+              collapsed={collapsed.has(section.id)}
+              onToggle={() =>
+                setCollapsed((prev) => {
+                  const next = new Set(prev);
+                  if (!next.delete(section.id)) next.add(section.id);
+                  return next;
+                })
+              }
+            />
+          ))
+        )}
+      </div>
     </section>
   );
 }

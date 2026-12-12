@@ -986,6 +986,7 @@ const ruRU: RussianResources<Resources> = {
     groups_rename_confirm: "Переименовать",
   },
   preview: {
+    transport_label: "Управление превью",
     edit_text: "Изменить текст",
     empty_hint: "Добавьте клип, чтобы запустить превью",
     preparing: "Подготовка превью…",
@@ -2462,6 +2463,7 @@ const ruRU: RussianResources<Resources> = {
     search_placeholder: "Поиск по субтитрам…",
     clear_search: "Очистить поиск",
     no_matches: "По запросу «{{query}}» реплик не найдено.",
+    track_empty: "На этой дорожке нет субтитров.",
     filter_track_label: "Фильтр субтитров по дорожке",
     filter_all_tracks: "Все дорожки",
   },

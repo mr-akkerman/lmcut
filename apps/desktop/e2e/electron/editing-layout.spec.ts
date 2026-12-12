@@ -211,16 +211,22 @@ test('Editing zone bounds fit 1440 × 900 with sidebar, drawer and inspector, an
     expect(transportFit.paletteRightDelta).not.toBeNull()
     expect(transportFit.paletteRightDelta!).toBeLessThanOrEqual(1)
 
-    // Shrinking the drawer via keyboard stops cleanly at its floor.
-    const stepsToFloor =
-      Math.ceil((EDITING_ZONE_BOUNDS.drawer.defaultSize - EDITING_ZONE_BOUNDS.drawer.min) / SPLITTER_KEY_STEP) + 1
+    // Widening then shrinking the drawer via keyboard stops cleanly at its floor,
+    // and Reset layout restores a widened drawer back to defaultSize.
     await drawerSplitter.focus()
+    await page.keyboard.press('ArrowRight')
+    const widenedDrawer = EDITING_ZONE_BOUNDS.drawer.defaultSize + SPLITTER_KEY_STEP
+    await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(widenedDrawer))
+    const stepsToFloor =
+      Math.ceil((widenedDrawer - EDITING_ZONE_BOUNDS.drawer.min) / SPLITTER_KEY_STEP) + 1
     for (let i = 0; i < stepsToFloor; i++) {
       await page.keyboard.press('ArrowLeft')
     }
     await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.drawer.min))
 
-    // Reset back to defaults before checking sidebar collapse.
+    // Widen once more so Reset layout visibly restores defaultSize before checking sidebar collapse.
+    await page.keyboard.press('ArrowRight')
+    await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(widenedDrawer))
     await viewMenuRow(page, 'Reset layout')
     await expect(drawerSplitter).toHaveAttribute('aria-valuenow', String(EDITING_ZONE_BOUNDS.drawer.defaultSize))
 

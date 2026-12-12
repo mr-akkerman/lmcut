@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, ChevronRight, Lock, User } from "lucide-react";
 
@@ -22,7 +22,7 @@ import {
   type HistoryRowState,
 } from "./historyRows";
 import { AppIcon } from "@/components/AppIcon";
-import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 
 /// The History Panel: the project edit stack as a NAVIGABLE timeline
 /// (PS / Premiere semantics — click row *i*, the cursor moves to *i*).
@@ -43,6 +43,9 @@ type HistoryActorFilter = "all" | "user" | "agent";
 
 export function HistoryPanel() {
   const { t } = useTranslation();
+  const filterIdBase = useId();
+  const filterTabsId = `${filterIdBase}-filter`;
+  const filterPanelId = `${filterIdBase}-panel`;
   const view = useHistoryStore((s) => s.view);
   const ready = useHistoryStore((s) => s.ready);
   const [actorFilter, setActorFilter] = useState<HistoryActorFilter>("all");
@@ -412,6 +415,8 @@ export function HistoryPanel() {
       <div className="library-filter-bar history-filter-bar">
         <PillTabs
           size="compact"
+          idPrefix={filterTabsId}
+          panelId={filterPanelId}
           value={actorFilter}
           onValueChange={setActorFilter}
           ariaLabel={t("history_panel.filter_label")}
@@ -423,6 +428,9 @@ export function HistoryPanel() {
         ref={listRef}
         onScroll={onScroll}
         data-testid="history-stack"
+        id={filterPanelId}
+        role="tabpanel"
+        aria-labelledby={pillTabId(filterTabsId, actorFilter)}
       >
         {evicted > 0 && (
           // Non-interactive: `record()`'s shift() does not spare the `Initial`

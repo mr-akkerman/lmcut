@@ -113,6 +113,11 @@ export interface AttributePanelProps {
   fpsNum: number;
   fpsDen: number;
   currentTimeUs: number;
+  /// Render inside Editing's `RightPanel` frame (ADR 0170): omits the
+  /// standalone `<aside>` landmark and styles sections as `--card` surfaces
+  /// over `--background`, including non-clip subjects (transitions, media,
+  /// groups). Defaults to `activeTab !== undefined` for standalone callers.
+  framed?: boolean | undefined;
   /// Active pill tab when hosted inside Editing's `RightPanel` frame
   /// (ADR 0170). Omitted by standalone callers to render all sections flat.
   activeTab?: InspectorTab | undefined;
@@ -127,6 +132,7 @@ export function AttributePanel({
   fpsNum,
   fpsDen,
   currentTimeUs,
+  framed,
   activeTab,
 }: AttributePanelProps) {
   const { t } = useTranslation();
@@ -159,10 +165,10 @@ export function AttributePanel({
       : (s.summary?.compositions[poolCompositionId] ?? null),
   );
   const poolMedia = useMediaById(useSelectedMediaId());
-  const framed = activeTab !== undefined;
+  const isFramed = framed ?? activeTab !== undefined;
 
   const wrap = (content: React.ReactNode) =>
-    framed ? (
+    isFramed ? (
       <div className="property-panel property-panel--framed">{content}</div>
     ) : (
       <aside
@@ -196,6 +202,7 @@ export function AttributePanel({
         fpsNum={fpsNum}
         fpsDen={fpsDen}
         onMutated={onMutated}
+        framed={isFramed}
       />,
     );
   }
@@ -205,7 +212,12 @@ export function AttributePanel({
   // readable without placing it first.
   if (poolMedia) {
     return wrap(
-      <MediaFields media={poolMedia} fpsNum={fpsNum} fpsDen={fpsDen} />,
+      <MediaFields
+        media={poolMedia}
+        fpsNum={fpsNum}
+        fpsDen={fpsDen}
+        framed={isFramed}
+      />,
     );
   }
 
@@ -246,11 +258,13 @@ function CompositionPanel({
   fpsNum,
   fpsDen,
   onMutated,
+  framed = false,
 }: {
   composition: CompositionSummary;
   fpsNum: number;
   fpsDen: number;
   onMutated: () => Promise<void>;
+  framed?: boolean | undefined;
 }) {
   const { t } = useTranslation();
   const groupOrdinals = useGroupOrdinals();
@@ -279,10 +293,12 @@ function CompositionPanel({
 
   return (
     <>
-      <div className="prop-identity">
-        <p className="prop-identity-title">{derivedName}</p>
-        <p className="prop-identity-meta">{t("property_panel.group")}</p>
-      </div>
+      {!framed ? (
+        <div className="prop-identity">
+          <p className="prop-identity-title">{derivedName}</p>
+          <p className="prop-identity-meta">{t("property_panel.group")}</p>
+        </div>
+      ) : null}
       <PropSection layerKind="CompositionRef" sectionId="group" title={t("property_panel.group")}>
         <Field label={t("property_panel.group_name")}>
           <AppInput

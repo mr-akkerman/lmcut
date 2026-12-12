@@ -13,6 +13,7 @@
 import {
   forwardRef,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -34,7 +35,7 @@ import {
 
 import { AppIcon } from "@/components/AppIcon";
 import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
-import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { AppMenuPositioner } from "../components/PopupPositioner";
 import {
   SegmentedControl,
@@ -49,8 +50,14 @@ import {
 } from "../commands/registry";
 import { useRateEditRequest } from "../commands/retimeCommands";
 import { FOCUS_REGION_ATTR, FOCUS_REGION_INSTANCE_ATTR } from "../focus/focusRegion";
-import { layerDisplayName } from "../lib/layerName";
-import { closeContextMenuOn, MenuItem, SubMenu } from "../menu/Menu";
+import { groupDisplayName, layerDisplayName } from "../lib/layerName";
+import {
+  closeContextMenuOn,
+  contextMenuFinalFocus,
+  handCaretToEditor,
+  MenuItem,
+  SubMenu,
+} from "../menu/Menu";
 import type { MediaSummary, ProjectSummary } from "../ipc";
 import { AttributePanel } from "../panels/AttributePanel";
 import type { PanelContracts } from "../panels/PanelBodies";
@@ -85,13 +92,20 @@ import {
   useComposition,
   useCompositionRefCounts,
   useGroupOrdinals,
+  useMediaById,
   useOpenComposition,
   useProjectStore,
 } from "../state/projectStore";
+import {
+  useSelectedCompositionId,
+  useSelectedMediaId,
+  useSelectedTransitionId,
+} from "../state/selectionStore";
 import { useCropEditingStore } from "../state/cropEditingStore";
 import { setTool, useActiveTool, type Tool } from "../state/toolStore";
 import { useCursorAnchor } from "../timeline/contextMenuAnchor";
 import { Timeline } from "../timeline/Timeline";
+import { transitionDirectionOf } from "../timeline/transitions";
 import { anchorEntryLabel, compositionPathText, timelineTabLabel } from "./timelineTabName";
 import { DrawerPanel } from "./EditingDrawer";
 import {
@@ -131,7 +145,14 @@ export const EditingMode = forwardRef(function EditingMode(
   const scale = useUiScale();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const room = useRoom(rootRef, scale);
-  const inspectorOpen = contracts.selectedLayerId !== null;
+  const selectedTransitionId = useSelectedTransitionId();
+  const selectedMediaId = useSelectedMediaId();
+  const selectedCompositionId = useSelectedCompositionId();
+  const inspectorOpen =
+    contracts.selectedLayerId !== null ||
+    selectedTransitionId !== null ||
+    selectedMediaId !== null ||
+    selectedCompositionId !== null;
   const inspectorCollapsed = useRightPanelCollapsed(EDITING_RIGHT_PANEL_ZONE);
   const inspectorExpanded = inspectorOpen && !inspectorCollapsed;
   const { open: drawerOpen, tab: drawerTab } = useDrawer();
@@ -271,6 +292,9 @@ export const EditingMode = forwardRef(function EditingMode(
             )}
             <Inspector
               selectedLayerId={contracts.selectedLayerId}
+              selectedTransitionId={selectedTransitionId}
+              selectedMediaId={selectedMediaId}
+              selectedCompositionId={selectedCompositionId}
               onMutated={contracts.onMutated}
               collapsed={inspectorCollapsed}
               onCollapsedChange={(next) => setRightPanelCollapsed(EDITING_RIGHT_PANEL_ZONE, next)}
@@ -291,21 +315,26 @@ function useEditingZone(key: keyof typeof EDITING_ZONES, room: number, side: Zon
 
 function Inspector({
   selectedLayerId,
+  selectedTransitionId,
+  selectedMediaId,
+  selectedCompositionId,
   onMutated,
   collapsed,
   onCollapsedChange,
 }: {
   selectedLayerId: string | null;
+  selectedTransitionId: string | null;
+  selectedMediaId: string | null;
+  selectedCompositionId: string | null;
   onMutated: () => Promise<void>;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
 }) {
-  // Clip inspector on the unified collapsible `RightPanel` frame (ADR 0170):
-  // clip name in the header, pill tabs for Frame / Time / Audio / Effects,
-  // and card-group sections in the scrollable body. Panel-rate playhead
-  // projected onto the editing target's clock.
+  // Inspector on the unified collapsible `RightPanel` frame (ADR 0170):
+  // subject name in the header, pill tabs for Frame / Time / Audio / Effects
+  // on clips, and card-group sections in the scrollable body for clips,
+  // transitions, media items, and Media Pool groups.
   const { t } = useTranslation();
-  const currentTimeUs = useFocusedPlayheadUsThrottled(100, !collapsed);
   const comp = useOpenComposition();
   const groupOrdinals = useGroupOrdinals();
   const wantedTab = useShell((s) => s.inspectorTab);
@@ -315,23 +344,62 @@ function Inspector({
     () => findPanelLayer(tracks, selectedLayerId),
     [tracks, selectedLayerId],
   );
-  const title = layer
-    ? layerDisplayName(layer, t, groupOrdinals)
-    : t("shell.zone.inspector");
+  const transition = useMemo(
+    () =>
+      selectedTransitionId === null
+        ? null
+        : (comp?.transitions ?? []).find((tr) => tr.id === selectedTransitionId) ?? null,
+    [selectedTransitionId, comp],
+  );
+  const poolComposition = useProjectStore((s) =>
+    selectedCompositionId === null
+      ? null
+      : (s.summary?.compositions[selectedCompositionId] ?? null),
+  );
+  const poolMedia = useMediaById(selectedMediaId);
+
+  // Match `AttributePanel`'s branch precedence so the header title and pill
+  // tabs always describe the exact subject rendered in the body.
+  const inspectLayer = !transition && !poolComposition && !poolMedia ? layer : null;
+  const currentTimeUs = useFocusedPlayheadUsThrottled(100, !collapsed && inspectLayer !== null);
+
+  const title = useMemo(() => {
+    if (transition) {
+      const kind = transition.kind.kind;
+      const kindLabel = t(`transitions.kind_${kind.toLowerCase()}`, { defaultValue: kind });
+      const direction = transitionDirectionOf(transition.kind);
+      if (direction) {
+        const dirLabel = t(`transitions.direction_${direction}`, { defaultValue: direction });
+        return `${kindLabel} · ${dirLabel}`;
+      }
+      return kindLabel;
+    }
+    if (poolComposition) {
+      return groupDisplayName(poolComposition.id, poolComposition.label, groupOrdinals, t);
+    }
+    if (poolMedia) {
+      return poolMedia.label;
+    }
+    if (inspectLayer) {
+      return layerDisplayName(inspectLayer, t, groupOrdinals);
+    }
+    return t("shell.zone.inspector");
+  }, [transition, poolComposition, poolMedia, inspectLayer, groupOrdinals, t]);
+
   const hasPausesSubject = useMemo(
-    () => (layer ? resolvePauseSubjectSummary(layer, comp) !== null : false),
-    [layer, comp],
+    () => (inspectLayer ? resolvePauseSubjectSummary(inspectLayer, comp) !== null : false),
+    [inspectLayer, comp],
   );
   const availability = useMemo(
-    () => (layer ? inspectorTabAvailability(layer, hasPausesSubject) : null),
-    [layer, hasPausesSubject],
+    () => (inspectLayer ? inspectorTabAvailability(inspectLayer, hasPausesSubject) : null),
+    [inspectLayer, hasPausesSubject],
   );
   const activeTab = useMemo<InspectorTab | null>(
     () =>
-      layer && availability
-        ? resolveInspectorTab(wantedTab, availability, defaultInspectorTabFor(layer))
+      inspectLayer && availability
+        ? resolveInspectorTab(wantedTab, availability, defaultInspectorTabFor(inspectLayer))
         : null,
-    [layer, availability, wantedTab],
+    [inspectLayer, availability, wantedTab],
   );
   const tabs = useMemo<readonly PillTabItem<InspectorTab>[] | undefined>(() => {
     if (!availability) return undefined;
@@ -368,6 +436,7 @@ function Inspector({
         fpsNum={comp?.fps_num ?? 30}
         fpsDen={comp?.fps_den ?? 1}
         currentTimeUs={currentTimeUs}
+        framed
         activeTab={activeTab ?? undefined}
       />
     </RightPanel>
@@ -383,10 +452,13 @@ const NO_MEDIA: MediaSummary[] = [];
  *  lead back while more than one composition is open. */
 function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts; hidden: boolean }) {
   const { t } = useTranslation();
+  const anchors = useCompositionAnchorStore((s) => s.anchors);
   const focusedId = useCompositionAnchorStore((s) => s.focusedId);
   const comp = useComposition(focusedId);
   const bladeMode = useActiveTool() === "blade";
   const rootId = props.summary?.root_id ?? null;
+  const timelinePanelId = useId();
+  const compositionTabsIdPrefix = `${timelinePanelId}-comp`;
 
   // The project's remembered Group tabs come back once its root is known.
   useEffect(() => {
@@ -394,6 +466,7 @@ function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts;
   }, [rootId]);
 
   const id = comp?.id ?? null;
+  const hasCompositionTabs = anchors.size >= 2 && props.summary !== null;
   return (
     <section
       className="editing-zone editing-timeline"
@@ -409,10 +482,26 @@ function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts;
           Tab from the zone root (a clicked clip) reaches the tabs, then the
           actions, before the timeline's own controls. */}
       <div className="editing-timeline-header">
-        <CompositionTabs summary={props.summary} focusedId={id} />
+        <CompositionTabs
+          summary={props.summary}
+          focusedId={id}
+          idPrefix={compositionTabsIdPrefix}
+          panelId={timelinePanelId}
+        />
         <SelectionBar />
       </div>
-      <section className="timeline">
+      <section
+        className="timeline"
+        {...(hasCompositionTabs
+          ? {
+              id: timelinePanelId,
+              role: "tabpanel" as const,
+              ...(id !== null && anchors.has(id)
+                ? { "aria-labelledby": pillTabId(compositionTabsIdPrefix, id) }
+                : {}),
+            }
+          : {})}
+      >
         <Timeline
           key={id ?? "root"}
           compositionId={id}
@@ -439,23 +528,56 @@ function TimelineZone({ contracts: props, hidden }: { contracts: PanelContracts;
 
 /** One pill tab per open composition while a Group is open (ADR 0053, ADR 0170):
  *  the root first, then Groups in opening order. */
-function CompositionTabs({ summary, focusedId }: { summary: ProjectSummary | null; focusedId: string | null }) {
+function CompositionTabs({
+  summary,
+  focusedId,
+  idPrefix,
+  panelId,
+}: {
+  summary: ProjectSummary | null;
+  focusedId: string | null;
+  idPrefix: string;
+  panelId: string;
+}) {
   const anchors = useCompositionAnchorStore((s) => s.anchors);
   if (anchors.size < 2 || summary === null) return null;
-  return <CompositionTabStrip summary={summary} focusedId={focusedId} />;
+  return (
+    <CompositionTabStrip
+      summary={summary}
+      focusedId={focusedId}
+      idPrefix={idPrefix}
+      panelId={panelId}
+    />
+  );
 }
 
 /** Pill-tab strip for open compositions: uses `PillTabs` for WAI-ARIA Tabs
  *  keyboard navigation, attaches a sibling close button inside each Group pill,
- *  and opens the tab's context menu on right-click or ContextMenu / Shift+F10. */
-function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; focusedId: string | null }) {
+ *  supports closing focused Group tabs via Delete, and opens the tab's context
+ *  menu on right-click or ContextMenu / Shift+F10. */
+function CompositionTabStrip({
+  summary,
+  focusedId,
+  idPrefix,
+  panelId,
+}: {
+  summary: ProjectSummary;
+  focusedId: string | null;
+  idPrefix: string;
+  panelId: string;
+}) {
   const { t } = useTranslation();
   const anchors = useCompositionAnchorStore((s) => s.anchors);
   const ordinals = useGroupOrdinals();
   const refCounts = useCompositionRefCounts();
   const stripRef = useRef<HTMLDivElement | null>(null);
-  const pendingKeyboardFocusRef = useRef(false);
-  const [menu, setMenu] = useState<{ compositionId: string; x: number; y: number } | null>(null);
+  const pendingCloseFocusRef = useRef<"tab" | "region" | null>(null);
+  const [menu, setMenu] = useState<{
+    compositionId: string;
+    x: number;
+    y: number;
+    openedByKeyboard: boolean;
+  } | null>(null);
 
   const ids = [...anchors.keys()];
   const rootTitle = t("panels.timeline");
@@ -473,26 +595,31 @@ function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; 
     const el = stripRef.current;
     return () => {
       const heldFocus =
-        pendingKeyboardFocusRef.current || Boolean(el && el.contains(document.activeElement));
-      pendingKeyboardFocusRef.current = false;
+        pendingCloseFocusRef.current !== null ||
+        Boolean(el && el.contains(document.activeElement));
+      pendingCloseFocusRef.current = null;
       if (!heldFocus) return;
       el?.closest<HTMLElement>(`[${FOCUS_REGION_ATTR}]`)?.focus({ preventScroll: true });
     };
   }, []);
 
-  // When a Group tab is closed with the keyboard while other tabs remain open,
-  // focus the surviving active tab rather than dropping focus to `<body>`.
+  // After closing a Group tab while other tabs remain open: keyboard closes
+  // move focus to the surviving active tab, while pointer closes return focus
+  // to the timeline focus region so arrow keys keep stepping frames (ADR 0041).
   useLayoutEffect(() => {
-    if (!pendingKeyboardFocusRef.current) return;
-    pendingKeyboardFocusRef.current = false;
+    const target = pendingCloseFocusRef.current;
+    if (target === null) return;
+    pendingCloseFocusRef.current = null;
     const el = stripRef.current;
     if (!el) return;
-    const activeTab = el.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
-    if (activeTab) {
-      activeTab.focus({ preventScroll: true });
-    } else {
-      el.closest<HTMLElement>(`[${FOCUS_REGION_ATTR}]`)?.focus({ preventScroll: true });
+    if (target === "tab") {
+      const activeTab = el.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+      if (activeTab) {
+        activeTab.focus({ preventScroll: true });
+        return;
+      }
     }
+    el.closest<HTMLElement>(`[${FOCUS_REGION_ATTR}]`)?.focus({ preventScroll: true });
   }, [focusedId, ids.length]);
 
   const close = (id: string) => {
@@ -518,10 +645,32 @@ function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; 
       keyShortcuts: hasMenu ? "Shift+F10" : undefined,
       onContextMenu: (event) => {
         event.preventDefault();
-        if (hasMenu) setMenu({ compositionId: id, x: event.clientX, y: event.clientY });
+        if (hasMenu) {
+          setMenu({
+            compositionId: id,
+            x: event.clientX,
+            y: event.clientY,
+            openedByKeyboard: false,
+          });
+        }
       },
-      // The same menu from the keyboard, as the media pool's rows open theirs.
+      // Delete closes a focused Group tab (WAI-ARIA deletable tabs);
+      // ContextMenu / Shift+F10 opens the tab menu from the keyboard.
       onKeyDown: (event) => {
+        if (
+          isGroup &&
+          event.key === "Delete" &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          pendingCloseFocusRef.current = "tab";
+          close(id);
+          return;
+        }
         if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
         event.preventDefault();
         event.stopPropagation();
@@ -531,6 +680,7 @@ function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; 
           compositionId: id,
           x: rect.left + Math.min(32, rect.width / 2),
           y: rect.top + Math.min(32, rect.height / 2),
+          openedByKeyboard: true,
         });
       },
       trailingAction: isGroup
@@ -541,7 +691,7 @@ function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; 
             className: "editing-composition-tab-close",
             onClick: (event) => {
               const keyboard = (event.nativeEvent as UIEvent).detail === 0;
-              if (keyboard) pendingKeyboardFocusRef.current = true;
+              pendingCloseFocusRef.current = keyboard ? "tab" : "region";
               close(id);
               if (!keyboard) blurAfterMouseActivation(event);
             },
@@ -557,7 +707,10 @@ function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; 
   const activeMenuCloseTab =
     activeMenu && activeMenu.compositionId !== summary.root_id
       ? () => {
-          pendingKeyboardFocusRef.current = true;
+          // Suppress Base UI's deferred focus restoration so our close focus
+          // target (surviving tab for keyboard, timeline zone for pointer) sticks.
+          handCaretToEditor();
+          pendingCloseFocusRef.current = activeMenu.openedByKeyboard ? "tab" : "region";
           close(activeMenu.compositionId);
         }
       : null;
@@ -569,6 +722,8 @@ function CompositionTabStrip({ summary, focusedId }: { summary: ProjectSummary; 
         value={focusedId}
         onValueChange={focusComposition}
         tabs={tabs}
+        idPrefix={idPrefix}
+        panelId={panelId}
         ariaLabel={t("shell.zone.compositions")}
         className="editing-composition-tabs"
         data-testid="editing-composition-tabs"
@@ -648,7 +803,10 @@ function CompositionTabMenu({
           sideOffset={0}
           className="app-popup-positioner"
         >
-          <MenuPrimitive.Popup className="app-menu-list">
+          <MenuPrimitive.Popup
+            className="app-menu-list"
+            finalFocus={contextMenuFinalFocus}
+          >
             {placements.length > 1 ? (
               <SubMenu
                 label={t("timeline_tab.switch_anchor")}

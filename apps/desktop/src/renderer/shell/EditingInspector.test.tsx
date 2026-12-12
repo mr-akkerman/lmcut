@@ -70,12 +70,27 @@ vi.mock("../components/AppSwitch", () => ({
   ),
 }));
 
-import { shellSet, updateLayer, type CompositionSummary, type LayerSummary, type ProjectSummary, type TrackSummary } from "../ipc";
+import {
+  shellSet,
+  updateLayer,
+  type CompositionSummary,
+  type LayerSummary,
+  type MediaSummary,
+  type ProjectSummary,
+  type TrackSummary,
+  type TransitionSummary,
+} from "../ipc";
 import type { PanelContracts } from "../panels/PanelBodies";
 import { clearPropSectionMemory, requestPropSectionExpand } from "../properties/PropSection";
 import { openRetimeForSelection, consumeRateEditRequest } from "../commands/retimeCommands";
 import { useProjectStore } from "../state/projectStore";
-import { clearLayerSelection, setLayerSelection } from "../state/selectionStore";
+import {
+  clearLayerSelection,
+  setCompositionSelection,
+  setLayerSelection,
+  setMediaSelection,
+  setTransitionSelection,
+} from "../state/selectionStore";
 import { EditingMode } from "./EditingMode";
 import { revealPanel } from "./revealPanel";
 import {
@@ -85,7 +100,7 @@ import {
   setShellZone,
   useShell,
 } from "./shellStore";
-import { summaryFixture } from "../testing/summaryFixture";
+import { compositionFixture, summaryFixture } from "../testing/summaryFixture";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shellCss = readFileSync(resolve(here, "../styles/shell.css"), "utf8");
@@ -447,5 +462,92 @@ describe("Editing clip inspector on RightPanel", () => {
 
   it("keeps --background surface on the framed inspector so nested --card groups stay distinct", () => {
     expect(shellCss).toMatch(/\.editing-inspector\.right-panel\s*\{[^}]*background:\s*var\(--background\)/);
+  });
+
+  it("opens the framed inspector without nested landmarks for transitions, media items, and Media Pool groups", async () => {
+    const mediaItem: MediaSummary = {
+      id: "media-1",
+      label: "clip.mp4",
+      path: "/media/clip.mp4",
+      kind: "Video",
+      duration_us: 4_000_000,
+      width: 1920,
+      height: 1080,
+      size_bytes: 2048,
+      available: true,
+      decode_route: { route: "bypass" },
+      codec: "h264",
+      pix_fmt: "yuv420p",
+    };
+    const transition: TransitionSummary = {
+      id: "tr-1",
+      from_layer: "layer-video",
+      to_layer: "layer-video-2",
+      duration_us: 500_000,
+      kind: { kind: "Wipe", direction: "left" },
+      extended_us: 0,
+    };
+    const orphanGroup = compositionFixture({
+      id: "comp-group",
+      label: "Intro",
+      duration_us: 2_000_000,
+    });
+    const summary = summaryFixture({
+      project_id: "proj-1",
+      name: "Demo film",
+      media: [mediaItem],
+      groups: [orphanGroup],
+      history: { cursor: 0, len: 1, can_undo: false, can_redo: false },
+      audio_roles: [],
+      root: {
+        width: 1920,
+        height: 1080,
+        fps_num: 30,
+        fps_den: 1,
+        duration_pinned: false,
+        fps_locked: false,
+        duration_us: 4_000_000,
+        tracks: makeTracks(videoLayer()),
+        markers: [],
+        transitions: [transition],
+        links: [],
+      },
+    }) as ProjectSummary;
+    useProjectStore.getState().apply(summary);
+
+    setTransitionSelection("tr-1");
+    render(<EditingMode contracts={makeContracts(summary, null)} onOpenPalette={vi.fn()} />);
+
+    const inspector = screen.getByTestId("editing-inspector");
+    expect(within(inspector).getByRole("heading", { name: "Wipe · Left" })).toBeTruthy();
+    expect(within(inspector).queryByRole("tablist")).toBeNull();
+    expect(inspector.querySelector(".property-panel--framed")).not.toBeNull();
+    expect(inspector.querySelector("aside")).toBeNull();
+    expect((within(inspector).getByRole("textbox") as HTMLInputElement).value).toBe("00:00:00:15");
+
+    act(() => {
+      setMediaSelection("media-1");
+    });
+    expect(within(inspector).getByRole("heading", { name: "clip.mp4" })).toBeTruthy();
+    expect(within(inspector).queryByRole("tablist")).toBeNull();
+    expect(inspector.querySelector(".property-panel--framed")).not.toBeNull();
+    expect(inspector.querySelector("aside")).toBeNull();
+    expect(inspector.querySelector(".prop-identity")).toBeNull();
+    expect(within(inspector).getByText("1920×1080")).toBeTruthy();
+
+    act(() => {
+      setCompositionSelection("comp-group");
+    });
+    expect(within(inspector).getByRole("heading", { name: "Intro" })).toBeTruthy();
+    expect(within(inspector).queryByRole("tablist")).toBeNull();
+    expect(inspector.querySelector(".property-panel--framed")).not.toBeNull();
+    expect(inspector.querySelector("aside")).toBeNull();
+    expect(inspector.querySelector(".prop-identity")).toBeNull();
+    expect((within(inspector).getByLabelText("Name") as HTMLInputElement).value).toBe("Intro");
+
+    act(() => {
+      clearLayerSelection();
+    });
+    expect(screen.queryByTestId("editing-inspector")).toBeNull();
   });
 });

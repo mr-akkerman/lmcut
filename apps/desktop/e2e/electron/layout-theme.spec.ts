@@ -215,21 +215,39 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     await first.page.screenshot({ path: '../../.scratch/layout-themes/4k-wide-small-window.png' });
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await first.page.getByRole('button', { name: 'New project', exact: true }).click();
-    const prompt = first.page.locator('.project-create-panel');
-    await expect(prompt).toBeVisible();
-    // --dialog-width-create at 4K Relaxed (860 × 1.875) is wider than this
-    // 1000px viewport, so the dialog takes the viewport less its margin, which
-    // is 32 UI px at this preset's 1.65 text scale.
-    await expect.poll(async () => Math.round((await prompt.boundingBox())!.width)).toBe(Math.round(1000 - 32 * 1.65));
-    const form = await prompt.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom, height: innerHeight,
-        overflowX: el.scrollWidth - el.clientWidth, overflowY: getComputedStyle(el).overflowY };
+    const createForm = first.page.getByTestId('new-project-form');
+    await expect(createForm).toBeVisible();
+    await expect(first.page.getByRole('dialog', { name: 'New project' })).toHaveCount(0);
+    // New project renders inline inside .startup-home, which scrolls vertically
+    // and keeps the form free of horizontal overflow even at 4K Relaxed in a
+    // 1000px viewport.
+    const inlineFit = await first.page.locator('.startup-home').evaluate(home => {
+      const homeRect = home.getBoundingClientRect();
+      const formEl = home.querySelector<HTMLElement>('[data-testid="new-project-form"]')!;
+      const formRect = formEl.getBoundingClientRect();
+      return {
+        homeTop: homeRect.top,
+        homeBottom: homeRect.bottom,
+        homeLeft: homeRect.left,
+        homeRight: homeRect.right,
+        width: innerWidth,
+        height: innerHeight,
+        homeOverflowX: home.scrollWidth - home.clientWidth,
+        homeOverflowY: getComputedStyle(home).overflowY,
+        formLeft: formRect.left,
+        formRight: formRect.right,
+        formOverflowX: formEl.scrollWidth - formEl.clientWidth,
+      };
     });
-    expect(form.top).toBeGreaterThanOrEqual(0);
-    expect(form.bottom).toBeLessThanOrEqual(form.height);
-    expect(form.overflowX).toBeLessThanOrEqual(1);
-    expect(form.overflowY).toBe('auto');
+    expect(inlineFit.homeLeft).toBeGreaterThanOrEqual(0);
+    expect(inlineFit.homeTop).toBeGreaterThanOrEqual(0);
+    expect(inlineFit.homeRight).toBeLessThanOrEqual(inlineFit.width + 1);
+    expect(inlineFit.homeBottom).toBeLessThanOrEqual(inlineFit.height + 1);
+    expect(inlineFit.homeOverflowX).toBeLessThanOrEqual(1);
+    expect(inlineFit.homeOverflowY).toBe('auto');
+    expect(inlineFit.formLeft).toBeGreaterThanOrEqual(inlineFit.homeLeft - 1);
+    expect(inlineFit.formRight).toBeLessThanOrEqual(inlineFit.homeRight + 1);
+    expect(inlineFit.formOverflowX).toBeLessThanOrEqual(1);
     await first.page.screenshot({ path: '../../.scratch/layout-themes/4k-wide-new-project.png' });
   } finally {
     await viewport.detach();

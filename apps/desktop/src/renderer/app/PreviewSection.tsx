@@ -120,7 +120,7 @@ export function PreviewSection({
       <div
         className={tools ? "preview-transport has-tools" : "preview-transport"}
         role="toolbar"
-        aria-label="Preview transport"
+        aria-label={t("preview.transport_label")}
       >
         {tcEditUs !== null ? (
           <AppTimecodeField

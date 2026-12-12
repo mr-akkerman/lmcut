@@ -268,4 +268,45 @@ describe("PillTabs trailingAction, dataAttributes and ref forwarding", () => {
     expect(actionRule).toContain("border-radius: 999px");
     expect(actionRule).toContain("color: var(--muted-foreground)");
   });
+
+  it("marks trailing-action capsules presentational and keeps inactive trailing actions out of Tab order", () => {
+    render(
+      <PillTabs
+        value="g1"
+        onValueChange={() => {}}
+        ariaLabel="Open compositions"
+        tabs={[
+          { value: "root", label: "Timeline" },
+          {
+            value: "g1",
+            label: "Group 1",
+            trailingAction: {
+              icon: <AppIcon icon={XIcon} size="fine" aria-hidden />,
+              ariaLabel: "Close Group 1",
+              onClick: () => {},
+            },
+          },
+          {
+            value: "g2",
+            label: "Group 2",
+            trailingAction: {
+              icon: <AppIcon icon={XIcon} size="fine" aria-hidden />,
+              ariaLabel: "Close Group 2",
+              onClick: () => {},
+            },
+          },
+        ]}
+      />,
+    );
+
+    const g1Tab = screen.getByRole("tab", { name: "Group 1" });
+    const g2Tab = screen.getByRole("tab", { name: "Group 2" });
+    const closeG1 = screen.getByRole("button", { name: "Close Group 1" });
+    const closeG2 = screen.getByRole("button", { name: "Close Group 2" });
+
+    expect(g1Tab.parentElement?.getAttribute("role")).toBe("presentation");
+    expect(g2Tab.parentElement?.getAttribute("role")).toBe("presentation");
+    expect(closeG1.getAttribute("tabindex")).toBe("0");
+    expect(closeG2.getAttribute("tabindex")).toBe("-1");
+  });
 });

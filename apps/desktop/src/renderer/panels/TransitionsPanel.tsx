@@ -9,7 +9,7 @@
 // pair differs — so the panel can never disagree with them about WHERE a
 // transition lands. No drag-to-cut and no animated previews: post-v1.
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { PillTabs, type PillTabItem } from "../components/PillTabs";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
 import type { TransitionDirection } from "../ipc";
 import {
@@ -105,6 +105,9 @@ export function TransitionsPanel({
   onMutated: () => Promise<void> | void;
 }) {
   const { t } = useTranslation();
+  const filterIdBase = useId();
+  const filterTabsId = `${filterIdBase}-filter`;
+  const filterPanelId = `${filterIdBase}-panel`;
   const hasCut = useHasTransitionCut();
   const [kindFilter, setKindFilter] = useState<TransitionFilter>("all");
 
@@ -141,13 +144,21 @@ export function TransitionsPanel({
       <div className="library-filter-bar transitions-filter-bar">
         <PillTabs
           size="compact"
+          idPrefix={filterTabsId}
+          panelId={filterPanelId}
           value={kindFilter}
           onValueChange={setKindFilter}
           ariaLabel={t("transitions.filter_label")}
           tabs={filterTabs}
         />
       </div>
-      <div className="transitions-panel" data-testid="transitions-panel">
+      <div
+        className="transitions-panel"
+        data-testid="transitions-panel"
+        id={filterPanelId}
+        role="tabpanel"
+        aria-labelledby={pillTabId(filterTabsId, kindFilter)}
+      >
         {visibleGroups.map((group) => (
           <section
             key={group.kind}
