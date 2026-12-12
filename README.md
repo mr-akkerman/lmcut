@@ -53,16 +53,19 @@ project you have open. You watch every edit land on the timeline while the film 
 
 ## Direct the film
 
-The window has two modes. **Directing** is for watching the film and telling the agent what you want;
+One collapsible sidebar frames the whole app (`Shift+Cmd+B` folds it to an icon rail): switch between
+**Directing** (`Cmd+1`) and **Editing** (`Cmd+2`), open **Library** panels, or jump between **Projects**
+without leaving the editor. **Directing** is for watching the film and telling the agent what you want;
 **Editing** is for cutting by hand.
 
-In Directing you place **briefs**: press `N` on the frame under the playhead, or drag a range on the lane
-strip, and write what you want in plain words. Each brief is a card with its status (*Waiting for agent*,
+In Directing you write **briefs** in the bar under the lane strip: press `N` on the frame under the
+playhead, `Alt`-click a point on the frame, or drag a range on the lane strip, and describe what you want
+in plain words. Each brief sits in the right panel with its status (*Waiting for agent*, *Agent working*,
 *Check it*, *Closed*), the agent's reply, and buttons for what comes next: approve, revert, reopen, or ask
 the agent to put it back. The agent's playhead and changes show on the lane strip as it works.
 
-**Link for agent** copies any place in the film as a short `lmcut://` line you can paste into your agent's
-chat, so "this shot" means the same frame for both of you.
+**Link for agent** in the header copies any place in the film as a short `lmcut://` line you can paste into
+your agent's chat, so "this shot" means the same frame for both of you.
 
 ## Review what the agent did
 
@@ -72,13 +75,15 @@ The **Activity** tab follows the agent as it works: every tool call, grouped by 
 checkpoint taken before the session began and a one-click **Restore**.
 
 - **Changes** compares the project with the version you last approved. Additions, removals and edits are
-  listed with before and after, and highlighted on the timeline. **Approve all** makes the result your new
-  baseline; **Revert all** restores the baseline as one undoable step.
+  listed with before and after, and highlighted on the timeline. Whenever unreviewed changes exist,
+  **Approve all** and **Revert all** stay pinned to the bottom of the right panel — one click to set a new
+  baseline or restore the last one as a single undoable step.
 - **Tacks** give the conversation a place. The agent leaves a note, issue or question on a time range
   ("the music swells under the voice, duck it?"); you play it, answer, resolve it or turn it into a marker.
   Tacks follow the content they cover and are marked outdated when what plays there changes.
 - **Undo stays yours.** A work session locks undo for everyone but its agent, so a stray `Cmd+Z` doesn't
-  land in the middle of its work. The lock and its reason are shown to you, and Unlock is one click.
+  land in the middle of its work. The header's agent pill shows the lock, its reason, and a one-click
+  **Unlock**.
 - **Several agents at once.** Sessions belong to connections, and every edit is attributed to the client
   that made it.
 
@@ -88,6 +93,10 @@ before you edit."*
 ## A complete editor underneath
 
 ![Editing mode: media pool, preview with an animated title and a caption, and the timeline with caption, graphics and footage tracks](docs/assets/editing.jpg)
+
+**Workspace.** Open any **Library** panel from the sidebar (Media Pool, Transitions, Caption, Markers,
+Role Mixer, Shots, Playhead, History) beside the preview, and edit any selected clip in the collapsible
+right-hand **Inspector** (*Frame*, *Time*, *Audio*, *Effects*).
 
 **Timeline.** Filmstrips and waveforms, frame-accurate SMPTE editing, ripple delete, linked audio and
 video that trim as one clip, cross-track groups and nested compositions.
@@ -104,7 +113,8 @@ speech to breathe.
 **Understanding the footage.** Shot detection with per-shot brightness, motion and sharpness, frame
 comparison, and descriptions of what a clip contains, so an agent can cut on content rather than timecode.
 
-**Find anything.** One `Cmd+K` palette over commands, media, clips, captions and markers.
+**Find anything.** One `Cmd+K` palette over commands, media, groups, tracks, clips, captions, markers and
+descriptions.
 
 ## Captions and speech
 
@@ -165,9 +175,10 @@ Windows and Linux installers come from the same build pipeline and will be publi
 
 ### Connect your agent
 
-Open **Settings → Agent**. The app generates a ready-to-paste config for your client:
-Claude Code, Codex, Cursor, or the plain connection facts for anything else that speaks MCP. Each comes with
-a one-line `mcp add` command where the client has one, and with a prompt that lets the agent set itself up.
+Open **Settings → Agent** (or click the agent pill in the header). The app generates a ready-to-paste config
+for your client: Claude Code, Codex, Cursor, or the plain connection facts for anything else that speaks
+MCP. Each comes with a one-line `mcp add` command where the client has one, and with a prompt that lets the
+agent set itself up.
 
 The connection runs through a small stdio bridge that keeps working when the app restarts on a new port, and
 lets the agent start LMCut itself when it isn't running. A direct HTTP endpoint with a bearer token is under
@@ -226,6 +237,7 @@ and **[Motif authoring](docs/motif-authoring.md)** cover the graphics engine and
 - **[Conformance](docs/conformance.md)**: end-to-end gates that export real media and check frame
   alignment, audio sync and colour.
 - **[Features](docs/features.md)**: how each editor capability behaves.
+- **[UI tokens](docs/ui-tokens.md)**: dark palette, typography, radii, layout themes and icon rules.
 - **[Setup](docs/setup.md)**: per-OS toolchain and first run.
 - **[Releases](docs/releases.md)**: versioning, signing and updates.
 - **[Licensing](docs/licensing.md)**: the MIT app and the two FFmpeg lanes.
