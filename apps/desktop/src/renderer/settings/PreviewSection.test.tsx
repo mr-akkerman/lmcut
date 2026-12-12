@@ -62,7 +62,7 @@ describe("PreviewSection", () => {
     expect(auto.getAttribute("title")).toBe("Picks the best engine for each clip");
     expect(standard.getAttribute("title")).toBe("Decodes every format, accurate colors");
     expect(lite.getAttribute("title")).toBe(
-      "Lighter on resources; supports fewer formats; colors may be slightly off",
+      "Lighter; fewer formats, slight color shift",
     );
   });
 
