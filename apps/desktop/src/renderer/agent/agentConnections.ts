@@ -9,12 +9,19 @@ export const AGENT_CONNECTIONS_POLL_MS = 2000
 
 /** The latest snapshot, `null` before the first answer and after a failed
  *  one, so a reader never claims "no agent" before it has asked. `onPoll`
- *  runs at the start of every poll, the first included. */
-export function useAgentConnections(onPoll?: () => void): AgentConnectionSnapshot | null {
+ *  runs at the start of every poll, the first included. Passing `enabled = false`
+ *  suspends polling without running IPC; incrementing `refreshKey` forces an
+ *  immediate refresh while enabled. */
+export function useAgentConnections(
+  onPoll?: () => void,
+  enabled = true,
+  refreshKey = 0,
+): AgentConnectionSnapshot | null {
   const [connections, setConnections] = useState<AgentConnectionSnapshot | null>(null)
   const tick = useRef(onPoll)
   tick.current = onPoll
   useEffect(() => {
+    if (!enabled) return
     let disposed = false, pending = false
     const refresh = async () => {
       tick.current?.()
@@ -27,7 +34,7 @@ export function useAgentConnections(onPoll?: () => void): AgentConnectionSnapsho
     void refresh()
     const timer = setInterval(() => void refresh(), AGENT_CONNECTIONS_POLL_MS)
     return () => { disposed = true; clearInterval(timer) }
-  }, [])
+  }, [enabled, refreshKey])
   return connections
 }
 

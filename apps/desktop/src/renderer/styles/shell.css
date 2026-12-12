@@ -316,8 +316,13 @@
 }
 
 .app-header .agent-pill[data-state="idle"],
-.app-header .agent-pill[data-state="absent"] {
+.app-header .agent-pill[data-state="absent"],
+.app-header .agent-pill[data-state="ready"] {
   border-color: var(--border-soft);
+}
+
+.app-header .agent-pill[data-state="offline"] {
+  border-color: color-mix(in srgb, var(--destructive) 45%, transparent);
 }
 
 .app-header button.agent-pill:focus-visible {

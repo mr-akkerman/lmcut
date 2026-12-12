@@ -1,15 +1,24 @@
-// The agent pill (ADR 0167 § State and drawing, CONTEXT.md "Agent pill"): the
-// active session agent's client, the brief it serves, its current step and
-// its presence state, as one compact header control. It places itself nowhere
-// and opens nothing itself: the header owns where it sits and what `onOpen`
-// does.
-import { useSyncExternalStore } from 'react'
+// The agent pill (ADR 0167 § State and drawing, ADR 0169, ADR 0170,
+// CONTEXT.md "Agent pill"): the active session agent's client, the brief it
+// serves, its current step and its presence state — or live MCP connection
+// status when no work session is open — as one compact header control. When
+// `onOpenSettings` is provided, pressing the pill opens its popover holding
+// MCP status, URL, registered clients, Unlock undo, End session, operation
+// count, and links to Directing and Settings → Agent.
+import { useCallback, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
+import { Popover } from '@base-ui/react/popover'
 import { useTranslation } from 'react-i18next'
+import { Lock } from 'lucide-react'
+import { AppIcon } from '@/components/AppIcon'
+import { AppPopoverPositioner } from '../components/PopupPositioner'
+import { useMenuPointerFocusRelease } from '../menu/Menu'
 import { formatClock } from '../history/historyRows'
 import { useBriefs, useBriefsConsumer } from '../state/briefsStore'
 import { useAgentActivity } from './activityStore'
 import { toolLabel } from './activityRows'
+import { useAgentConnections } from './agentConnections'
 import { useAgentPresence } from './presence'
+import { AgentPillPopover } from './AgentPillPopover'
 import './activity.css'
 
 /** Longest brief text the pill shows before cutting it with an ellipsis; the
@@ -36,8 +45,13 @@ export function truncateBrief(text: string, max = PILL_BRIEF_MAX_CHARS): string 
 }
 
 export interface AgentPillProps {
-  /** Makes the pill a button. Without it the pill is a status, not a control. */
+  /** Opens Directing's Activity tab. Without `onOpenSettings`, pressing the
+   *  pill invokes this directly; with `onOpenSettings`, the pill opens its
+   *  status popover and offers this as a button inside it. */
   onOpen?: () => void
+  /** Enables the MCP status & connection popover (ADR 0169, ADR 0170) and
+   *  keeps the pill visible even when no work session is active. */
+  onOpenSettings?: () => void
   /** With no active session, show a compact "No agent" pill instead of nothing. */
   showWhenAbsent?: boolean
   /** Feeds presence while true; a header mounted but hidden passes false. */
@@ -45,9 +59,21 @@ export interface AgentPillProps {
   className?: string
 }
 
-export function AgentPill({ onOpen, showWhenAbsent = false, enabled = true, className }: AgentPillProps) {
+export function AgentPill({
+  onOpen,
+  onOpenSettings,
+  showWhenAbsent = false,
+  enabled = true,
+  className,
+}: AgentPillProps) {
   const { t } = useTranslation()
+  const popoverMode = onOpenSettings !== undefined
+  const [open, setOpen] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const { triggerRef, onOpenChange: trackFocusRelease, finalFocus } = useMenuPointerFocusRelease()
+
   const presence = useAgentPresence(enabled)
+  const connections = useAgentConnections(undefined, enabled && popoverMode, refreshKey)
   const briefId = presence?.brief_id
   useBriefsConsumer(enabled && briefId !== undefined)
   const briefText = useBriefs(s => briefId === undefined ? undefined : s.briefs.find(b => b.id === briefId)?.text)
@@ -56,12 +82,46 @@ export function AgentPill({ onOpen, showWhenAbsent = false, enabled = true, clas
     const session = s.snapshot?.session
     return presence && session?.id === presence.session_id ? session.started_at : undefined
   })
+  const locked = useAgentActivity(s => s.snapshot?.lock_reason != null)
   const noMotion = useSyncExternalStore(subscribeReducedMotion, reducedMotion, () => false)
 
-  if (!presence && !showWhenAbsent) return null
-  const state = presence?.state ?? 'absent'
+  const handleOpenChange = useCallback(
+    (next: boolean, details: { reason: string; event?: Event | undefined }) => {
+      trackFocusRelease(next, details)
+      setOpen(next)
+      if (next) setRefreshKey(k => k + 1)
+    },
+    [trackFocusRelease],
+  )
+
+  const closeFromAction = useCallback(
+    (event?: ReactMouseEvent<HTMLButtonElement>) => {
+      trackFocusRelease(false, { reason: 'close-press', event: event?.nativeEvent })
+      setOpen(false)
+    },
+    [trackFocusRelease],
+  )
+
+  if (!presence && !showWhenAbsent && !popoverMode) return null
+
+  const connectedClients = connections?.available ? connections.connections : []
+  const state = presence
+    ? presence.state
+    : popoverMode && connections !== null && !connections.available
+      ? 'offline'
+      : popoverMode && connectedClients.length > 0
+        ? 'ready'
+        : 'absent'
   const stateLabel = t(`agent_pill.state.${state}`)
-  const client = presence ? presence.client || t('agent_pill.unnamed_client') : t('agent_pill.no_agent')
+  const client = presence
+    ? presence.client || t('agent_pill.unnamed_client')
+    : state === 'ready'
+      ? connectedClients.length === 1
+        ? connectedClients[0]!.client || t('agent_pill.unnamed_client')
+        : t('agent_pill.clients_count', { count: connectedClients.length })
+      : state === 'offline'
+        ? t('agent_pill.offline')
+        : t('agent_pill.no_agent')
   const brief = briefText ? truncateBrief(briefText) : null
   const step = presence?.step ? toolLabel(t, presence.step) : null
   const tooltip = presence
@@ -71,8 +131,15 @@ export function AgentPill({ onOpen, showWhenAbsent = false, enabled = true, clas
         ...(startedAt ? [t('agent_pill.tooltip_started', { time: formatClock(startedAt) })] : []),
         ...(briefText ? [t('agent_pill.tooltip_brief', { text: briefText })] : []),
       ].join('\n')
-    : t('agent_pill.no_agent_hint')
+    : state === 'ready'
+      ? `${t('agent_panel.service_ready')} · ${client}`
+      : state === 'offline'
+        ? t('agent_panel.service_offline')
+        : popoverMode
+          ? t('agent_pill.no_agent_popover_hint')
+          : t('agent_pill.no_agent_hint')
   const pulse = state === 'working' && !noMotion
+  const interactive = popoverMode || onOpen !== undefined
 
   const body = <>
     <span className={`agent-pill-dot${pulse ? ' is-pulsing' : ''}`} aria-hidden />
@@ -82,13 +149,57 @@ export function AgentPill({ onOpen, showWhenAbsent = false, enabled = true, clas
     {step && <span className="agent-pill-step">{step}</span>}
     {/* In the button the state is part of its name; in the status span the
         live region below already reads it. */}
-    {presence && <span className="agent-pill-state" aria-hidden={!onOpen}>{stateLabel}</span>}
+    {presence && <span className="agent-pill-state" aria-hidden={!interactive}>{stateLabel}</span>}
+    {popoverMode && locked && (
+      <AppIcon icon={Lock} size="caption" className="agent-pill-lock" aria-hidden />
+    )}
   </>
   // Only the state is live: the step changes with every call and would flood
   // a screen reader. The region sits beside the pill, never inside a button,
   // whose children are presentational and may not announce.
   const live = <span className="sr-only" role="status" aria-live="polite">{presence ? stateLabel : ''}</span>
   const classes = `agent-pill${className ? ` ${className}` : ''}`
+
+  if (onOpenSettings !== undefined) {
+    return (
+      <>
+        <Popover.Root open={open} onOpenChange={handleOpenChange}>
+          <Popover.Trigger
+            ref={triggerRef}
+            className={classes}
+            data-state={state}
+            data-testid="agent-pill"
+            title={tooltip}
+          >
+            {body}
+          </Popover.Trigger>
+          <Popover.Portal>
+            <AppPopoverPositioner
+              sticky={false}
+              align="end"
+              sideOffset={6}
+              className="app-popup-positioner"
+            >
+              <Popover.Popup
+                className="app-menu-list agent-pill-popover"
+                data-testid="agent-pill-popover"
+                finalFocus={finalFocus}
+              >
+                <AgentPillPopover
+                  connections={connections}
+                  onClose={closeFromAction}
+                  onOpenSettings={onOpenSettings}
+                  {...(onOpen ? { onOpen } : {})}
+                />
+              </Popover.Popup>
+            </AppPopoverPositioner>
+          </Popover.Portal>
+        </Popover.Root>
+        {live}
+      </>
+    )
+  }
+
   return onOpen
     ? <><button type="button" className={classes} data-state={state} title={tooltip} onClick={onOpen}>{body}</button>{live}</>
     : <span className={classes} data-state={state} title={tooltip}>{body}{live}</span>

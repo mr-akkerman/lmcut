@@ -30,6 +30,10 @@ interface AppMenuBarProps {
   projectName?: string | null | undefined;
   /// What pressing the agent pill does (ADR 0169: it leads to Screening).
   onOpenAgent?: (() => void) | undefined;
+  /// Opens Settings → Agent from the agent pill's popover (ADR 0169, ADR 0170).
+  /// When provided, the agent pill stays visible without an active work
+  /// session and opens its status popover on press.
+  onOpenAgentSettings?: (() => void) | undefined;
   /// Fallback export handler when the command registry has not mounted yet.
   /// When the `"export"` command is registered, the Export button dispatches
   /// through it so Shortcut logging stays unified.
@@ -203,6 +207,7 @@ export function AppMenuBar({
   pong,
   projectName,
   onOpenAgent,
+  onOpenAgentSettings,
   onExport,
   exportDisabled,
 }: AppMenuBarProps) {
@@ -232,7 +237,10 @@ export function AppMenuBar({
             {t("app.core_status", { status: pong })}
           </span>
         )}
-        <AgentPill {...(onOpenAgent ? { onOpen: onOpenAgent } : {})} />
+        <AgentPill
+          {...(onOpenAgent ? { onOpen: onOpenAgent } : {})}
+          {...(onOpenAgentSettings ? { onOpenSettings: onOpenAgentSettings } : {})}
+        />
         <AgentLinkButton />
         <HeaderExportButton
           {...(onExport ? { onExport } : {})}

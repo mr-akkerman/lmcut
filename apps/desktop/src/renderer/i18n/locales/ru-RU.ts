@@ -1154,6 +1154,12 @@ const ruRU: RussianResources<Resources> = {
   agent_pill: {
     no_agent: "Нет агента",
     no_agent_hint: "Нет активной рабочей сессии агента",
+    no_agent_popover_hint: "Агент не подключён — нажмите для просмотра статуса MCP и настроек подключения",
+    offline: "MCP отключён",
+    clients_count_one: "{{count}} агент",
+    clients_count_few: "{{count}} агента",
+    clients_count_many: "{{count}} агентов",
+    clients_count_other: "{{count}} агента",
     unnamed_client: "Агент",
     tooltip_client: "Клиент: {{client}}",
     tooltip_connection: "Подключение: {{id}}",
@@ -1169,7 +1175,17 @@ const ruRU: RussianResources<Resources> = {
       working: "работает",
       viewing: "смотрит",
       idle: "ждёт",
+      ready: "подключён",
+      offline: "отключён",
       absent: "нет агента",
+    },
+    popover: {
+      title: "Подключение агента",
+      clients_heading: "Подключённые клиенты",
+      not_connected_hint: "Подключите ИИ-агента в «Настройки → Агент», чтобы он мог читать и править ваш проект.",
+      open_directing: "Открыть «Режиссуру»",
+      open_activity: "Открыть «Действия»",
+      connection_settings: "Настройки подключения",
     },
   },
   agent_panel: {
@@ -1826,6 +1842,9 @@ const ruRU: RussianResources<Resources> = {
   connect: {
     blurb:
       "Подключите внешнего агента к локальному MCP-серверу LMCut, чтобы он мог читать и править ваш проект напрямую.",
+    status_heading: "Состояние подключения",
+    status_clients: "Подключённые клиенты",
+    status_session: "Активная рабочая сессия",
     starting: "Запуск MCP-сервера…",
     copy: "Скопировать конфигурацию",
     copied: "Скопировано!",

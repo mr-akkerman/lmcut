@@ -11,9 +11,9 @@
 // the root and the brief marks (`PreviewSurface`'s `screening`), with the
 // transport row and film timecode under it (`ScreeningTransport`,
 // `ScreeningTimecode`); the lane strip is `ScreeningLanes`, the Briefs tab
-// `BriefColumn`, the Versions tab `VersionsColumn`. With no agent connected,
-// Briefs and Versions open on the way to connect one: a brief waits for an
-// agent that is not there.
+// `BriefColumn`, the Versions tab `VersionsColumn`. MCP connection status,
+// Unlock undo, End session and "Connect an agent" live in the header's agent
+// pill popover and Settings → Agent (ADR 0169, ADR 0170).
 import { forwardRef, useLayoutEffect, useMemo, useRef, type ForwardedRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PillTabItem } from '../components/PillTabs'
@@ -52,10 +52,14 @@ interface ScreeningModeProps {
   /** The session's decodability verdict, as the Editing preview gets it: the
    *  one player must pick the same source for a clip in either mode. */
   previewDecodableOf?: (mediaId: string) => boolean
+  /** Render MCP status and "Connect an agent" controls inside the column.
+   *  `App` passes `false` because the header's agent pill popover and
+   *  Settings → Agent own them (ADR 0169, ADR 0170). */
+  showAgentConnectionChrome?: boolean
 }
 
 export const ScreeningMode = forwardRef(function ScreeningMode(
-  { hasContent, previewDecodableOf }: ScreeningModeProps,
+  { hasContent, previewDecodableOf, showAgentConnectionChrome = true }: ScreeningModeProps,
   previewRef: ForwardedRef<PreviewSurfaceHandle>,
 ) {
   const { t } = useTranslation()
@@ -138,12 +142,17 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
         collapsed={columnCollapsed}
         onCollapsedChange={next => setRightPanelCollapsed(SCREENING_RIGHT_PANEL_ZONE, next)}
       >
-        {/* After the panel's own Tab stop, so Tab still reaches the tabs
-            first; the Activity tab says the same in the agent panel. */}
-        {tab !== 'activity' && <AgentConnectBanner hintKey="shell.connect.hint" className="screening-connect" testId="screening-agent-connect" />}
+        {showAgentConnectionChrome && tab !== 'activity' && (
+          <AgentConnectBanner hintKey="shell.connect.hint" className="screening-connect" testId="screening-agent-connect" />
+        )}
         {tab === 'briefs' && <BriefColumn />}
         {tab === 'versions' && <VersionsColumn />}
-        {tab === 'activity' && <AgentPanel showReviewActions={false} />}
+        {tab === 'activity' && (
+          <AgentPanel
+            showReviewActions={false}
+            showConnectionChrome={showAgentConnectionChrome}
+          />
+        )}
       </RightPanel>
     </div>
   )

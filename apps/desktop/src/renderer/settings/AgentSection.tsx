@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   CheckIcon,
@@ -7,9 +7,12 @@ import {
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
+  LockIcon,
   RotateCcwIcon,
 } from "lucide-react";
+import { invoke } from "@/bridge/ipc";
 import {
+  agentSessionEnd,
   getMcpInfo,
   reinstallSkills,
   resetMcpToken,
@@ -17,6 +20,10 @@ import {
   type SkillsInstallView,
 } from "../ipc";
 import { reveal as revealInShell } from "@/bridge/shell";
+import { tryMutate } from "../errors/tryMutate";
+import { formatClock } from "../history/historyRows";
+import { useAgentActivity } from "../agent/activityStore";
+import { useAgentConnections } from "../agent/agentConnections";
 import { AppInput } from "../components/AppInput";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/AppIcon";
@@ -190,6 +197,10 @@ export function AgentSection() {
   const [refreshing, setRefreshing] = useState(false);
   const [httpOpen, setHttpOpen] = useState(false);
   const [retryingSkill, setRetryingSkill] = useState(false);
+  const actionPending = useRef(false);
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const connections = useAgentConnections(undefined, info !== null);
+  const snapshot = useAgentActivity((s) => s.snapshot);
 
   // Poll until the MCP server is up. Once we have info, stop polling.
   useEffect(() => {
@@ -381,9 +392,33 @@ export function AgentSection() {
     }
   };
 
+  const runAgentAction = async (key: string, fn: () => Promise<unknown>) => {
+    if (actionPending.current) return;
+    actionPending.current = true;
+    setActionBusy(key);
+    try {
+      await tryMutate(fn, key);
+    } finally {
+      actionPending.current = false;
+      setActionBusy(null);
+    }
+  };
+
   if (!info) {
     return <p className="settings-status">{t("connect.starting")}</p>;
   }
+
+  const session = snapshot?.session ?? null;
+  const sessionOps = session
+    ? (snapshot?.activities ?? []).filter((a) => a.session_id === session.id).length
+    : 0;
+  const locked = snapshot?.lock_reason != null;
+  const statusDotClass =
+    connections === null
+      ? "connect-status-dot"
+      : connections.available
+        ? "connect-status-dot available"
+        : "connect-status-dot offline";
 
   /// One tablist per snippet block; both share the `client` selection so
   /// switching tabs in the primary block also switches the advanced one.
@@ -518,6 +553,115 @@ export function AgentSection() {
   return (
     <>
       <p className="settings-blurb">{t("connect.blurb")}</p>
+
+      {/* Live MCP service status, registered clients, and active session /
+          undo-lock controls (ADR 0169, ADR 0170). */}
+      <section
+        className="settings-section connect-status-section"
+        data-testid="agent-status-section"
+      >
+        <h3>{t("connect.status_heading")}</h3>
+        <div className="connect-status-row">
+          <span className={statusDotClass} aria-hidden="true" />
+          <span className="connect-status-label">
+            {t(
+              connections === null
+                ? "agent_panel.service_unknown"
+                : connections.available
+                  ? "agent_panel.service_ready"
+                  : "agent_panel.service_offline",
+            )}
+          </span>
+          <code className="connect-status-url">
+            {connections?.url || info.url}
+          </code>
+        </div>
+        {connections !== null && (
+          connections.connections.length > 0 ? (
+            <div className="connect-status-clients">
+              <p className="connect-status-subheading">
+                {t("connect.status_clients")}
+              </p>
+              <ul className="connect-status-client-list">
+                {connections.connections.map((c) => (
+                  <li key={c.id} className="connect-status-client">
+                    <strong>
+                      {c.client} {c.version}
+                    </strong>
+                    <small>
+                      {t("agent_panel.last_activity", {
+                        time: formatClock(c.last_activity_at),
+                      })}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+              <p className="connect-status-note">
+                {t("agent_panel.connection_note")}
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="connect-status-empty">
+                {t("agent_panel.no_connections")}
+              </p>
+              <p className="connect-status-note">
+                {t("agent_panel.connection_note")}
+              </p>
+            </>
+          )
+        )}
+        {session && (
+          <div
+            className="connect-status-session"
+            data-testid="agent-status-session"
+          >
+            <div className="connect-status-session-copy">
+              <p className="connect-status-subheading">
+                {t("connect.status_session")}
+              </p>
+              <strong>{session.reason}</strong>
+              <small>
+                {session.client || t("agent_pill.unnamed_client")} ·{" "}
+                {t("agent_panel.operation_count", { count: sessionOps })}
+              </small>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={actionBusy !== null}
+              title={t("agent_panel.end_hint")}
+              aria-description={t("agent_panel.end_hint")}
+              onClick={() =>
+                void runAgentAction("agent_session_end", agentSessionEnd)
+              }
+            >
+              {t("agent_panel.end_session")}
+            </Button>
+          </div>
+        )}
+        {locked && (
+          <div className="connect-status-lock" data-testid="agent-status-lock">
+            <AppIcon icon={LockIcon} size="label" aria-hidden />
+            <span title={snapshot?.lock_reason || t("agent_panel.locked")}>
+              {snapshot?.lock_reason || t("agent_panel.locked")}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={actionBusy !== null}
+              onClick={() =>
+                void runAgentAction("agent_unlock_history", () =>
+                  invoke("agent_unlock_history"),
+                )
+              }
+            >
+              {t("agent_panel.unlock")}
+            </Button>
+          </div>
+        )}
+      </section>
+
       {/* Rotation is a safety action, so it sits at the top level next to the
           note that tells you when to reach for it. Reveal and Copy stay down
           in the HTTP block on purpose: those two put the secret on screen,

@@ -147,6 +147,10 @@
   gap: calc(6 * var(--ui-px));
 }
 
+.app-header[data-squeeze~="tight"] .agent-pill {
+  max-width: calc(160 * var(--ui-px));
+}
+
 .app-header[data-squeeze~="tight"] .header-left {
   min-width: 0;
   overflow: hidden;

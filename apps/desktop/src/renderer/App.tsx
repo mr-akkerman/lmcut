@@ -1144,12 +1144,16 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     commandMenus: nativeCommandMenus,
   });
 
-  // The agent pill's press: the user asking to watch the agent, so Screening's
-  // Activity tab (expanding its right panel if collapsed). Never called by
-  // anything the agent does.
+  // The agent pill's Directing button: the user asking to watch the agent, so
+  // Screening's Activity tab (expanding its right panel if collapsed). Never
+  // called by anything the agent does.
   const openScreeningActivity = useCallback(() => {
     openScreeningPanel("activity");
   }, []);
+
+  const openAgentSettings = useCallback(() => {
+    openSettings("agent");
+  }, [openSettings]);
 
   const panelContracts = useMemo<PanelContracts>(
     () => ({
@@ -1214,6 +1218,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             pong={pong}
             projectName={summary?.name ?? null}
             onOpenAgent={openScreeningActivity}
+            onOpenAgentSettings={openAgentSettings}
             onExport={() => setExportDialogOpen(true)}
             exportDisabled={exportLocked}
           />
@@ -1367,6 +1372,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             ref={previewRef}
             hasContent={(summary?.layer_count ?? 0) > 0}
             previewDecodableOf={previewDecodableOf}
+            showAgentConnectionChrome={false}
           />
         )}
         {shellLoaded && shellView === "editing" && (

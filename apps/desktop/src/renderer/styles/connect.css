@@ -154,3 +154,160 @@
 .connect-skill-fault p {
   margin: 0;
 }
+
+/* Live MCP connection status section at the top of Settings → Agent
+ * (`settings/AgentSection.tsx`, ADR 0169, ADR 0170). */
+.connect-status-section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--ui-px));
+}
+
+.connect-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--ui-px));
+  min-width: 0;
+}
+
+.connect-status-dot {
+  width: calc(8 * var(--ui-px));
+  height: calc(8 * var(--ui-px));
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  flex: none;
+}
+
+.connect-status-dot.available {
+  background: var(--success);
+}
+
+.connect-status-dot.offline {
+  background: var(--destructive);
+}
+
+.connect-status-label {
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.connect-status-url {
+  padding: calc(2 * var(--ui-px)) calc(6 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-micro);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.connect-status-clients {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+}
+
+.connect-status-subheading {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.connect-status-client-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+}
+
+.connect-status-client {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-soft);
+}
+
+.connect-status-client strong {
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.connect-status-client small {
+  font-size: var(--font-size-micro);
+  color: var(--muted-foreground);
+}
+
+.connect-status-empty,
+.connect-status-note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+  line-height: 1.45;
+}
+
+.connect-status-note {
+  font-size: var(--font-size-micro);
+}
+
+.connect-status-session,
+.connect-status-lock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-soft);
+}
+
+.connect-status-session-copy {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+  flex: 1;
+}
+
+.connect-status-session-copy strong {
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.connect-status-session-copy small {
+  font-size: var(--font-size-micro);
+  color: var(--muted-foreground);
+}
+
+.connect-status-lock > svg {
+  flex: none;
+  color: var(--warning);
+}
+
+.connect-status-lock > span {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect-status-session button,
+.connect-status-lock button {
+  flex: none;
+}

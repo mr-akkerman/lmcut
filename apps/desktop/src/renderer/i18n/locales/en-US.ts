@@ -1392,6 +1392,10 @@ const enUS = {
   agent_pill: {
     no_agent: "No agent",
     no_agent_hint: "No agent work session is active",
+    no_agent_popover_hint: "No agent connected — click for MCP status and connection settings",
+    offline: "MCP offline",
+    clients_count_one: "{{count}} agent",
+    clients_count_other: "{{count}} agents",
     unnamed_client: "Agent",
     tooltip_client: "Client: {{client}}",
     tooltip_connection: "Connection: {{id}}",
@@ -1407,7 +1411,17 @@ const enUS = {
       working: "working",
       viewing: "viewing",
       idle: "idle",
+      ready: "connected",
+      offline: "offline",
       absent: "no agent",
+    },
+    popover: {
+      title: "Agent connection",
+      clients_heading: "Connected clients",
+      not_connected_hint: "Connect an AI agent in Settings → Agent so it can read and edit your project.",
+      open_directing: "Open Directing",
+      open_activity: "Open Activity",
+      connection_settings: "Connection settings",
     },
   },
   agent_panel: {
@@ -2083,6 +2097,9 @@ const enUS = {
   connect: {
     blurb:
       "Connect an external agent to LMCut's local MCP server so it can read and edit your project directly.",
+    status_heading: "Connection status",
+    status_clients: "Connected clients",
+    status_session: "Active work session",
     starting: "MCP server starting…",
     copy: "Copy config",
     copied: "Copied!",
