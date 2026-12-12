@@ -56,7 +56,7 @@ const ANCHOR_ICON: Record<BriefAnchorKind, LucideIcon> = {
   clip: FilmIcon,
 };
 
-export function ScreeningBriefBar() {
+export function ScreeningBriefBar({ hasContent }: { hasContent?: boolean } = {}) {
   const { t } = useTranslation();
   const summary = useProjectStore((s) => s.summary);
   const pending = useBriefAnchor((s) => s.pending);
@@ -67,6 +67,9 @@ export function ScreeningBriefBar() {
   const focusRequest = useBriefComposer((s) => s.focusRequest);
   const binding = useEffectiveBindings("newBrief");
   const shortcut = binding ? resolveAccelerator(binding) : "";
+  const canPickPoint = summary !== null && (hasContent ?? summary.layer_count > 0);
+  const hasContentRef = useRef(hasContent);
+  hasContentRef.current = hasContent;
 
   const [explicitKind, setExplicitKind] = useState<BriefAnchorKind | null>(null);
   const [text, setText] = useState("");
@@ -147,6 +150,19 @@ export function ScreeningBriefBar() {
     }
   }, [armed]);
 
+  // Disarm if the player loses all content while waiting for a point click
+  // (PreviewSurface unmounts BriefMarks when empty).
+  useEffect(() => {
+    if (canPickPoint) return;
+    if (armedHere.current || useBriefAnchor.getState().armed) {
+      armedHere.current = false;
+      armPointAnchor(false);
+    }
+    if (useBriefAnchor.getState().pending === null) {
+      setExplicitKind((prev) => (prev === "point" ? null : prev));
+    }
+  }, [canPickPoint]);
+
   // Focus requests from N, the palette, the range bar, the lane context menu or
   // "Add a new brief…": select any requested anchor and focus the text field.
   const lastFocusRequest = useRef(focusRequest);
@@ -155,13 +171,15 @@ export function ScreeningBriefBar() {
     lastFocusRequest.current = focusRequest;
     const asked = useBriefComposer.getState().anchor;
     const sel = currentSelection();
+    const liveSummary = useProjectStore.getState().summary;
     const live: BriefAnchorSources = {
-      summary: useProjectStore.getState().summary,
+      summary: liveSummary,
       playheadUs: playheadTimeUs(),
       pending: useBriefAnchor.getState().pending,
       range: useScreeningRange.getState().range,
       clipLayerId: sel.kind === "layers" ? sel.primary : null,
     };
+    const liveCanPickPoint = liveSummary !== null && (hasContentRef.current ?? liveSummary.layer_count > 0);
     if (asked !== null) {
       if (anchorPlace(asked, live) !== null) {
         setExplicitKind(asked);
@@ -169,14 +187,30 @@ export function ScreeningBriefBar() {
           armedHere.current = false;
           armPointAnchor(false);
         }
-      } else if (asked === "point") {
+      } else if (asked === "point" && liveCanPickPoint) {
         setExplicitKind("point");
         armedHere.current = true;
         armPointAnchor(true);
       }
     }
     setError(null);
-    inputRef.current?.focus({ preventScroll: true });
+    let cancelled = false;
+    const focusInput = () => {
+      if (cancelled) return;
+      const input = inputRef.current;
+      if (!input?.isConnected) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      input.focus({ preventScroll: true });
+    };
+    focusInput();
+    // LANDMINE: Base UI's FloatingFocusManager (e.g. SearchPalette closing on
+    // command activation) queues returnFocus as a microtask during unmount,
+    // after this effect runs. Re-assert focus once that microtask settles
+    // unless another dialog or menu took over.
+    queueMicrotask(focusInput);
+    return () => {
+      cancelled = true;
+    };
   }, [focusRequest]);
 
   const sources: BriefAnchorSources = { summary, playheadUs, pending, range, clipLayerId };
@@ -186,7 +220,7 @@ export function ScreeningBriefBar() {
       ? explicitKind
       : defaultAnchorKind(sources);
   const picking = armed && kind === "point";
-  const available = (k: BriefAnchorKind): boolean => placeOf(k) !== null || (k === "point" && summary !== null);
+  const available = (k: BriefAnchorKind): boolean => placeOf(k) !== null || (k === "point" && canPickPoint);
 
   const describe = (k: BriefAnchorKind): string => {
     const place = placeOf(k);
@@ -194,7 +228,10 @@ export function ScreeningBriefBar() {
       const target = placePointerTarget(place, summary);
       if (target) return t(target.descriptionKey, target.values);
     }
-    if (k === "point") return t(armed ? "shell.new_brief.point_armed" : "shell.new_brief.point_pick");
+    if (k === "point") {
+      if (!canPickPoint) return t("shell.empty.hint");
+      return t(armed ? "shell.new_brief.point_armed" : "shell.new_brief.point_pick");
+    }
     if (k === "range") return t("shell.new_brief.range_none");
     if (k === "clip") return t("shell.new_brief.clip_none");
     return "";
@@ -211,6 +248,7 @@ export function ScreeningBriefBar() {
   };
 
   const choose = (next: BriefAnchorKind) => {
+    if (next === "point" && pending === null && !canPickPoint) return;
     setExplicitKind(next);
     setError(null);
     if (next === "point" && pending === null) {
@@ -226,11 +264,11 @@ export function ScreeningBriefBar() {
   };
 
   const cancelPointPick = () => {
-    if (armedHere.current) {
-      armedHere.current = false;
-      armPointAnchor(false);
+    armedHere.current = false;
+    if (useBriefAnchor.getState().armed) armPointAnchor(false);
+    if (useBriefAnchor.getState().pending === null) {
+      setExplicitKind((prev) => (prev === "point" ? null : prev));
     }
-    setExplicitKind((prev) => (prev === "point" ? null : prev));
   };
 
   // Frame time is read live on submission rather than from the throttled state.
@@ -285,13 +323,13 @@ export function ScreeningBriefBar() {
       // pending point; disarm only an unfinished point pick.
       e.preventDefault();
       e.stopPropagation();
-      cancelPointPick();
+      if (picking) cancelPointPick();
       e.currentTarget.blur();
       return;
     }
-    if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.altKey && !e.shiftKey) {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      void submit();
+      if (!e.altKey && !e.shiftKey) void submit();
     }
   };
 
@@ -358,8 +396,10 @@ export function ScreeningBriefBar() {
                   // When Point armed the player, stand aside so the closing
                   // menu does not refocus the pill or steal focus once a point
                   // lands; only an explicit Escape dismiss returns to the pill.
+                  if (reason === "escape-key") return true;
                   if (armedHere.current) return false;
-                  return reason === "escape-key";
+                  if (reason === "item-press") return inputRef.current ?? false;
+                  return false;
                 }}
               >
                 <MenuPrimitive.RadioGroup

@@ -60,6 +60,7 @@ import { scrollIntoViewWithin } from "../lib/scrollIntoViewWithin";
 import { truncateBriefText } from "../preview/briefFrameMarks";
 import { useUiScale } from "../settings/layoutTheme";
 import { isEditableTarget, isInTransientWidget } from "../shortcuts/match";
+import { useBriefAnchor } from "../state/briefAnchorStore";
 import { openBriefComposer } from "../state/briefComposerStore";
 import { hoverBrief, revealBrief, unhoverBrief, useIsBriefHovered, useIsBriefSelected } from "../state/briefSelectionStore";
 import { useBriefs, useBriefsConsumer } from "../state/briefsStore";
@@ -303,13 +304,15 @@ function Lanes({ root }: { root: CompositionSummary }) {
   const draggedFromBar = useRef(false);
 
   // Esc drops a finished range, when nothing nearer owns the key: a text
-  // field, a dialog or menu, a handler that already took it. One Esc, one
-  // level. Mounted for the strip's life, so it runs before a drag's own Esc
-  // listener, which registers later.
+  // field, a dialog or menu, an armed point pick on the player, or a handler
+  // that already took it. One Esc, one level. Mounted for the strip's life, so
+  // it runs before a drag's own Esc listener and before BriefMarks's dynamic
+  // anchor listener, which register later.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || e.defaultPrevented || dragging.current) return;
       if (isEditableTarget(e.target) || isInTransientWidget(e.target)) return;
+      if (useBriefAnchor.getState().armed) return;
       if (screeningRange() === null) return;
       e.preventDefault();
       setScreeningRange(null);

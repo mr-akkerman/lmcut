@@ -109,7 +109,7 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
         <ScreeningLanes />
       </section>
       <div ref={composerRef} className="screening-composer-slot">
-        <ScreeningBriefBar />
+        <ScreeningBriefBar hasContent={hasContent} />
       </div>
       <RightPanel<ScreeningTab>
         className="screening-column"

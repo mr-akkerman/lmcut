@@ -4,6 +4,7 @@
 // N and BriefColumn focus routing without opening Editing's popover, submit
 // via Enter/Mod+Enter/button, one-level Esc, project-switch reset, ru-RU
 // localization, and CSS/layout contracts.
+import { useState } from "react";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import i18n from "../i18n";
+import { registerCommandProvider } from "../commands/registry";
+import { BriefMarks } from "../preview/BriefMarks";
+import { buildEntries } from "../search/buildEntries";
+import { SearchPalette } from "../search/SearchPalette";
+import { useSearchIndexStore } from "../search/searchIndexStore";
 import { ShortcutBindingsProvider } from "../shortcuts/bindings-context";
 import type { OverrideMap } from "../shortcuts/useShortcuts";
 import { armPointAnchor, clearPendingPoint, setPendingPoint, useBriefAnchor } from "../state/briefAnchorStore";
@@ -48,13 +54,19 @@ vi.mock("../agent/AgentPanel", () => ({ AgentPanel: () => <div data-testid="agen
 vi.mock("../agent/AgentConnectHint", () => ({ AgentConnectBanner: () => null }));
 vi.mock("../ipc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ipc")>()),
+  logEmit: vi.fn(() => Promise.resolve()),
   shellGet: vi.fn(async () => shellDocumentDefaults()),
   shellSet: vi.fn<(doc: ShellDocument) => Promise<ShellDocument>>(async (d) => d),
 }));
 
 import { ScreeningBriefBar } from "./ScreeningBriefBar";
+import { ScreeningLanes } from "./ScreeningLanes";
 import { ScreeningMode } from "./ScreeningMode";
 import { resetShellForTests, setScreeningTab, useShell } from "./shellStore";
+
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RANGE = { composition_id: ROOT_ID, t_us: 1_000_000, end_t_us: 2_000_000 };
@@ -138,6 +150,7 @@ afterEach(() => {
     setLayerSelection(null, []);
     selectBrief(null);
     useBriefs.setState({ briefs: [], loaded: false });
+    useSearchIndexStore.setState({ entries: [], version: 0 });
     useProjectStore.getState().apply(null);
     resetShellForTests();
   });
@@ -160,6 +173,12 @@ describe("ScreeningBriefBar", () => {
     // Default: frame under playhead.
     expect(placeButton().getAttribute("data-place-kind")).toBe("frame");
     expect(placeButton().textContent).toContain("Frame 00:00:00:00");
+
+    // Re-selecting the already-active option from the place pill still focuses the input.
+    placeButton().focus();
+    fireEvent.click(placeButton());
+    fireEvent.click(await screen.findByTestId("screening-brief-place-frame"));
+    await waitFor(() => expect(document.activeElement).toBe(inputBox()));
 
     // Dragged range takes precedence automatically.
     act(() => setScreeningRange(RANGE));
@@ -186,7 +205,12 @@ describe("ScreeningBriefBar", () => {
   });
 
   it("arms the player when Point is chosen without a point, focuses input once set, and supports Cancel", async () => {
-    act(() => setScreeningRange(RANGE));
+    act(() => {
+      useProjectStore.getState().apply(
+        summaryFixture({ root: { duration_us: 10_000_000, tracks: [trackWithClip("layer-1")] } }),
+      );
+      setScreeningRange(RANGE);
+    });
     const { unmount } = renderBar();
 
     fireEvent.click(placeButton());
@@ -255,6 +279,16 @@ describe("ScreeningBriefBar", () => {
     fireEvent.keyDown(inputBox(), { key: "Enter" });
     expect(mocks.createBrief).not.toHaveBeenCalled();
 
+    // Shift+Enter and Alt+Enter cancel implicit form submit instead of placing.
+    fireEvent.change(inputBox(), { target: { value: "Hold on" } });
+    const shiftEnter = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+    fireEvent(inputBox(), shiftEnter);
+    expect(shiftEnter.defaultPrevented).toBe(true);
+    const altEnter = new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true, cancelable: true });
+    fireEvent(inputBox(), altEnter);
+    expect(altEnter.defaultPrevented).toBe(true);
+    expect(mocks.createBrief).not.toHaveBeenCalled();
+
     // Enter submits the range brief and clears the range, text and focus.
     inputBox().focus();
     fireEvent.change(inputBox(), { target: { value: "  Tighten this cut  " } });
@@ -312,11 +346,10 @@ describe("ScreeningBriefBar", () => {
 
   it("Esc blurs the input without dropping range or pending point, and project switch resets draft state", async () => {
     const point = { composition_id: ROOT_ID, t_us: 0, x: 0.2, y: 0.2 };
-    act(() => {
-      setScreeningRange(RANGE);
-      setPendingPoint(point);
-    });
+    act(() => setScreeningRange(RANGE));
     renderBar();
+    act(() => setPendingPoint(point));
+    expect(placeButton().getAttribute("data-place-kind")).toBe("point");
     inputBox().focus();
     fireEvent.change(inputBox(), { target: { value: "Draft note" } });
     fireEvent.keyDown(inputBox(), { key: "Escape" });
@@ -325,6 +358,7 @@ describe("ScreeningBriefBar", () => {
     expect(inputBox().value).toBe("Draft note");
     expect(screeningRange()).toEqual(RANGE);
     expect(useBriefAnchor.getState().pending).toEqual(point);
+    expect(placeButton().getAttribute("data-place-kind")).toBe("point");
 
     // Switching projects clears draft text and disarms any armed point pick.
     act(() => {
@@ -332,6 +366,126 @@ describe("ScreeningBriefBar", () => {
       useProjectStore.getState().apply(summaryFixture({ project_id: "project-2", root: { duration_us: 5_000_000 } }));
     });
     await waitFor(() => expect(inputBox().value).toBe(""));
+  });
+
+  it("Esc disarms an armed point pick before ScreeningLanes drops the selected range", async () => {
+    act(() => {
+      useProjectStore.getState().apply(
+        summaryFixture({ root: { duration_us: 10_000_000, tracks: [trackWithClip("layer-1")] } }),
+      );
+      setScreeningRange(RANGE);
+    });
+    render(
+      <ShortcutBindingsProvider overrides={{}}>
+        <ScreeningLanes />
+        <BriefMarks />
+        <ScreeningBriefBar hasContent />
+      </ShortcutBindingsProvider>,
+    );
+
+    fireEvent.click(placeButton());
+    fireEvent.click(await screen.findByTestId("screening-brief-place-point"));
+    expect(useBriefAnchor.getState().armed).toBe(true);
+    expect(placeButton().getAttribute("data-place-kind")).toBe("point");
+
+    // First Esc disarms point picking and preserves the selected range.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(useBriefAnchor.getState().armed).toBe(false);
+    expect(screeningRange()).toEqual(RANGE);
+    expect(placeButton().getAttribute("data-place-kind")).toBe("range");
+
+    // Second Esc drops the finished range.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screeningRange()).toBeNull();
+  });
+
+  it("disables Point picking when the project has no clips and disarms if the last clip disappears", async () => {
+    renderBar();
+
+    // Empty project: Point option is disabled and focusRequest cannot arm the player.
+    fireEvent.click(placeButton());
+    const disabledPoint = await screen.findByTestId("screening-brief-place-point");
+    expect(disabledPoint.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(screen.getByTestId("screening-brief-place-menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("screening-brief-place-menu")).toBeNull());
+
+    act(() => openBriefComposer({ anchor: "point" }));
+    expect(useBriefAnchor.getState().armed).toBe(false);
+    expect(placeButton().getAttribute("data-place-kind")).toBe("frame");
+
+    // With a clip present, Point arms normally; removing the last clip disarms cleanly.
+    act(() => {
+      useProjectStore.getState().apply(
+        summaryFixture({ root: { duration_us: 10_000_000, tracks: [trackWithClip("layer-1")] } }),
+      );
+    });
+    fireEvent.click(placeButton());
+    fireEvent.click(await screen.findByTestId("screening-brief-place-point"));
+    expect(useBriefAnchor.getState().armed).toBe(true);
+    expect(screen.getByTestId("screening-brief-picking")).toBeTruthy();
+
+    act(() => {
+      useProjectStore.getState().apply(summaryFixture({ root: { duration_us: 10_000_000 } }));
+    });
+    expect(useBriefAnchor.getState().armed).toBe(false);
+    expect(screen.queryByTestId("screening-brief-picking")).toBeNull();
+    expect(placeButton().getAttribute("data-place-kind")).toBe("frame");
+  });
+
+  it("keeps focus in the input when activated via New brief in SearchPalette", async () => {
+    const summary = summaryFixture({ root: { duration_us: 10_000_000, tracks: [trackWithClip("layer-1")] } });
+    const unregister = registerCommandProvider(() => [
+      { id: "newBrief", labelKey: "actions.new_brief", actionId: "newBrief", run: () => openBriefComposer() },
+    ]);
+    act(() => {
+      useProjectStore.getState().apply(summary);
+      useSearchIndexStore.setState({
+        entries: buildEntries(
+          summary,
+          [{ id: "newBrief", label: "New brief", enLabel: "New brief", actionId: "newBrief" }],
+          {
+            t: (key: string, values: Record<string, unknown>) => i18n.t(key, values),
+            tEn: (key: string, values: Record<string, unknown>) => i18n.getFixedT("en-US")(key, values),
+          },
+        ),
+        version: 1,
+      });
+    });
+
+    function Harness() {
+      const [paletteOpen, setPaletteOpen] = useState(false);
+      return (
+        <ShortcutBindingsProvider overrides={{}}>
+          <button type="button" data-testid="prior-focus" onClick={() => setPaletteOpen(true)}>
+            Search
+          </button>
+          {paletteOpen && <SearchPalette onClose={() => setPaletteOpen(false)} />}
+          <ScreeningBriefBar />
+        </ShortcutBindingsProvider>
+      );
+    }
+
+    try {
+      render(<Harness />);
+      const trigger = screen.getByTestId("prior-focus");
+      trigger.focus();
+      expect(document.activeElement).toBe(trigger);
+
+      fireEvent.click(trigger);
+      const searchInput = await screen.findByRole("searchbox");
+      searchInput.focus();
+      fireEvent.change(searchInput, { target: { value: "New brief" } });
+      fireEvent.keyDown(searchInput, { key: "Enter" });
+
+      await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(inputBox());
+    } finally {
+      unregister();
+    }
   });
 
   it("localizes in ru-RU and reflects custom newBrief shortcut bindings", async () => {
