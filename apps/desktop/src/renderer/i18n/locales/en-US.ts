@@ -3412,6 +3412,12 @@ const enUS = {
       label: "Sidebar",
       menu: "Application menu",
       library: "Library",
+      projects: "Projects",
+      project_agent: {
+        working: "Agent working",
+        viewing: "Agent viewing",
+        idle: "Agent idle",
+      },
       collapse: "Collapse sidebar",
       expand: "Expand sidebar",
       toggle_hint: "{{action}} ({{key}})",

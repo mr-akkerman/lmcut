@@ -221,9 +221,14 @@
     color var(--transition-fast);
 }
 
-.shell-sidebar-section-action:hover {
+.shell-sidebar-section-action:hover:not(:disabled) {
   background: var(--hover-neutral);
   color: var(--foreground);
+}
+
+.shell-sidebar-section-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .shell-sidebar-section-action:focus-visible {
@@ -247,6 +252,42 @@
 }
 
 .shell-sidebar-library--collapsed > .shell-sidebar-section-header {
+  display: none;
+}
+
+/* Sidebar Projects section (`shell/SidebarProjects.tsx`, ADR 0170): recent
+   projects list with the active project marked and live agent status on its
+   second line. */
+.shell-sidebar-projects {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+.shell-sidebar-projects-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+.shell-sidebar-projects-item {
+  min-width: 0;
+}
+
+/* Collapsed icon-rail mode: separate Library from Projects with a quiet
+   hairline and hide the heading (nav carries the accessible name). */
+.shell-sidebar-projects--collapsed {
+  margin-top: calc(6 * var(--ui-px));
+  padding-top: calc(6 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+.shell-sidebar-projects--collapsed > .shell-sidebar-section-header {
   display: none;
 }
 

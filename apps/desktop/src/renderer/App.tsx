@@ -93,6 +93,7 @@ import { ModeSwitch } from "./shell/ModeSwitch";
 import { ShellFrame } from "./shell/ShellFrame";
 import { SidebarCollapseButton } from "./shell/SidebarCollapseButton";
 import { SidebarMenuButton } from "./shell/SidebarMenuButton";
+import { SidebarProjects } from "./shell/SidebarProjects";
 import { SidebarSearchButton } from "./shell/SidebarSearchButton";
 import { revealPanel } from "./shell/revealPanel";
 import {
@@ -1210,6 +1211,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
         <>
           <ModeSwitch collapsed={sidebarCollapsed} />
           <DrawerRail collapsed={sidebarCollapsed} />
+          <SidebarProjects
+            collapsed={sidebarCollapsed}
+            currentProjectId={summary?.project_id ?? null}
+            currentProjectName={summary?.name ?? null}
+          />
         </>
       }
       header={

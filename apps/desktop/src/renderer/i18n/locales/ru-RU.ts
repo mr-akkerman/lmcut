@@ -3015,6 +3015,12 @@ const ruRU: RussianResources<Resources> = {
       label: "Боковая панель",
       menu: "Меню приложения",
       library: "Библиотека",
+      projects: "Проекты",
+      project_agent: {
+        working: "Агент работает",
+        viewing: "Агент смотрит",
+        idle: "Агент ждёт",
+      },
       collapse: "Свернуть боковую панель",
       expand: "Развернуть боковую панель",
       toggle_hint: "{{action}} ({{key}})",
