@@ -516,6 +516,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                 {error && <p className="startup-error" role="alert">{error}</p>}
                 <NewProjectForm
                   initialFormat={newProjectFormat}
+                  disabled={busy}
                   onCancel={() => {
                     setCreatingProject(false);
                     setNewProjectOpen(false);
@@ -834,12 +835,16 @@ function radioArrows(e: ReactKeyboardEvent<HTMLElement>) {
 
 export function NewProjectForm({
   initialFormat = null,
+  disabled = false,
   onCancel,
   onCreated,
   onBusyChange,
 }: {
   /// The format the start screen's format row picked, or null for the default.
   initialFormat?: CanvasFormatId | "custom" | null;
+  /// Disables the form while the host runs another workspace transition
+  /// (such as opening a recent or dropped project from the sidebar).
+  disabled?: boolean;
   onCancel: () => void;
   onCreated: () => void;
   /// Reports in-flight creation to the host so sibling startup actions stay
@@ -879,6 +884,7 @@ export function NewProjectForm({
   const [busy, setBusy] = useState(false);
   const submittingRef = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const formBusy = busy || disabled;
 
   useEffect(() => {
     onBusyChange?.(busy);
@@ -912,6 +918,7 @@ export function NewProjectForm({
   }, []);
 
   const pickParent = useCallback(async () => {
+    if (formBusy) return;
     const picked = await openDialog({
       title: t("new_project.pick_parent_title"),
       directory: true,
@@ -922,7 +929,7 @@ export function NewProjectForm({
       setParentFolder(picked);
       setSubmitError(null);
     }
-  }, [t, parentFolder]);
+  }, [formBusy, t, parentFolder]);
 
   const isCustom = format === "custom";
   const size = isCustom ? customSize : canvasSize(format, side);
@@ -942,7 +949,7 @@ export function NewProjectForm({
   const sizeError =
     sizeFault === null ? null : t(sizeFault.key, sizeFault.params ?? {});
   const canCreate =
-    !busy && !nameValidationKey && parentFolder.length > 0 && sizeError === null;
+    !formBusy && !nameValidationKey && parentFolder.length > 0 && sizeError === null;
   const previewPath = name.trim() && parentFolder
     ? joinPath(parentFolder, name.trim())
     : null;
@@ -1004,7 +1011,7 @@ export function NewProjectForm({
   // focus, while yielding to fields that consumed Escape and to modal dialogs.
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || hasOpenDialog()) return;
+      if (e.defaultPrevented || e.repeat || e.isComposing || hasOpenDialog()) return;
       if (
         e.key === "Escape" &&
         !e.metaKey &&
@@ -1012,7 +1019,7 @@ export function NewProjectForm({
         !e.altKey &&
         !e.shiftKey
       ) {
-        if (busy) return;
+        if (formBusy) return;
         e.preventDefault();
         onCancel();
       } else if (
@@ -1028,7 +1035,7 @@ export function NewProjectForm({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, canCreate, onCancel, submit]);
+  }, [formBusy, canCreate, onCancel, submit]);
 
   const orientation =
     size.width === size.height
@@ -1068,13 +1075,13 @@ export function NewProjectForm({
                   : {})}
                 onValueChange={setName}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && canCreate) {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && canCreate) {
                     e.preventDefault();
                     void submit();
                   }
                 }}
                 spellCheck={false}
-                disabled={busy}
+                disabled={formBusy}
                 autoFocus
               />
               {showNameError && nameValidationKey && (
@@ -1097,7 +1104,7 @@ export function NewProjectForm({
               hintMono={parentFolder.length > 0}
               className="project-create-location-row"
             >
-              <Button size="sm" onClick={pickParent} disabled={busy}>
+              <Button size="sm" onClick={pickParent} disabled={formBusy}>
                 {t("new_project.choose_folder")}
               </Button>
             </CardGroupRow>
@@ -1131,7 +1138,7 @@ export function NewProjectForm({
                       title={t(`canvas_format.${id}_hint`)}
                       className={checked ? "project-create-format is-on" : "project-create-format"}
                       onClick={() => chooseFormat(id)}
-                      disabled={busy}
+                      disabled={formBusy}
                     >
                       <span className="project-create-format-stage" aria-hidden="true">
                         <FormatGlyph format={id} />
@@ -1158,7 +1165,7 @@ export function NewProjectForm({
                       One authority (the validator), one visible message. */}
                   <AppNumberField
                     value={customSize.width}
-                    disabled={busy}
+                    disabled={formBusy}
                     step={2}
                     align="center"
                     ariaLabel={t("new_project.width")}
@@ -1168,7 +1175,7 @@ export function NewProjectForm({
                   <span aria-hidden="true">×</span>
                   <AppNumberField
                     value={customSize.height}
-                    disabled={busy}
+                    disabled={formBusy}
                     step={2}
                     align="center"
                     ariaLabel={t("new_project.height")}
@@ -1195,7 +1202,7 @@ export function NewProjectForm({
                   }}
                   options={resolutionOptions}
                   aria-labelledby={resolutionLabelId}
-                  disabled={busy}
+                  disabled={formBusy}
                   className="project-create-res-seg"
                   data-testid="new-project-resolution"
                 />
@@ -1216,7 +1223,7 @@ export function NewProjectForm({
                 }}
                 options={rateOptions}
                 aria-labelledby={rateLabelId}
-                disabled={busy}
+                disabled={formBusy}
                 className="project-create-rate-seg"
                 data-testid="new-project-fps"
               />
@@ -1226,7 +1233,7 @@ export function NewProjectForm({
                   className="project-create-more"
                   aria-expanded={showNtsc}
                   onClick={() => setMoreRates((v) => !v)}
-                  disabled={busy}
+                  disabled={formBusy}
                 >
                   {showNtsc ? t("new_project.fewer_rates") : t("new_project.more_rates")}
                 </button>
@@ -1256,7 +1263,7 @@ export function NewProjectForm({
             </p>
           )}
           <footer className="project-create-actions">
-            <Button size="lg" onClick={onCancel} disabled={busy}>
+            <Button size="lg" onClick={onCancel} disabled={formBusy}>
               {t("new_project.cancel")}
             </Button>
             <Button variant="default" size="lg" onClick={submit} disabled={!canCreate}>

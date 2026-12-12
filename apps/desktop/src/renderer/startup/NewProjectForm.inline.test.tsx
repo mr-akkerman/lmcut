@@ -349,6 +349,49 @@ describe("StartupScreen inline NewProjectForm integration", () => {
     await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
   });
 
+  it("disables the inline form and blocks Mod+Enter and Escape while a sidebar project open is in-flight", async () => {
+    const user = userEvent.setup();
+    let resolveOpen!: () => void;
+    mocks.projectOpen.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveOpen = resolve;
+        }),
+    );
+    const onReady = vi.fn();
+    render(<StartupScreen onWorkspaceReady={onReady} />);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("startup-sidebar-recent")).toHaveLength(1),
+    );
+
+    const sidebar = screen.getByTestId("shell-sidebar");
+    await user.click(within(sidebar).getByTestId("startup-sidebar-new-project"));
+    await screen.findByText("/home/u/Videos");
+    await user.type(screen.getByLabelText("Project name"), "Draft");
+
+    const createBtn = screen.getByRole("button", { name: "Create" });
+    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    expect(createBtn.hasAttribute("disabled")).toBe(false);
+
+    // Start opening a recent project from the sidebar while the inline form is ready.
+    await user.click(within(sidebar).getByTestId("startup-sidebar-recent"));
+    await waitFor(() => expect(createBtn.hasAttribute("disabled")).toBe(true));
+    expect(cancelBtn.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByLabelText("Project name").hasAttribute("disabled")).toBe(true);
+    expect(createBtn.textContent).toBe("Create");
+
+    // Neither Mod+Enter nor Escape can race projectNewWorkspace or dismiss the form.
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.keyboard("{Escape}");
+    expect(mocks.projectNewWorkspace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("new-project-form")).toBeTruthy();
+
+    await act(async () => {
+      resolveOpen();
+    });
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+  });
+
   it("localizes inline New project controls in ru-RU", async () => {
     await i18n.changeLanguage("ru-RU");
     render(<NewProjectForm onCancel={() => {}} onCreated={() => {}} />);
