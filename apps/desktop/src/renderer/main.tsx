@@ -23,6 +23,7 @@ import { PerformanceMonitorWindow } from "./render/PerfHUD";
 import { PointerLinkHost } from "./pointerLinks/PointerLinkHost";
 import { wireAppSettingsStream } from './settings/appSettingsStore';
 import { applyLayoutTheme } from './settings/layoutTheme';
+import { loadShell, seedSidebarCollapsed, useShell } from "./shell/shellStore";
 import { SplashScreen } from "./startup/SplashScreen";
 import { StartupScreen } from "./startup/StartupScreen";
 import { resetEditorSession } from "./state/editorSessionReset";
@@ -66,6 +67,14 @@ if (isMac) document.documentElement.classList.add("platform-mac");
 const launchLayoutTheme = window.api?.app?.launchLayoutTheme;
 if (launchLayoutTheme) applyLayoutTheme(launchLayoutTheme);
 
+// Seed the floating sidebar's collapsed state from the launch argv before
+// React paints so the splash frame matches shell.json on frame 1; loadShell()
+// in Root hydrates the authoritative document afterwards.
+const launchSidebarCollapsed = window.api?.app?.launchSidebarCollapsed;
+if (typeof launchSidebarCollapsed === "boolean") {
+  seedSidebarCollapsed(launchSidebarCollapsed);
+}
+
 // Production: suppress the Chromium/Electron default context menu (reload / print /
 // inspect) except over editable or copyable content, where the native
 // cut/copy/paste menu stays useful. The app's own context menus (timeline
@@ -95,6 +104,7 @@ function Root() {
   // auto-open. `startup`: user must pick. `editor`: workspace is mounted.
   const [stage, setStage] = useState<"boot" | "startup" | "editor">("boot");
   const [systemsReady, setSystemsReady] = useState(false);
+  const shellLoaded = useShell((s) => s.loaded);
   const [startupProgress, setStartupProgress] =
     useState<StartupProgress | null>(null);
   const [splashVisible, setSplashVisible] = useState(true);
@@ -136,6 +146,12 @@ function Root() {
   // and must exist before the first press of the session, whichever surface
   // that press lands on.
   useFocusRegions();
+
+  // Hydrate shell.json during boot so StartupScreen and a reopened editor both
+  // mount with the settled mode and sidebar width behind the splash.
+  useEffect(() => {
+    void loadShell();
+  }, []);
 
   useEffect(() => {
     const initialization = rendererInitialization;
@@ -313,7 +329,7 @@ function Root() {
     setDevSplashHeld(true);
     setSplashVisible(true);
   }, [splashVisible]);
-  const launchReady = systemsReady && stage !== "boot";
+  const launchReady = systemsReady && shellLoaded && stage !== "boot";
 
   // The editor is the one launch destination heavy enough to fight the
   // splash for the main thread and GPU (layout, Pixi init, decode

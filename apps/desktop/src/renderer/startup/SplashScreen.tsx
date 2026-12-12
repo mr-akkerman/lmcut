@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { WindowControls } from "../components/WindowControls";
+import { ShellFrame } from "../shell/ShellFrame";
+import { useSidebarCollapsed } from "../shell/shellStore";
 import { BrandMark } from "./BrandMark";
 import type { StartupProgress } from "./initializeRenderer";
 
@@ -25,6 +28,10 @@ const REDUCED_MOTION_INTRO_DURATION_MS = 120;
 const REDUCED_MOTION_EXIT_DURATION_MS = 120;
 
 /**
+ * Launch splash on the shared floating-sidebar shell (ADR 0170): mirrors the
+ * persisted sidebar width and quiet content-header band of StartupScreen and
+ * the editor so the exit fade hands over with no layout jump.
+ *
  * The launch mark is the inline BrandMark; styles/startup.css plays the cut on
  * its parts during the intro and runs a glint along the blade while the
  * splash holds for launch dependencies.
@@ -38,6 +45,7 @@ export function SplashScreen({
   onComplete,
 }: Props) {
   const { t } = useTranslation();
+  const sidebarCollapsed = useSidebarCollapsed();
   const [reduceMotion] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -83,29 +91,56 @@ export function SplashScreen({
         ? t("splash.resolving_project")
         : t("splash.ready");
 
+  const dragProps = exiting ? {} : { "data-drag-region": "" };
+
   return (
     <div
       className={`splash-screen splash-screen-${phase}${introComplete ? " splash-screen-pulsing" : ""}`}
-      data-drag-region
-      role="status"
       aria-busy={!ready}
-      aria-atomic="true"
     >
-      <div className="splash-mark" aria-hidden="true">
-        <BrandMark className="splash-brand-mark" />
-      </div>
-      <div className="splash-copy">
-        <div className="splash-wordmark">LMCut</div>
-        <div className="splash-progress">
-          <span className="splash-progress-dot" aria-hidden="true" />
-          <span className="splash-progress-message">{statusText}</span>
-          {startupProgress && pendingChecks.length > 0 && (
-            <span className="splash-progress-count" aria-hidden="true">
-              {startupProgress.completed}/{startupProgress.total}
-            </span>
-          )}
+      <ShellFrame
+        decorative
+        className="splash-shell"
+        sidebarClassName="splash-sidebar"
+        contentClassName="splash-content"
+        sidebarCollapsed={sidebarCollapsed}
+        sidebarTopBarDrag={!exiting}
+        header={
+          <div className="app-top-chrome">
+            <div
+              className="splash-header"
+              data-testid="splash-header"
+              {...dragProps}
+            >
+              <div className="header-right" {...dragProps}>
+                <WindowControls />
+              </div>
+            </div>
+          </div>
+        }
+      >
+        <div
+          className="splash-stage"
+          role="status"
+          aria-atomic="true"
+        >
+          <div className="splash-mark" aria-hidden="true">
+            <BrandMark className="splash-brand-mark" />
+          </div>
+          <div className="splash-copy">
+            <div className="splash-wordmark">LMCut</div>
+            <div className="splash-progress">
+              <span className="splash-progress-dot" aria-hidden="true" />
+              <span className="splash-progress-message">{statusText}</span>
+              {startupProgress && pendingChecks.length > 0 && (
+                <span className="splash-progress-count" aria-hidden="true">
+                  {startupProgress.completed}/{startupProgress.total}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      </ShellFrame>
     </div>
   );
 }

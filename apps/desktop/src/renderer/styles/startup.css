@@ -58,28 +58,9 @@ html.platform-mac .perf-titlebar {
   position: fixed;
   inset: 0;
   z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: calc(24 * var(--ui-px));
   overflow: hidden;
-  background: var(--surface-sunken);
-  user-select: none;
-}
-
-/* The shell's header band, empty: the start screen and the shell open under
- * the same band on the same sunken well, so the splash hands over without the
- * chrome jumping in. */
-.splash-screen::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--app-chrome-height);
   background: var(--background);
-  border-bottom: 1px solid var(--border-soft);
+  user-select: none;
 }
 
 .splash-screen-exiting {
@@ -89,8 +70,39 @@ html.platform-mac .perf-titlebar {
   animation: splash-screen-out 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
+/* Quiet content header on Splash (ADR 0170): shares .startup-header and
+ * .app-header's chrome band height, insets and bottom hairline so the exit
+ * fade hands over with no chrome jump. */
+.splash-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--app-chrome-gap);
+  padding: 8px var(--app-chrome-inset); /* fixed-px: window chrome */
+  min-height: var(--app-chrome-height);
+  background: var(--background);
+  border-bottom: 1px solid var(--border-soft);
+  user-select: none;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.splash-stage {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(24 * var(--ui-px));
+  padding: calc(24 * var(--ui-px));
+  overflow: hidden;
+  background: var(--background);
+}
+
 .splash-mark {
-  width: min(58vw, calc(440 * var(--ui-px)));
+  width: min(72%, calc(440 * var(--ui-px)));
   aspect-ratio: 1;
   /* The letters stop a quarter short of the mark's frame; pull the copy up
    * into that empty band so mark and wordmark read as one block. */
@@ -171,9 +183,9 @@ html.platform-mac .perf-titlebar {
   align-items: center;
   justify-content: center;
   gap: calc(6 * var(--ui-px));
-  min-height: calc(17 * var(--ui-px));
-  max-width: min(76vw, calc(620 * var(--ui-px)));
-  padding: calc(2 * var(--ui-px)) calc(10 * var(--ui-px));
+  min-height: calc(28 * var(--ui-px));
+  max-width: min(100%, calc(620 * var(--ui-px)));
+  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px));
   border: 1px solid var(--border-soft);
   border-radius: 999px;
   background: var(--card);

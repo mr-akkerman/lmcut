@@ -7,6 +7,8 @@ import { create } from 'zustand'
 import { shellGet, shellSet } from '../ipc'
 import { transportPause } from '../state/playbackStore'
 import {
+  isSidebarCollapsed,
+  SHELL_SIDEBAR_ZONE,
   shellDocumentDefaults,
   type ShellDocument,
   type ShellMode,
@@ -18,7 +20,7 @@ import type { InspectorTab } from '../properties/inspectorTabs'
 
 /** The floating sidebar's zone id in shell.json's `zones` (ADR 0170):
  *  only `collapsed` is stored; absent reads as expanded. */
-export const SIDEBAR_ZONE = 'shell.sidebar'
+export const SIDEBAR_ZONE = SHELL_SIDEBAR_ZONE
 
 /** Screening's right panel zone id in shell.json's `zones` (ADR 0170):
  *  only `collapsed` is stored; absent reads as expanded. */
@@ -170,7 +172,25 @@ export function useShellMode(): ShellMode {
 }
 
 export function sidebarCollapsedOf(doc: ShellDocument): boolean {
-  return doc.zones[SIDEBAR_ZONE]?.collapsed === true
+  return isSidebarCollapsed(doc)
+}
+
+/** Seed the floating sidebar's collapsed state before the first paint from
+ *  main's launch argv so the splash sidebar never jumps mid-intro. Ignored
+ *  once `loadShell()` has hydrated the authoritative `shell.json`, and never
+ *  writes back to disk. */
+export function seedSidebarCollapsed(collapsed: boolean): void {
+  const state = useShell.getState()
+  if (state.loaded || sidebarCollapsedOf(state.doc) === collapsed) return
+  useShell.setState({
+    doc: {
+      ...state.doc,
+      zones: {
+        ...state.doc.zones,
+        [SIDEBAR_ZONE]: { ...state.doc.zones[SIDEBAR_ZONE], collapsed },
+      },
+    },
+  })
 }
 
 /** Collapse or expand the floating sidebar and persist in shell.json. */

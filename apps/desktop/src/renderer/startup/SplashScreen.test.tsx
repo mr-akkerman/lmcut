@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Splash header renders WindowControls, which reaches window.api (absent in jsdom).
+vi.mock("../components/WindowControls", () => ({ WindowControls: () => null }));
+
 import i18n from "../i18n";
 import { SplashScreen } from "./SplashScreen";
 import type { StartupProgress } from "./initializeRenderer";

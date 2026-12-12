@@ -91,6 +91,7 @@ import { openExportSw, decodeRangeExportSw, returnCreditExportSw, closeExportSw,
 import { loadNativeDecode } from './native-decode.js'
 import { mainWindowGeometryDefaults, MAIN_WINDOW_LABEL } from './mainWindowConfig.js'
 import { DEFAULT_LAYOUT_THEME, layoutThemeArgument, readLayoutTheme } from '../shared/layout-theme.js'
+import { isSidebarCollapsed, sidebarCollapsedArgument } from '../shared/shell.js'
 import { openPathRobust, revealPathRobust } from './openPath.js'
 import {
   planMigration, runCopy, verify, rollback,
@@ -319,7 +320,7 @@ function syncMainWindowMinimumSize(): void {
   })
 }
 
-async function createWindow(): Promise<BrowserWindow> {
+async function createWindow(launchSidebarCollapsed = false): Promise<BrowserWindow> {
   // Last session's position/size, validated against the monitors attached RIGHT
   // NOW (windowGeometry.ts). Spread into the constructor rather than applied
   // after — `show: true` below means a post-construction setBounds() would be a
@@ -376,8 +377,12 @@ async function createWindow(): Promise<BrowserWindow> {
     backgroundColor: '#0a0a0a',
     webPreferences: {
       preload: path.join(import.meta.dirname, '../preload/index.js'),
-      // Theme the splash's first frame; settings hydration lands after it.
-      additionalArguments: [layoutThemeArgument(layoutTheme), motifTuningArgument(motifTuning)],
+      // Theme and size the splash's first frame; settings and shell hydration land after it.
+      additionalArguments: [
+        layoutThemeArgument(layoutTheme),
+        sidebarCollapsedArgument(launchSidebarCollapsed),
+        motifTuningArgument(motifTuning),
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -2962,7 +2967,7 @@ app.whenReady().then(async () => {
     })
   })
 
-  const win = await createWindow()
+  const win = await createWindow(isSidebarCollapsed(shellDocument.get()))
   win.webContents.on('render-process-gone', () => { void exportJobs.rendererGone().catch(console.error); });
   win.on('close', event => {
     if (!quitNeedsConfirm()) return;

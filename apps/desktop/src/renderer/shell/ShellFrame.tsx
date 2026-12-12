@@ -20,14 +20,17 @@ import { FOCUS_REGION_ATTR, SIDEBAR_FOCUS_REGION } from "../focus/focusRegion";
 /// button's `aria-controls`.
 export const SHELL_SIDEBAR_ID = "shell-sidebar";
 
-export interface ShellFrameProps {
-  /// Accessible name for the floating sidebar landmark (`<aside>`).
-  sidebarLabel: string;
-  /// Element id placed on the sidebar `<aside>` (defaults to `SHELL_SIDEBAR_ID`).
+interface ShellFrameCommonProps {
+  /// Element id placed on the sidebar `<aside>` (defaults to `SHELL_SIDEBAR_ID`;
+  /// omitted when `decorative` is true).
   sidebarId?: string | undefined;
   /// Controls placed in the sidebar's top bar beside the macOS traffic lights
   /// (collapse toggle, search button, or Win/Linux menu button).
   sidebarTopBar?: ReactNode | undefined;
+  /// Whether `.shell-sidebar-topbar` carries `data-drag-region` (default true).
+  /// Decorative exit overlays set this false so the workspace underneath
+  /// regains pointer and drag ownership during the fade-out.
+  sidebarTopBarDrag?: boolean | undefined;
   /// Scrollable navigation and sections inside the sidebar body.
   sidebarBody?: ReactNode | undefined;
   /// Optional pinned footer at the bottom of the sidebar.
@@ -51,6 +54,24 @@ export interface ShellFrameProps {
   "data-testid"?: string | undefined;
 }
 
+export type ShellFrameProps = ShellFrameCommonProps &
+  (
+    | {
+        /// Decorative mode for overlays (SplashScreen) that share the floating
+        /// sidebar geometry while another interactive `ShellFrame` may be
+        /// mounted underneath: omits the landmark, focus-region, id and
+        /// interactive `shell-*` testids so neither accessibility trees nor
+        /// focus cycling see a duplicate sidebar.
+        decorative?: false | undefined;
+        /// Accessible name for the floating sidebar landmark (`<aside>`).
+        sidebarLabel: string;
+      }
+    | {
+        decorative: true;
+        sidebarLabel?: string | undefined;
+      }
+  );
+
 function trimmedOrUndefined(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
@@ -63,9 +84,11 @@ function hasRenderableNode(node: ReactNode): boolean {
 }
 
 export function ShellFrame({
+  decorative = false,
   sidebarLabel,
   sidebarId = SHELL_SIDEBAR_ID,
   sidebarTopBar,
+  sidebarTopBarDrag = true,
   sidebarBody,
   sidebarFooter,
   sidebarCollapsed = false,
@@ -81,40 +104,56 @@ export function ShellFrame({
   const resolvedSidebarLabel = trimmedOrUndefined(sidebarLabel);
   const resolvedSidebarId = trimmedOrUndefined(sidebarId);
   const showFooter = hasRenderableNode(sidebarFooter);
+  const sidebarClasses = cn(
+    "shell-sidebar",
+    sidebarCollapsed && "shell-sidebar--collapsed",
+    sidebarClassName,
+  );
+  const sidebarInner = (
+    <>
+      <div
+        className="shell-sidebar-topbar"
+        {...(!decorative ? { "data-testid": "shell-sidebar-topbar" } : {})}
+        {...(sidebarTopBarDrag ? { "data-drag-region": "" } : {})}
+      >
+        {sidebarTopBar}
+      </div>
+      <div className="shell-sidebar-body">{sidebarBody}</div>
+      {showFooter ? (
+        <div className="shell-sidebar-footer">{sidebarFooter}</div>
+      ) : null}
+    </>
+  );
 
   return (
     <div
       className={cn("shell-frame", className)}
       {...(testId !== undefined ? { "data-testid": testId } : {})}
     >
-      <aside
-        {...(resolvedSidebarId ? { id: resolvedSidebarId } : {})}
-        className={cn(
-          "shell-sidebar",
-          sidebarCollapsed && "shell-sidebar--collapsed",
-          sidebarClassName,
-        )}
-        data-testid="shell-sidebar"
-        tabIndex={-1}
-        {...{ [FOCUS_REGION_ATTR]: SIDEBAR_FOCUS_REGION }}
-        {...(resolvedSidebarLabel ? { "aria-label": resolvedSidebarLabel } : {})}
-        {...(sidebarCollapsed ? { "data-collapsed": "" } : {})}
-      >
+      {decorative ? (
         <div
-          className="shell-sidebar-topbar"
-          data-testid="shell-sidebar-topbar"
-          data-drag-region
+          className={sidebarClasses}
+          aria-hidden="true"
+          {...(sidebarCollapsed ? { "data-collapsed": "" } : {})}
         >
-          {sidebarTopBar}
+          {sidebarInner}
         </div>
-        <div className="shell-sidebar-body">{sidebarBody}</div>
-        {showFooter ? (
-          <div className="shell-sidebar-footer">{sidebarFooter}</div>
-        ) : null}
-      </aside>
+      ) : (
+        <aside
+          {...(resolvedSidebarId ? { id: resolvedSidebarId } : {})}
+          className={sidebarClasses}
+          data-testid="shell-sidebar"
+          tabIndex={-1}
+          {...{ [FOCUS_REGION_ATTR]: SIDEBAR_FOCUS_REGION }}
+          {...(resolvedSidebarLabel ? { "aria-label": resolvedSidebarLabel } : {})}
+          {...(sidebarCollapsed ? { "data-collapsed": "" } : {})}
+        >
+          {sidebarInner}
+        </aside>
+      )}
       <div
         className={cn("shell-content", contentClassName)}
-        data-testid="shell-content"
+        {...(!decorative ? { "data-testid": "shell-content" } : {})}
       >
         {header}
         {children}
