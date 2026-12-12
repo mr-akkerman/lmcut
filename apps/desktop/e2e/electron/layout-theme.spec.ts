@@ -6,7 +6,7 @@ test('settings buttons and form controls scale across every category', async () 
   const { app, page } = await launchApp();
   try {
     await page.locator('.startup-settings-toggle').click();
-    const tabs = await page.locator('.settings-nav-item').evaluateAll(nodes => nodes.map(node => node.id));
+    const tabs = await page.locator('.settings-sidebar [role="tab"]').evaluateAll(nodes => nodes.map(node => node.id));
     let checked = 0;
     for (const tab of tabs) {
       await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '1080p-standard' } });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   CheckIcon,
@@ -25,6 +25,8 @@ import { formatClock } from "../history/historyRows";
 import { useAgentActivity } from "../agent/activityStore";
 import { useAgentConnections } from "../agent/agentConnections";
 import { AppInput } from "../components/AppInput";
+import { CardGroup } from "../components/CardGroup";
+import { PillTabPanel, PillTabs } from "../components/PillTabs";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/AppIcon";
 
@@ -390,19 +392,6 @@ export function AgentSection({
     }
   };
 
-  /// Arrow keys move between client tabs (horizontal tablist).
-  const onTabsKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const idx = CLIENTS.indexOf(client);
-    let next: ClientId | undefined;
-    if (e.key === "ArrowRight") next = CLIENTS[(idx + 1) % CLIENTS.length];
-    else if (e.key === "ArrowLeft")
-      next = CLIENTS[(idx - 1 + CLIENTS.length) % CLIENTS.length];
-    if (next) {
-      e.preventDefault();
-      setClient(next);
-    }
-  };
-
   const runAgentAction = async (key: string, fn: () => Promise<unknown>) => {
     if (actionPending.current) return;
     actionPending.current = true;
@@ -435,28 +424,19 @@ export function AgentSection({
   /// One tablist per snippet block; both share the `client` selection so
   /// switching tabs in the primary block also switches the advanced one.
   const clientTabs = (section: string) => (
-    <div
+    <PillTabs<ClientId>
       className="connect-tabs"
-      role="tablist"
-      aria-label={t("connect.snippets_heading")}
-      onKeyDown={onTabsKeyDown}
-    >
-      {CLIENTS.map((id) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          id={`connect-tab-${section}-${id}`}
-          aria-selected={client === id}
-          aria-controls={`connect-snippet-panel-${section}`}
-          tabIndex={client === id ? 0 : -1}
-          className={client === id ? "connect-tab is-active" : "connect-tab"}
-          onClick={() => setClient(id)}
-        >
-          {t(`connect.tabs.${id}`)}
-        </button>
-      ))}
-    </div>
+      size="compact"
+      value={client}
+      onValueChange={setClient}
+      ariaLabel={t("connect.snippets_heading")}
+      tabs={CLIENTS.map((id) => ({
+        value: id,
+        label: t(`connect.tabs.${id}`),
+        id: `connect-tab-${section}-${id}`,
+        controlsId: `connect-snippet-panel-${section}`,
+      }))}
+    />
   );
 
   /// Copy-icon button that flashes a tick while `key` is the last thing copied.
@@ -543,11 +523,11 @@ export function AgentSection({
   );
 
   const httpSnippetBlock = (section: string) => (
-    <div
+    <PillTabPanel
       className="connect-panel"
-      role="tabpanel"
       id={`connect-snippet-panel-${section}`}
-      aria-labelledby={`connect-tab-${section}-${client}`}
+      labelledBy={`connect-tab-${section}-${client}`}
+      active
     >
       <div className="connect-snippet">
         <div className="connect-snippet-header">
@@ -559,7 +539,7 @@ export function AgentSection({
         </pre>
       </div>
       {cliBlock(httpCli, "http-cli", () => void copyHttpCli())}
-    </div>
+    </PillTabPanel>
   );
 
   return (
@@ -568,129 +548,133 @@ export function AgentSection({
 
       {/* Live MCP service status, registered clients, and active session /
           undo-lock controls (ADR 0169, ADR 0170). */}
-      <section
+      <CardGroup
+        title={t("connect.status_heading")}
         className="settings-section connect-status-section"
         data-testid="agent-status-section"
       >
-        <h3>{t("connect.status_heading")}</h3>
-        <div className="connect-status-row">
-          <span className={statusDotClass} aria-hidden="true" />
-          <span className="connect-status-label">
-            {t(
-              connections === null
-                ? "agent_panel.service_unknown"
-                : connections.available
-                  ? "agent_panel.service_ready"
-                  : "agent_panel.service_offline",
-            )}
-          </span>
-          <code className="connect-status-url">
-            {(connections?.available && connections.url) || info.url}
-          </code>
-        </div>
-        {connections !== null && (
-          connectedClients.length > 0 ? (
-            <div className="connect-status-clients">
-              <p className="connect-status-subheading">
-                {t("connect.status_clients")}
-              </p>
-              <ul className="connect-status-client-list">
-                {connectedClients.map((c) => (
-                  <li key={c.id} className="connect-status-client">
-                    <strong>
-                      {c.client} {c.version}
-                    </strong>
-                    <small>
-                      {t("agent_panel.last_activity", {
-                        time: formatClock(c.last_activity_at),
-                      })}
-                    </small>
-                  </li>
-                ))}
-              </ul>
-              <p className="connect-status-note">
-                {t("agent_panel.connection_note")}
-              </p>
-            </div>
-          ) : (
-            <>
-              <p className="connect-status-empty">
-                {t("agent_panel.no_connections")}
-              </p>
-              <p className="connect-status-note">
-                {t("agent_panel.connection_note")}
-              </p>
-            </>
-          )
-        )}
-        {session && (
-          <div
-            className="connect-status-session"
-            data-testid="agent-status-session"
-          >
-            <div className="connect-status-session-copy">
-              <p className="connect-status-subheading">
-                {t("connect.status_session")}
-              </p>
-              <strong>{session.reason}</strong>
-              <small>
-                {session.client || t("agent_pill.unnamed_client")} ·{" "}
-                {t("agent_panel.operation_count", { count: sessionOps })}
-              </small>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={actionBusy !== null}
-              title={t("agent_panel.end_hint")}
-              aria-description={t("agent_panel.end_hint")}
-              onClick={() =>
-                void runAgentAction("agent_session_end", agentSessionEnd)
-              }
-            >
-              {t("agent_panel.end_session")}
-            </Button>
-          </div>
-        )}
-        {locked && (
-          <div className="connect-status-lock" data-testid="agent-status-lock">
-            <AppIcon icon={LockIcon} size="label" aria-hidden />
-            <span title={snapshot?.lock_reason || t("agent_panel.locked")}>
-              {snapshot?.lock_reason || t("agent_panel.locked")}
+        <div className="settings-card-body">
+          <div className="connect-status-row">
+            <span className={statusDotClass} aria-hidden="true" />
+            <span className="connect-status-label">
+              {t(
+                connections === null
+                  ? "agent_panel.service_unknown"
+                  : connections.available
+                    ? "agent_panel.service_ready"
+                    : "agent_panel.service_offline",
+              )}
             </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={actionBusy !== null}
-              onClick={() =>
-                void runAgentAction("agent_unlock_history", () =>
-                  invoke("agent_unlock_history"),
-                )
-              }
-            >
-              {t("agent_panel.unlock")}
-            </Button>
+            <code className="connect-status-url">
+              {(connections?.available && connections.url) || info.url}
+            </code>
           </div>
-        )}
-      </section>
+          {connections !== null && (
+            connectedClients.length > 0 ? (
+              <div className="connect-status-clients">
+                <p className="connect-status-subheading">
+                  {t("connect.status_clients")}
+                </p>
+                <ul className="connect-status-client-list">
+                  {connectedClients.map((c) => (
+                    <li key={c.id} className="connect-status-client">
+                      <strong>
+                        {c.client} {c.version}
+                      </strong>
+                      <small>
+                        {t("agent_panel.last_activity", {
+                          time: formatClock(c.last_activity_at),
+                        })}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+                <p className="connect-status-note">
+                  {t("agent_panel.connection_note")}
+                </p>
+              </div>
+            ) : (
+              <>
+                <p className="connect-status-empty">
+                  {t("agent_panel.no_connections")}
+                </p>
+                <p className="connect-status-note">
+                  {t("agent_panel.connection_note")}
+                </p>
+              </>
+            )
+          )}
+          {session && (
+            <div
+              className="connect-status-session"
+              data-testid="agent-status-session"
+            >
+              <div className="connect-status-session-copy">
+                <p className="connect-status-subheading">
+                  {t("connect.status_session")}
+                </p>
+                <strong>{session.reason}</strong>
+                <small>
+                  {session.client || t("agent_pill.unnamed_client")} ·{" "}
+                  {t("agent_panel.operation_count", { count: sessionOps })}
+                </small>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={actionBusy !== null}
+                title={t("agent_panel.end_hint")}
+                aria-description={t("agent_panel.end_hint")}
+                onClick={() =>
+                  void runAgentAction("agent_session_end", agentSessionEnd)
+                }
+              >
+                {t("agent_panel.end_session")}
+              </Button>
+            </div>
+          )}
+          {locked && (
+            <div className="connect-status-lock" data-testid="agent-status-lock">
+              <AppIcon icon={LockIcon} size="label" aria-hidden />
+              <span title={snapshot?.lock_reason || t("agent_panel.locked")}>
+                {snapshot?.lock_reason || t("agent_panel.locked")}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={actionBusy !== null}
+                onClick={() =>
+                  void runAgentAction("agent_unlock_history", () =>
+                    invoke("agent_unlock_history"),
+                  )
+                }
+              >
+                {t("agent_panel.unlock")}
+              </Button>
+            </div>
+          )}
+        </div>
+      </CardGroup>
 
       {/* Rotation is a safety action, so it sits at the top level next to the
           note that tells you when to reach for it. Reveal and Copy stay down
           in the HTTP block on purpose: those two put the secret on screen,
           and this panel is opened on streams. */}
-      <div className="connect-token-note">
-        <p>{t("connect.token_note")}</p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void refreshToken()}
-          disabled={refreshing}
-          title={t("connect.refresh_hint")}
-        >
-          <AppIcon icon={RotateCcwIcon} size="label" />
-          {refreshing ? t("connect.refreshing") : t("connect.refresh")}
-        </Button>
-      </div>
+      <CardGroup className="settings-section" ariaLabel={t("connect.refresh")}>
+        <div className="connect-token-note">
+          <p>{t("connect.token_note")}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshToken()}
+            disabled={refreshing}
+            title={t("connect.refresh_hint")}
+          >
+            <AppIcon icon={RotateCcwIcon} size="label" />
+            {refreshing ? t("connect.refreshing") : t("connect.refresh")}
+          </Button>
+        </div>
+      </CardGroup>
 
       {/* Connecting the server and installing the skill are one act — one
           message, pasted into one agent — so they are one button. The skill
@@ -698,135 +682,141 @@ export function AgentSection({
           anything but `current` has had both of its build gates fail, so the
           absence is a defect the user can act on, and the fault here is what
           explains a prompt that carries only the MCP half. */}
-      <section className="settings-section">
-        <h3>{t("connect.prompt_heading")}</h3>
-        <p className="settings-blurb">{t("connect.prompt_blurb")}</p>
-        {skillFaultNote(info.skills)}
-        <div className="settings-key-input-row">
-          <Button size="sm" onClick={() => void copySetupPrompt()}>
-            {copiedKey === "prompt" ? (
-              <AppIcon icon={CheckIcon} size="label" />
-            ) : (
-              <AppIcon icon={CopyIcon} size="label" />
-            )}
-            {copiedKey === "prompt"
-              ? t("connect.prompt_copied")
-              : t("connect.copy_prompt")}
-          </Button>
-        </div>
-      </section>
-
-      <section className="settings-section">
-        <h3>{t("connect.manual_heading")}</h3>
-        {stdio ? (
-          <>
-            <p className="settings-blurb">{t("connect.stdio_note")}</p>
-            {clientTabs("stdio")}
-            <div
-              className="connect-panel"
-              role="tabpanel"
-              id="connect-snippet-panel-stdio"
-              aria-labelledby={`connect-tab-stdio-${client}`}
-            >
-              <div className="connect-snippet">
-                <div className="connect-snippet-header">
-                  <span>{t(`connect.hint_stdio.${client}`)}</span>
-                  <div className="connect-snippet-actions">
-                    {copyButton("stdio", () => void copyStdio())}
-                  </div>
-                </div>
-                <pre>
-                  <code>{stdioSnippet}</code>
-                </pre>
-              </div>
-              {cliBlock(stdioCli, "stdio-cli", () => void copyStdioCli())}
-            </div>
-          </>
-        ) : (
-          <>
-            {clientTabs("http")}
-            {httpSnippetBlock("http")}
-          </>
-        )}
-        {/* The skill's manual counterpart to the setup prompt above: a user
-            doing this by hand needs the folder itself, and only this section
-            addresses that user. Client-independent — the destination differs
-            per client, the source never does. Shaped like the export dialog's
-            output-location row — a read-only path field with Browse beside
-            it — rather than the snippet <pre>: this is one value to take away
-            or act on, not a blob to paste. */}
-        <div className="connect-path-block">
-          <div className="connect-snippet-header">
-            <span>{t("connect.skill_path_heading")}</span>
-            {info.skills.dir && (
-              <div className="connect-snippet-actions">
-                {copyButton(
-                  "skill-path",
-                  () => void copySkillPath(),
-                  t("connect.copy_path"),
-                )}
-              </div>
-            )}
+      <CardGroup title={t("connect.prompt_heading")} className="settings-section">
+        <div className="settings-card-body">
+          <p className="settings-blurb">{t("connect.prompt_blurb")}</p>
+          {skillFaultNote(info.skills)}
+          <div className="settings-key-input-row">
+            <Button size="sm" onClick={() => void copySetupPrompt()}>
+              {copiedKey === "prompt" ? (
+                <AppIcon icon={CheckIcon} size="label" />
+              ) : (
+                <AppIcon icon={CopyIcon} size="label" />
+              )}
+              {copiedKey === "prompt"
+                ? t("connect.prompt_copied")
+                : t("connect.copy_prompt")}
+            </Button>
           </div>
-          {info.skills.dir ? (
+        </div>
+      </CardGroup>
+
+      <CardGroup title={t("connect.manual_heading")} className="settings-section">
+        <div className="settings-card-body">
+          {stdio ? (
             <>
-              <div className="connect-path">
-                <AppInput
-                  value={skillFolder(info.skills.dir)}
-                  onValueChange={() => {}}
-                  readOnly
-                  mono
-                  title={skillFolder(info.skills.dir)}
-                  className="connect-path-input"
-                  ariaLabel={t("connect.skill_path_heading")}
-                />
-                <Button
-                  onClick={revealSkillFolder}
-                  title={t("connect.open_location")}
-                >
-                  {t("connect.browse")}
-                </Button>
-              </div>
-              {/* The copy an agent reads is not this one, and nothing here can
-                  see it: say so, rather than let a healthy app copy pass for an
-                  up-to-date agent. */}
-              <p className="settings-blurb">{t("connect.skill_copy_note")}</p>
+              <p className="settings-blurb">{t("connect.stdio_note")}</p>
+              {clientTabs("stdio")}
+              <PillTabPanel
+                className="connect-panel"
+                id="connect-snippet-panel-stdio"
+                labelledBy={`connect-tab-stdio-${client}`}
+                active
+              >
+                <div className="connect-snippet">
+                  <div className="connect-snippet-header">
+                    <span>{t(`connect.hint_stdio.${client}`)}</span>
+                    <div className="connect-snippet-actions">
+                      {copyButton("stdio", () => void copyStdio())}
+                    </div>
+                  </div>
+                  <pre>
+                    <code>{stdioSnippet}</code>
+                  </pre>
+                </div>
+                {cliBlock(stdioCli, "stdio-cli", () => void copyStdioCli())}
+              </PillTabPanel>
             </>
           ) : (
-            // Points at the section that already diagnosed it rather than
-            // repeating the diagnosis: one fault, one explanation.
-            <p className="settings-blurb">
-              {t("connect.skill_path_unavailable")}
-            </p>
-          )}
-        </div>
-      </section>
-
-      {stdio && (
-        <section className="settings-section">
-          <h3>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setHttpOpen((o) => !o)}
-              aria-expanded={httpOpen}
-            >
-              {httpOpen ? (
-                <AppIcon icon={ChevronDownIcon} size="label" />
-              ) : (
-                <AppIcon icon={ChevronRightIcon} size="label" />
-              )}
-              {t("connect.http_heading")}
-            </Button>
-          </h3>
-          {httpOpen && (
             <>
-              <p className="settings-blurb">{t("connect.http_note")}</p>
               {clientTabs("http")}
               {httpSnippetBlock("http")}
             </>
           )}
-        </section>
+          {/* The skill's manual counterpart to the setup prompt above: a user
+              doing this by hand needs the folder itself, and only this section
+              addresses that user. Client-independent — the destination differs
+              per client, the source never does. Shaped like the export dialog's
+              output-location row — a read-only path field with Browse beside
+              it — rather than the snippet <pre>: this is one value to take away
+              or act on, not a blob to paste. */}
+          <div className="connect-path-block">
+            <div className="connect-snippet-header">
+              <span>{t("connect.skill_path_heading")}</span>
+              {info.skills.dir && (
+                <div className="connect-snippet-actions">
+                  {copyButton(
+                    "skill-path",
+                    () => void copySkillPath(),
+                    t("connect.copy_path"),
+                  )}
+                </div>
+              )}
+            </div>
+            {info.skills.dir ? (
+              <>
+                <div className="connect-path">
+                  <AppInput
+                    value={skillFolder(info.skills.dir)}
+                    onValueChange={() => {}}
+                    readOnly
+                    mono
+                    title={skillFolder(info.skills.dir)}
+                    className="connect-path-input"
+                    ariaLabel={t("connect.skill_path_heading")}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={revealSkillFolder}
+                    title={t("connect.open_location")}
+                  >
+                    {t("connect.browse")}
+                  </Button>
+                </div>
+                {/* The copy an agent reads is not this one, and nothing here can
+                    see it: say so, rather than let a healthy app copy pass for an
+                    up-to-date agent. */}
+                <p className="settings-blurb">{t("connect.skill_copy_note")}</p>
+              </>
+            ) : (
+              // Points at the section that already diagnosed it rather than
+              // repeating the diagnosis: one fault, one explanation.
+              <p className="settings-blurb">
+                {t("connect.skill_path_unavailable")}
+              </p>
+            )}
+          </div>
+        </div>
+      </CardGroup>
+
+      {stdio && (
+        <CardGroup className="settings-section" ariaLabel={t("connect.http_heading")}>
+          <div className="settings-card-body">
+            <h3 className="connect-disclosure-heading">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setHttpOpen((o) => !o)}
+                aria-expanded={httpOpen}
+              >
+                {httpOpen ? (
+                  <AppIcon icon={ChevronDownIcon} size="label" />
+                ) : (
+                  <AppIcon icon={ChevronRightIcon} size="label" />
+                )}
+                {t("connect.http_heading")}
+              </Button>
+            </h3>
+            {httpOpen && (
+              <>
+                <p className="settings-blurb">{t("connect.http_note")}</p>
+                {clientTabs("http")}
+                {httpSnippetBlock("http")}
+              </>
+            )}
+          </div>
+        </CardGroup>
       )}
     </>
   );

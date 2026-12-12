@@ -12,25 +12,15 @@
 }
 
 /* ---- Agent (MCP connect) section — lives in the Settings "Agent" tab ----
- * Layout follows the settings-panel idiom (`settings-section` + h3 + hairline
- * separation); only the token-note callout, the client-tab strip and the
- * snippet box are local. */
+ * Uses shared `CardGroup` and `PillTabs` primitives; only the token-note row,
+ * snippet box, skill path block and live status rows are local. */
 
-/* The token posture note, with the one action its last clause names. Boxed
- * rather than a bare `.settings-blurb` because it carries a control: the
- * border is what scopes the button to the sentence that motivates it. Neutral
- * (`--border-soft`), not `.settings-warn` — the amber callout reads as "known
- * unfinished thing" everywhere else in Settings, and nothing here is. */
 .connect-token-note {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: calc(12 * var(--ui-px));
-  margin: 0 0 calc(12 * var(--ui-px));
-  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-control);
-  background: var(--popover);
+  padding: calc(10 * var(--ui-px)) 0;
 }
 
 .connect-token-note p {
@@ -47,30 +37,11 @@
 }
 
 .connect-tabs {
-  display: flex;
-  gap: calc(2 * var(--ui-px));
+  flex-wrap: wrap;
+}
+
+.connect-disclosure-heading {
   margin: 0;
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.connect-tab {
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: calc(-1 * var(--ui-px));
-  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-size: var(--font-size-caption);
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-
-.connect-tab:hover {
-  color: var(--foreground);
-}
-
-.connect-tab.is-active {
-  color: var(--foreground);
-  border-bottom-color: var(--primary);
 }
 
 /* One tab's content: the config snippet, plus the CLI one-liner for the
@@ -119,6 +90,8 @@
 .connect-path-block {
   display: flex;
   flex-direction: column;
+  padding-top: calc(10 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
 }
 
 .connect-path {
@@ -157,12 +130,6 @@
 
 /* Live MCP connection status section at the top of Settings → Agent
  * (`settings/AgentSection.tsx`, ADR 0169, ADR 0170). */
-.connect-status-section {
-  display: flex;
-  flex-direction: column;
-  gap: calc(8 * var(--ui-px));
-}
-
 .connect-status-row {
   display: flex;
   align-items: center;

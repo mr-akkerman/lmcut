@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { AppSelect } from "../components/AppSelect";
+import { CardGroupRow } from "../components/CardGroup";
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type Locale } from "../i18n";
 import { setLocale, useLanguage } from "./appSettingsStore";
 
@@ -17,8 +18,7 @@ export function LanguageControl() {
       ? persisted
       : (SUPPORTED_LOCALES.find((l) => l.split("-")[0] === live.split("-")[0]) ?? "en-US");
   return (
-    <div className="settings-control-row">
-      <span className="settings-toggle-label">{t("language.switch_label")}</span>
+    <CardGroupRow label={t("language.switch_label")}>
       <AppSelect
         className="settings-select"
         ariaLabel={t("language.switch_label")}
@@ -28,6 +28,6 @@ export function LanguageControl() {
           if (isLocale(next)) setLocale(next);
         }}
       />
-    </div>
+    </CardGroupRow>
   );
 }

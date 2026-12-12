@@ -80,7 +80,7 @@ function controls(): Element[] {
     screen.getByRole("combobox", { name: "Resolution" }),
     screen.getByRole("combobox", { name: "Frame rate" }),
     screen.getByRole("switch", { name: /Extend duration/ }),
-    screen.getByLabelText("Duration"),
+    screen.getByRole("group", { name: "Duration" }),
   ];
 }
 
@@ -119,7 +119,7 @@ describe("Settings ▸ Project in Screening", () => {
     expect(screen.queryByTestId("composition-read-only-hint")).toBeNull();
     expect(isDisabled(screen.getByRole("switch", { name: /Lock canvas settings/ }))).toBe(false);
     expect(isDisabled(screen.getByRole("switch", { name: /Extend duration/ }))).toBe(false);
-    expect(isDisabled(screen.getByLabelText("Duration"))).toBe(false);
+    expect(isDisabled(screen.getByRole("group", { name: "Duration" }))).toBe(false);
   });
 
   it("has the hint in Russian too", () => {

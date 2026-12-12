@@ -40,6 +40,9 @@ import { AppNumberField } from "../components/AppNumberField";
 import { AppSelect } from "../components/AppSelect";
 import { AppSlider } from "../components/AppSlider";
 import { AppSwitch } from "../components/AppSwitch";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
+import { SegmentedControl } from "../components/SegmentedControl";
+import { SidebarRow } from "../components/SidebarRow";
 import { Button } from "@/components/ui/button";
 import { KeybindingPanel } from "./KeybindingPanel";
 import { LanguageControl } from "./LanguageControl";
@@ -104,24 +107,50 @@ export type SettingsCategory =
   | "vlm"
   | "agent";
 
-/// Sidebar order. Every pane stays mounted (toggled via `hidden`) so
-/// in-progress input and per-section fetches survive a tab switch.
-const CATEGORIES: ReadonlyArray<{
+type SettingsGroupId = "app" | "project" | "capabilities";
+
+interface SettingsCategoryDef {
   id: SettingsCategory;
+  group: SettingsGroupId;
   labelKey: string;
   icon: LucideIcon;
+}
+
+/// Sidebar order grouped into App, Project and Capabilities (ADR 0170).
+/// Every pane stays mounted (toggled via `hidden`) so in-progress input,
+/// per-section fetches and cross-page search survive tab switches.
+const CATEGORY_GROUPS: ReadonlyArray<{
+  id: SettingsGroupId;
+  headingKey: string | null;
+  items: readonly SettingsCategoryDef[];
 }> = [
-  { id: "general", labelKey: "settings.cat_general", icon: SlidersHorizontalIcon },
-  // Second: connecting an agent is how the app is meant to be used (Screening
-  // waits on one), so its setup sits where a new user looks first.
-  { id: "agent", labelKey: "settings.cat_agent", icon: BotIcon },
-  { id: "performance", labelKey: "performance.heading", icon: GaugeIcon },
-  { id: "project", labelKey: "settings.cat_project", icon: ClapperboardIcon },
-  { id: "keyboard", labelKey: "settings.cat_keyboard", icon: KeyboardIcon },
-  { id: "speech", labelKey: "settings.cat_speech", icon: CaptionsIcon },
-  // Next to Transcription, not folded into it: both configure a model that
-  // reads the footage, and a user looking for one will look beside the other.
-  { id: "vlm", labelKey: "settings.cat_vlm", icon: ScanEyeIcon },
+  {
+    id: "app",
+    headingKey: null,
+    items: [
+      { id: "general", group: "app", labelKey: "settings.cat_general", icon: SlidersHorizontalIcon },
+      { id: "keyboard", group: "app", labelKey: "settings.cat_keyboard", icon: KeyboardIcon },
+      { id: "performance", group: "app", labelKey: "performance.heading", icon: GaugeIcon },
+    ],
+  },
+  {
+    id: "project",
+    headingKey: "settings.group_project",
+    items: [
+      { id: "project", group: "project", labelKey: "settings.cat_project_canvas", icon: ClapperboardIcon },
+    ],
+  },
+  {
+    id: "capabilities",
+    headingKey: "settings.group_capabilities",
+    items: [
+      { id: "agent", group: "capabilities", labelKey: "settings.cat_agent", icon: BotIcon },
+      { id: "speech", group: "capabilities", labelKey: "settings.cat_speech", icon: CaptionsIcon },
+      // Next to Transcription, not folded into it: both configure a model that
+      // reads the footage, and a user looking for one will look beside the other.
+      { id: "vlm", group: "capabilities", labelKey: "settings.cat_vlm", icon: ScanEyeIcon },
+    ],
+  },
 ];
 
 export interface CompositionState {
@@ -202,9 +231,10 @@ export function SettingsPanel({
   // workspace IPC, so the whole category unmounts — not just hides — when
   // there is no open project behind the panel.
   const showProjectCategory = onCompositionChanged !== undefined;
-  const visibleCategories = showProjectCategory
-    ? CATEGORIES
-    : CATEGORIES.filter((c) => c.id !== "project");
+  const visibleGroups = showProjectCategory
+    ? CATEGORY_GROUPS
+    : CATEGORY_GROUPS.filter((g) => g.id !== "project");
+  const visibleCategories = visibleGroups.flatMap((g) => g.items);
   const [category, setCategory] = useState<SettingsCategory>(
     initialCategory === "project" && !showProjectCategory
       ? "general"
@@ -321,39 +351,62 @@ export function SettingsPanel({
             aria-label={t("settings.heading")}
             onKeyDown={onNavKeyDown}
           >
-            {visibleCategories.map((c) => {
-              const count = hits[c.id] ?? 0;
-              const classes = ["settings-nav-item"];
-              if (category === c.id) classes.push("is-active");
-              if (searching && count === 0) classes.push("is-dim");
-              return (
-                <button
-                  key={c.id}
-                  ref={(el) => {
-                    tabRefs.current[c.id] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  id={`settings-tab-${c.id}`}
-                  aria-label={t(c.labelKey)}
-                  aria-describedby={c.id === "performance" ? "settings-performance-beta" : undefined}
-                  aria-selected={category === c.id}
-                  aria-controls={`settings-panel-${c.id}`}
-                  tabIndex={category === c.id ? 0 : -1}
-                  className={classes.join(" ")}
-                  onClick={() => setCategory(c.id)}
-                >
-                  <AppIcon icon={c.icon} size="title" strokeWidth={1.75} className="settings-nav-icon" aria-hidden />
-                  <span className="settings-nav-label">{t(c.labelKey)}</span>
-                  {c.id === "performance" && !searching && (
-                    <span id="settings-performance-beta" className="settings-badge settings-badge-beta">beta</span>
-                  )}
-                  {searching && count > 0 && (
-                    <span className="settings-nav-count" aria-hidden="true">{count}</span>
-                  )}
-                </button>
-              );
-            })}
+            {visibleGroups.map((group) => (
+              <div
+                key={group.id}
+                className="settings-nav-group"
+                role="presentation"
+                data-settings-group={group.id}
+              >
+                {group.headingKey && (
+                  <div className="settings-nav-group-title" aria-hidden="true">
+                    {t(group.headingKey)}
+                  </div>
+                )}
+                {group.items.map((c) => {
+                  const count = hits[c.id] ?? 0;
+                  const isActive = category === c.id;
+                  const isDim = searching && count === 0;
+                  const showBeta = c.id === "performance" && !searching;
+                  const trailing = showBeta ? (
+                    <span
+                      id="settings-performance-beta"
+                      className="settings-badge settings-badge-beta"
+                    >
+                      beta
+                    </span>
+                  ) : searching && count > 0 ? (
+                    <span className="settings-nav-count" aria-hidden="true">
+                      {count}
+                    </span>
+                  ) : undefined;
+                  return (
+                    <SidebarRow
+                      key={c.id}
+                      ref={(el) => {
+                        tabRefs.current[c.id] = el;
+                      }}
+                      role="tab"
+                      id={`settings-tab-${c.id}`}
+                      label={t(c.labelKey)}
+                      ariaLabel={t(c.labelKey)}
+                      {...(showBeta ? { "aria-describedby": "settings-performance-beta" } : {})}
+                      aria-selected={isActive}
+                      aria-controls={`settings-panel-${c.id}`}
+                      tabIndex={isActive ? 0 : -1}
+                      active={isActive}
+                      muted={isDim}
+                      icon={<AppIcon icon={c.icon} size="heading" strokeWidth={1.75} aria-hidden />}
+                      iconTone={isActive ? "default" : "muted"}
+                      trailing={trailing}
+                      releaseFocusOnMouseClick={false}
+                      className={isDim ? "settings-sidebar-row is-dim" : "settings-sidebar-row"}
+                      onClick={() => setCategory(c.id)}
+                    />
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -378,12 +431,17 @@ export function SettingsPanel({
             className="settings-pane"
           >
             <PageHeader title={t("settings.cat_general")} description={t("settings.page_desc_general")} />
-            <section className="settings-section">
-              <h3>{t("settings.preferences_heading")}</h3>
-              <label className="settings-toggle-row">
+            <CardGroup title={t("settings.preferences_heading")} className="settings-section">
+              <CardGroupRow
+                as="label"
+                label={t("settings.reopen_on_launch")}
+                hint={t("settings.reopen_on_launch_hint")}
+                disabled={reopenOnLaunch === null}
+              >
                 <AppSwitch
                   checked={reopenOnLaunch === true}
                   disabled={reopenOnLaunch === null}
+                  ariaLabel={t("settings.reopen_on_launch")}
                   onCheckedChange={async (next) => {
                     setReopenOnLaunch(next);
                     try {
@@ -394,54 +452,53 @@ export function SettingsPanel({
                     }
                   }}
                 />
-                <span>
-                  <span className="settings-toggle-label">
-                    {t("settings.reopen_on_launch")}
-                  </span>
-                  <span className="settings-toggle-hint">
-                    {t("settings.reopen_on_launch_hint")}
-                  </span>
-                </span>
-              </label>
-              <label className="settings-toggle-row">
-                <AppSwitch checked={autoInstallUpdatesOnQuit} onCheckedChange={next => {
-                  void setAppSettings({ auto_install_updates_on_quit: next }).catch(err => setError(String(err)));
-                }} />
-                <span>
-                  <span className="settings-toggle-label">{t("settings.auto_install_updates_on_quit")}</span>
-                  <span className="settings-toggle-hint">{t("settings.auto_install_updates_on_quit_hint")}</span>
-                </span>
-              </label>
+              </CardGroupRow>
+              <CardGroupRow
+                as="label"
+                label={t("settings.auto_install_updates_on_quit")}
+                hint={t("settings.auto_install_updates_on_quit_hint")}
+              >
+                <AppSwitch
+                  checked={autoInstallUpdatesOnQuit}
+                  ariaLabel={t("settings.auto_install_updates_on_quit")}
+                  onCheckedChange={next => {
+                    void setAppSettings({ auto_install_updates_on_quit: next }).catch(err => setError(String(err)));
+                  }}
+                />
+              </CardGroupRow>
               <LanguageControl />
               <LayoutThemeControl onError={setError} />
-              <span className="settings-toggle-label">{t("settings.data_location_heading")}</span>
-              <p className="settings-toggle-hint">{t("settings.data_location_blurb")}</p>
+            </CardGroup>
+
+            <CardGroup className="settings-section" ariaLabel={t("settings.data_location_heading")}>
               <DataLocationSection onError={setError} />
-            </section>
+              <CardGroupRow
+                label={t("settings.default_text_font")}
+                hint={t("settings.default_text_font_hint")}
+                controlClassName="settings-font-control"
+              >
+                <FontSelect
+                  value={defaultTextFont ?? ""}
+                  defaultValue=""
+                  ariaLabel={t("settings.default_text_font")}
+                  onValueChange={(family) => {
+                    void setAppSettings({ default_text_font: family }).catch((err) => setError(String(err)));
+                  }}
+                />
+              </CardGroupRow>
+            </CardGroup>
 
-            <section className="settings-section">
-              <h3>{t("settings.default_text_font")}</h3>
-              <p className="settings-blurb">{t("settings.default_text_font_hint")}</p>
-              <FontSelect value={defaultTextFont ?? ""} defaultValue=""
-                ariaLabel={t("settings.default_text_font")}
-                onValueChange={(family) => {
-                  void setAppSettings({ default_text_font: family }).catch((err) => setError(String(err)));
-                }} />
-            </section>
-
-            <section className="settings-section">
-              <h3>{t("settings.timeline_heading")}</h3>
+            <CardGroup title={t("settings.timeline_heading")} className="settings-section">
               <TimelineWheelSection onError={setError} />
               <EmptyTrackCleanupSection onError={setError} />
               <TimelineSnapSection onError={setError} />
-            </section>
+            </CardGroup>
 
-            <section className="settings-section">
-              <h3>{t("settings.preview_heading")}</h3>
+            <CardGroup title={t("settings.preview_heading")} className="settings-section">
               <PreviewSection onError={setError} />
               <PrebakeSection onError={setError} />
               <PreviewSnapSection onError={setError} />
-            </section>
+            </CardGroup>
           </div>
 
           <div
@@ -463,39 +520,35 @@ export function SettingsPanel({
               hidden={category !== "project"}
               className="settings-pane"
             >
-              <PageHeader title={t("settings.cat_project")} description={t("settings.page_desc_project")} />
+              <PageHeader title={t("settings.cat_project_canvas")} description={t("settings.page_desc_project")} />
               <p className="settings-blurb">{t("settings.project_scope_blurb")}</p>
               {compositionReadOnly && (
-                <p className="settings-toggle-hint" data-testid="composition-read-only-hint">
+                <p className="settings-toggle-hint settings-read-only-note" data-testid="composition-read-only-hint">
                   {t("settings.composition_read_only_in_screening")}
                 </p>
               )}
-              <section className="settings-section">
-                <h3>{t("settings.canvas_heading")}</h3>
-                <p className="settings-blurb">{t("settings.canvas_blurb")}</p>
+              <CardGroup title={t("settings.canvas_heading")} className="settings-section">
+                <p className="settings-card-note">{t("settings.canvas_blurb")}</p>
                 <CanvasSection
                   composition={composition}
                   readOnly={compositionReadOnly}
                   onChanged={onCompositionChanged}
                   onError={setError}
                 />
-              </section>
+              </CardGroup>
 
-              <section className="settings-section">
-                <h3>{t("settings.duration_heading")}</h3>
-                <p className="settings-blurb">{t("settings.duration_blurb")}</p>
+              <CardGroup title={t("settings.duration_heading")} className="settings-section">
                 <CompositionSection
                   composition={composition}
                   readOnly={compositionReadOnly}
                   onChanged={onCompositionChanged}
                   onError={setError}
                 />
-              </section>
+              </CardGroup>
 
-              <section className="settings-section">
-                <h3>{t("settings.playback_heading")}</h3>
+              <CardGroup title={t("settings.playback_heading")} className="settings-section">
                 <PreferProxiesToggle onError={setError} />
-              </section>
+              </CardGroup>
             </div>
           )}
 
@@ -507,14 +560,14 @@ export function SettingsPanel({
             className="settings-pane"
           >
             <PageHeader title={t("settings.cat_keyboard")} description={t("settings.page_desc_keyboard")} />
-            <section className="settings-section">
-              <p className="settings-blurb">{t("settings.keybindings_blurb")}</p>
+            <CardGroup className="settings-section settings-keybindings-section" ariaLabel={t("settings.cat_keyboard")}>
+              <p className="settings-card-note">{t("settings.keybindings_blurb")}</p>
               <KeybindingPanel
                 keybindings={keybindings}
                 onChanged={onKeybindingsChanged}
                 onError={setError}
               />
-            </section>
+            </CardGroup>
           </div>
 
           <div
@@ -569,10 +622,9 @@ function PageHeader({ title, description }: { title: string; description: string
   );
 }
 
-/// Which axis the bare wheel moves the timeline along, the preference Premiere
-/// carries as `Timeline Mouse Scrolling`. A select rather than a switch:
-/// neither value is "off", and the label has to name the axis to be readable.
-/// Set absolutely, so there is no defined direction to cycle in.
+/// Which axis the bare wheel moves the timeline along. A segmented control
+/// rather than a switch: neither value is "off", and each segment names the
+/// axis directly.
 function TimelineWheelSection({
   onError,
 }: {
@@ -582,41 +634,35 @@ function TimelineWheelSection({
   const axis = useTimelineWheelAxis();
 
   return (
-    <>
-      <div className="settings-control-row">
-        <span className="settings-toggle-label">
-          {t("settings.timeline_wheel_axis")}
-        </span>
-        <AppSelect
-          className="settings-select"
-          value={axis}
-          ariaLabel={t("settings.timeline_wheel_axis")}
-          onValueChange={async (next) => {
-            onError("");
-            try {
-              await setAppSettings({
-                timeline_wheel_axis: next as TimelineWheelAxis,
-              });
-            } catch (err) {
-              onError(String(err));
-            }
-          }}
-          options={[
-            {
-              value: "horizontal",
-              label: t("settings.timeline_wheel_axis_horizontal"),
-            },
-            {
-              value: "vertical",
-              label: t("settings.timeline_wheel_axis_vertical"),
-            },
-          ]}
-        />
-      </div>
-      <p className="settings-toggle-hint">
-        {t("settings.timeline_wheel_axis_hint")}
-      </p>
-    </>
+    <CardGroupRow
+      label={t("settings.timeline_wheel_axis")}
+      hint={t("settings.timeline_wheel_axis_hint")}
+    >
+      <SegmentedControl<TimelineWheelAxis>
+        value={axis}
+        ariaLabel={t("settings.timeline_wheel_axis")}
+        onValueChange={async (next) => {
+          onError("");
+          try {
+            await setAppSettings({
+              timeline_wheel_axis: next,
+            });
+          } catch (err) {
+            onError(String(err));
+          }
+        }}
+        options={[
+          {
+            value: "horizontal",
+            label: t("settings.timeline_wheel_axis_horizontal"),
+          },
+          {
+            value: "vertical",
+            label: t("settings.timeline_wheel_axis_vertical"),
+          },
+        ]}
+      />
+    </CardGroupRow>
   );
 }
 
@@ -624,7 +670,11 @@ function EmptyTrackCleanupSection({ onError }: { onError: (msg: string) => void 
   const { t } = useTranslation();
   const enabled = useAutoDeleteEmptyTracks();
   return (
-    <label className="settings-toggle-row">
+    <CardGroupRow
+      as="label"
+      label={t("settings.auto_delete_empty_tracks")}
+      hint={t("settings.auto_delete_empty_tracks_hint")}
+    >
       <AppSwitch
         checked={enabled}
         ariaLabel={t("settings.auto_delete_empty_tracks")}
@@ -637,11 +687,7 @@ function EmptyTrackCleanupSection({ onError }: { onError: (msg: string) => void 
           }
         }}
       />
-      <span>
-        <span className="settings-toggle-label">{t("settings.auto_delete_empty_tracks")}</span>
-        <span className="settings-toggle-hint">{t("settings.auto_delete_empty_tracks_hint")}</span>
-      </span>
-    </label>
+    </CardGroupRow>
   );
 }
 
@@ -673,9 +719,14 @@ function TimelineSnapSection({
 
   return (
     <>
-      <label className="settings-toggle-row">
+      <CardGroupRow
+        as="label"
+        label={t("settings.tail_snap_enabled")}
+        hint={t("settings.tail_snap_enabled_hint")}
+      >
         <AppSwitch
           checked={enabled}
+          ariaLabel={t("settings.tail_snap_enabled")}
           onCheckedChange={async (next) => {
             onError("");
             try {
@@ -685,19 +736,13 @@ function TimelineSnapSection({
             }
           }}
         />
-        <span>
-          <span className="settings-toggle-label">
-            {t("settings.tail_snap_enabled")}
-          </span>
-          <span className="settings-toggle-hint">
-            {t("settings.tail_snap_enabled_hint")}
-          </span>
-        </span>
-      </label>
-      <div className="settings-slider-row">
-        <span className="settings-slider-label">
-          {t("settings.tail_snap_strength")}
-        </span>
+      </CardGroupRow>
+      <CardGroupRow
+        label={t("settings.tail_snap_strength")}
+        hint={t("settings.tail_snap_strength_hint")}
+        disabled={!enabled}
+        controlClassName="settings-slider-control"
+      >
         <AppSlider
           min={TAIL_SNAP_MIN_PX}
           max={TAIL_SNAP_MAX_PX}
@@ -707,15 +752,19 @@ function TimelineSnapSection({
           onValueCommitted={(v) => void commitStrength(v)}
           ariaLabel={t("settings.tail_snap_strength")}
         />
-        <AppNumberField value={draftStrengthPx} min={TAIL_SNAP_MIN_PX} max={TAIL_SNAP_MAX_PX}
-          disabled={!enabled} align="center" className="settings-input-narrow"
+        <AppNumberField
+          value={draftStrengthPx}
+          min={TAIL_SNAP_MIN_PX}
+          max={TAIL_SNAP_MAX_PX}
+          disabled={!enabled}
+          align="center"
+          className="settings-input-narrow"
           ariaLabel={t("settings.tail_snap_strength")}
-          onValueChange={setDraftStrengthPx} onCommit={(v) => void commitStrength(v)} />
+          onValueChange={setDraftStrengthPx}
+          onCommit={(v) => void commitStrength(v)}
+        />
         <span className="settings-slider-unit">px</span>
-      </div>
-      <p className="settings-toggle-hint">
-        {t("settings.tail_snap_strength_hint")}
-      </p>
+      </CardGroupRow>
     </>
   );
 }
@@ -752,9 +801,14 @@ function PreviewSnapSection({
 
   return (
     <>
-      <label className="settings-toggle-row">
+      <CardGroupRow
+        as="label"
+        label={t("settings.preview_snap_enabled")}
+        hint={t("settings.preview_snap_enabled_hint")}
+      >
         <AppSwitch
           checked={enabled}
+          ariaLabel={t("settings.preview_snap_enabled")}
           onCheckedChange={async (next) => {
             onError("");
             try {
@@ -764,19 +818,13 @@ function PreviewSnapSection({
             }
           }}
         />
-        <span>
-          <span className="settings-toggle-label">
-            {t("settings.preview_snap_enabled")}
-          </span>
-          <span className="settings-toggle-hint">
-            {t("settings.preview_snap_enabled_hint")}
-          </span>
-        </span>
-      </label>
-      <div className="settings-slider-row">
-        <span className="settings-slider-label">
-          {t("settings.preview_snap_strength")}
-        </span>
+      </CardGroupRow>
+      <CardGroupRow
+        label={t("settings.preview_snap_strength")}
+        hint={t("settings.preview_snap_strength_hint")}
+        disabled={!enabled}
+        controlClassName="settings-slider-control"
+      >
         <AppSlider
           min={PREVIEW_SNAP_STRENGTH_MIN_PX}
           max={PREVIEW_SNAP_STRENGTH_MAX_PX}
@@ -786,16 +834,19 @@ function PreviewSnapSection({
           onValueCommitted={(v) => void commitStrength(v)}
           ariaLabel={t("settings.preview_snap_strength")}
         />
-        <AppNumberField value={draftStrengthPx} min={PREVIEW_SNAP_STRENGTH_MIN_PX}
+        <AppNumberField
+          value={draftStrengthPx}
+          min={PREVIEW_SNAP_STRENGTH_MIN_PX}
           max={PREVIEW_SNAP_STRENGTH_MAX_PX}
-          disabled={!enabled} align="center" className="settings-input-narrow"
+          disabled={!enabled}
+          align="center"
+          className="settings-input-narrow"
           ariaLabel={t("settings.preview_snap_strength")}
-          onValueChange={setDraftStrengthPx} onCommit={(v) => void commitStrength(v)} />
+          onValueChange={setDraftStrengthPx}
+          onCommit={(v) => void commitStrength(v)}
+        />
         <span className="settings-slider-unit">px</span>
-      </div>
-      <p className="settings-toggle-hint">
-        {t("settings.preview_snap_strength_hint")}
-      </p>
+      </CardGroupRow>
     </>
   );
 }
@@ -815,9 +866,14 @@ function PreferProxiesToggle({
   const enabled = useProxyPrefStore((s) => s.preferProxies);
 
   return (
-    <label className="settings-toggle-row">
+    <CardGroupRow
+      as="label"
+      label={t("settings.prefer_proxies")}
+      hint={t("settings.prefer_proxies_hint")}
+    >
       <AppSwitch
         checked={enabled}
+        ariaLabel={t("settings.prefer_proxies")}
         onCheckedChange={async (next) => {
           onError("");
           try {
@@ -827,15 +883,7 @@ function PreferProxiesToggle({
           }
         }}
       />
-      <span>
-        <span className="settings-toggle-label">
-          {t("settings.prefer_proxies")}
-        </span>
-        <span className="settings-toggle-hint">
-          {t("settings.prefer_proxies_hint")}
-        </span>
-      </span>
-    </label>
+    </CardGroupRow>
   );
 }
 
@@ -843,9 +891,14 @@ function PrebakeSection({ onError }: { onError: (msg: string) => void }) {
   const { t } = useTranslation();
   const enabled = usePrebakeMotifsEnabled();
   return (
-    <label className="settings-toggle-row">
+    <CardGroupRow
+      as="label"
+      label={t("settings.prebake_motifs")}
+      hint={t("settings.prebake_motifs_hint")}
+    >
       <AppSwitch
         checked={enabled}
+        ariaLabel={t("settings.prebake_motifs")}
         onCheckedChange={async (next) => {
           onError("");
           try {
@@ -855,11 +908,7 @@ function PrebakeSection({ onError }: { onError: (msg: string) => void }) {
           }
         }}
       />
-      <span>
-        <span className="settings-toggle-label">{t("settings.prebake_motifs")}</span>
-        <span className="settings-toggle-hint">{t("settings.prebake_motifs_hint")}</span>
-      </span>
-    </label>
+    </CardGroupRow>
   );
 }
 
@@ -998,34 +1047,43 @@ export function DataLocationSection({
 
   return (
     <>
-      <div className="settings-key-row">
-        <div className="settings-data-location">
-          <div className="settings-key-header">
-            <span className="settings-key-label">
-              {t("settings.data_location_current_label")}
-            </span>
+      <CardGroupRow
+        label={
+          <span className="settings-data-location-label">
+            <span>{t("settings.data_location_heading")}</span>
             {current?.isFallback && (
               <span className="settings-badge settings-badge-off">
                 {t("settings.data_location_fallback")}
               </span>
             )}
-          </div>
+          </span>
+        }
+        hint={
+          <span className="settings-data-location-hint">
+            <span className="settings-data-path-inline">
+              {current ? current.path : "…"}
+            </span>
+            <span>{t("settings.data_location_blurb")}</span>
+          </span>
+        }
+        align="start"
+        controlClassName="settings-data-location-actions"
+      >
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void openFolder()}
+          disabled={busy || current === null}
+        >
+          {t("settings.data_location_open_folder")}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void change()} disabled={busy}>
+          {t("settings.data_location_change")}
+        </Button>
+      </CardGroupRow>
 
-          <p className="settings-data-path">{current ? current.path : "…"}</p>
-
-          <div className="settings-key-input-row">
-            <Button size="sm" onClick={() => void change()} disabled={busy}>
-              {t("settings.data_location_change")}
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => void openFolder()}
-              disabled={busy || current === null}
-            >
-              {t("settings.data_location_open_folder")}
-            </Button>
-          </div>
-
+      {migrate.kind !== "idle" && (
+        <div className="settings-data-location-status">
           {migrate.kind === "running" && (
             <div className="settings-data-migrate" aria-live="polite">
               <p className="settings-toggle-hint">
@@ -1078,7 +1136,7 @@ export function DataLocationSection({
             </p>
           )}
         </div>
-      </div>
+      )}
 
       {pendingOld !== null && (
         <AppDialog
@@ -1223,23 +1281,24 @@ export function CanvasSection({
 
   return (
     <>
-      <label className="settings-toggle-row">
+      <CardGroupRow
+        as="label"
+        label={t("settings.canvas_lock")}
+        hint={t("settings.canvas_lock_hint")}
+        disabled={composition === null || busy || readOnly}
+      >
         <AppSwitch
           checked={locked}
           disabled={composition === null || busy || readOnly}
+          ariaLabel={t("settings.canvas_lock")}
           onCheckedChange={(next) => {
             if (next) relock();
             else setLocked(false);
           }}
         />
-        <span>
-          <span className="settings-toggle-label">{t("settings.canvas_lock")}</span>
-          <span className="settings-toggle-hint">{t("settings.canvas_lock_hint")}</span>
-        </span>
-      </label>
+      </CardGroupRow>
 
-      <div className="settings-control-row">
-        <span className="settings-toggle-label">{t("settings.canvas_resolution")}</span>
+      <CardGroupRow label={t("settings.canvas_resolution")} disabled={disabled}>
         <AppSelect
           className="settings-select"
           value={presetValue}
@@ -1264,54 +1323,62 @@ export function CanvasSection({
             { value: "custom", label: t("settings.canvas_resolution_custom") },
           ]}
         />
-      </div>
+      </CardGroupRow>
 
       {isCustom && (
         <>
-          <div className="settings-control-row">
-            <span className="settings-toggle-label">{t("settings.canvas_custom_size")}</span>
-            <div className="settings-size-fields">
-              {/* Deliberately NO min/max on the fields: Base UI clamps the value it
-                  reports while leaving the typed text alone, so a typed 9000 would
-                  read 9000 and Apply 7680. One authority (the validator below), one
-                  visible message. `step` only drives the +/- steppers — it does not
-                  snap typed input, so the even rule needs the validator too. */}
-              <AppNumberField
-                value={width}
-                disabled={disabled}
-                step={2}
-                align="center"
-                ariaLabel={t("settings.canvas_width")}
-                onValueChange={(v) => setDraft({ width: v, height })}
-              />
-              <span aria-hidden="true">×</span>
-              <AppNumberField
-                value={height}
-                disabled={disabled}
-                step={2}
-                align="center"
-                ariaLabel={t("settings.canvas_height")}
-                onValueChange={(v) => setDraft({ width, height: v })}
-              />
-              <Button
-                variant="secondary"
-                disabled={disabled || !dirty || sizeError !== null}
-                onClick={() => void patch({ width, height })}
-              >
-                {t("settings.canvas_apply")}
-              </Button>
-            </div>
-          </div>
+          <CardGroupRow
+            label={t("settings.canvas_custom_size")}
+            disabled={disabled}
+            controlClassName="settings-size-fields"
+          >
+            {/* Deliberately NO min/max on the fields: Base UI clamps the value it
+                reports while leaving the typed text alone, so a typed 9000 would
+                read 9000 and Apply 7680. One authority (the validator below), one
+                visible message. `step` only drives the +/- steppers — it does not
+                snap typed input, so the even rule needs the validator too. */}
+            <AppNumberField
+              value={width}
+              disabled={disabled}
+              step={2}
+              align="center"
+              ariaLabel={t("settings.canvas_width")}
+              onValueChange={(v) => setDraft({ width: v, height })}
+            />
+            <span aria-hidden="true">×</span>
+            <AppNumberField
+              value={height}
+              disabled={disabled}
+              step={2}
+              align="center"
+              ariaLabel={t("settings.canvas_height")}
+              onValueChange={(v) => setDraft({ width, height: v })}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={disabled || !dirty || sizeError !== null}
+              onClick={() => void patch({ width, height })}
+            >
+              {t("settings.canvas_apply")}
+            </Button>
+          </CardGroupRow>
           {sizeError !== null && (
-            <p className="settings-error" role="alert">
+            <p className="settings-error settings-card-error" role="alert">
               {sizeError}
             </p>
           )}
         </>
       )}
 
-      <div className="settings-control-row">
-        <span className="settings-toggle-label">{t("settings.canvas_fps")}</span>
+      {/* One unconditional statement of the rule rather than a locked/unlocked
+          pair: it reads the same either way, and the disabled control already
+          says which side of it this project is on. */}
+      <CardGroupRow
+        label={t("settings.canvas_fps")}
+        hint={t("settings.canvas_fps_hint")}
+        disabled={disabled || (composition?.fpsLocked ?? false)}
+      >
         <AppSelect
           className="settings-select"
           value={fpsValue}
@@ -1326,11 +1393,7 @@ export function CanvasSection({
             label: fpsLabel(f, t),
           }))}
         />
-      </div>
-      {/* One unconditional statement of the rule rather than a locked/unlocked
-          pair: it reads the same either way, and the disabled control already
-          says which side of it this project is on. */}
-      <p className="settings-toggle-hint">{t("settings.canvas_fps_hint")}</p>
+      </CardGroupRow>
     </>
   );
 }
@@ -1424,21 +1487,46 @@ function CompositionSection({
     }
   };
 
+  const durationHint = (
+    <>
+      {t("settings.pin_composition_duration_hint", { floor: floorDisplay })}
+      {durationWallClock !== null ? (
+        <>
+          {" "}
+          {t("settings.duration_wall_clock", {
+            tc: displayValue,
+            wall: durationWallClock,
+          })}
+          {floorWallClock !== null
+            ? ` ${t("settings.content_end_wall_clock", { tc: floorDisplay, wall: floorWallClock })}`
+            : ""}
+        </>
+      ) : null}
+    </>
+  );
+
   return (
     <>
-      <div className="settings-pin-row">
-        <label className="settings-pin-checkbox">
-          <AppSwitch
-            checked={pinned}
-            disabled={disabled}
-            onCheckedChange={(next) => {
-              void togglePin(next);
-            }}
-          />
-          <span className="settings-toggle-label">
-            {t("settings.pin_composition_duration")}
-          </span>
-        </label>
+      <CardGroupRow
+        as="label"
+        label={t("settings.pin_composition_duration")}
+        hint={t("settings.duration_blurb")}
+        disabled={disabled}
+      >
+        <AppSwitch
+          checked={pinned}
+          disabled={disabled}
+          ariaLabel={t("settings.pin_composition_duration")}
+          onCheckedChange={(next) => {
+            void togglePin(next);
+          }}
+        />
+      </CardGroupRow>
+      <CardGroupRow
+        label={t("settings.composition_duration_label")}
+        {...(!localError ? { hint: durationHint, hintId: "composition-duration-hint" } : {})}
+        disabled={disabled || !pinned}
+      >
         <AppTimecodeField
           key={`${composition?.id ?? "none"}:${pinned}`}
           valueUs={composition?.durationUs ?? 0}
@@ -1453,32 +1541,14 @@ function CompositionSection({
           onCommit={(us) => void commit(us)}
           onCancel={() => setLocalError(null)}
         />
-      </div>
-      {localError ? (
+      </CardGroupRow>
+      {localError && (
         <p
           id="composition-duration-error"
-          className="settings-error"
+          className="settings-error settings-card-error"
           role="alert"
         >
           {localError}
-        </p>
-      ) : (
-        <p
-          id="composition-duration-hint"
-          className="settings-toggle-hint"
-        >
-          {t("settings.pin_composition_duration_hint", { floor: floorDisplay })}
-        </p>
-      )}
-      {durationWallClock !== null && (
-        <p className="settings-toggle-hint">
-          {t("settings.duration_wall_clock", {
-            tc: displayValue,
-            wall: durationWallClock,
-          })}
-          {floorWallClock !== null
-            ? ` ${t("settings.content_end_wall_clock", { tc: floorDisplay, wall: floorWallClock })}`
-            : ""}
         </p>
       )}
     </>

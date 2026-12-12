@@ -138,7 +138,10 @@ it('shows diagnostics as read-only details and restores default values without c
   expect(screen.queryByRole('button', { name: 'Run benchmark' })).toBeNull();
   expect(store.get()).toEqual(before);
   expect(screen.getAllByRole('textbox')).toHaveLength(2);
-  expect(screen.getByRole('combobox', { name: 'Processing effort' })).toBeDefined();
+  expect(screen.getByRole('radiogroup', { name: 'Processing effort' })).toBeDefined();
+  expect(screen.getByRole('radio', { name: 'Low resource use' })).toBeDefined();
+  expect(screen.getByRole('radio', { name: 'Balanced' })).toBeDefined();
+  expect(screen.getByRole('radio', { name: 'High performance' })).toBeDefined();
   expect(screen.queryByLabelText('Concurrent decoders')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Restore defaults' }));
   await waitFor(() => expect(store.get().performance_budget).toEqual(BASELINE_BUDGETS));

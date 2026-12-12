@@ -1,7 +1,7 @@
-// With no agent connected, Screening offers connecting one over its Briefs
-// tab and opens the connection settings; Settings lists Agent right after
-// General; the header's "Copy link for the agent" puts the pointer for the
-// place the user is looking at on the OS clipboard.
+// With no agent connected, Screening offers connecting one through the agent
+// pill popover into Settings → Agent; Settings groups pages with Agent first
+// in Capabilities; the header's "Copy link for the agent" puts the pointer for
+// the place the user is looking at on the OS clipboard.
 import { expect, test } from '@playwright/test'
 
 import { parsePointer } from '../../src/shared/pointer'
@@ -12,14 +12,23 @@ const RED = { r: 200, g: 40, b: 40, a: 255 }
 
 interface Root { project_id: string; root_id: string; tracks: Array<{ id: string; role?: string | null }> }
 
-test('Settings lists Agent right after General', async () => {
+test('Settings groups sidebar pages with Agent first in capabilities', async () => {
   const { app, page } = await launchApp()
   try {
     await page.locator('.startup-settings-toggle').click()
-    const tabs = page.locator('.settings-nav-item')
-    await expect(tabs.first()).toBeVisible()
-    const ids = await tabs.evaluateAll(nodes => nodes.map(node => node.id))
-    expect(ids.slice(0, 2)).toEqual(['settings-tab-general', 'settings-tab-agent'])
+    const appTabs = page.locator('.settings-sidebar [data-settings-group="app"] [role="tab"]')
+    const capabilityTabs = page.locator('.settings-sidebar [data-settings-group="capabilities"] [role="tab"]')
+    await expect(appTabs.first()).toBeVisible()
+    expect(await appTabs.evaluateAll(nodes => nodes.map(node => node.id))).toEqual([
+      'settings-tab-general',
+      'settings-tab-keyboard',
+      'settings-tab-performance',
+    ])
+    expect(await capabilityTabs.evaluateAll(nodes => nodes.map(node => node.id))).toEqual([
+      'settings-tab-agent',
+      'settings-tab-speech',
+      'settings-tab-vlm',
+    ])
   } finally {
     await app.close()
   }

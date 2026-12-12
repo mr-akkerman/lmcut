@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Button } from '@/components/ui/button';
+import { CardGroup } from '../components/CardGroup';
 import type { PerformanceResourceInfo } from '../../shared/performance-budgets';
 import type { RendererHardwareDiagnostics } from '../../shared/hardware-diagnostics';
 import type { PreviewDecodeDevice } from '../render/decoder/session';
@@ -60,23 +61,22 @@ export function HardwareSection({ resources, decodeDevices = emptyDevices, stale
     } catch { setError(true); }
     finally { setPending(false); }
   };
-  return <section className="settings-section" data-testid="hardware-section">
-    <div className="settings-performance-heading">
-      <h3>{t('performance.hardware_heading')}</h3>
-      {hardware && <Button variant="outline" onClick={() => setDiagnosticsOpen(true)}>{t('hardware.open_diagnostics')}</Button>}
-    </div>
-    <dl className="settings-performance-allocation">
+  return <CardGroup title={t('performance.hardware_heading')} className="settings-section" data-testid="hardware-section">
+    <dl className="settings-performance-allocation settings-card-dl">
       {resources?.cpu && <div><dt>{t('hardware.cpu')}</dt><dd>{resources.cpu.name}<br />{t('hardware.cpu_processors', { count: resources.cpu.logical_processors })}</dd></div>}
       <div><dt>{t('performance.hardware_ram')}</dt><dd>{resources && !stale ? size(resources.total_memory_mib) : t('performance.unknown')}</dd></div>
       <div><dt>{t('hardware.current_decode_device')}</dt><DecodeDevices resources={resources} devices={decodeDevices} /></div>
     </dl>
-    {decodeDevices.length > 0 && <p className="settings-toggle-hint">{t('hardware.decode_session_scope')}</p>}
-    {stale && <p className="settings-toggle-hint" role="status">{t('hardware.stale')}</p>}
+    {decodeDevices.length > 0 && <p className="settings-card-note">{t('hardware.decode_session_scope')}</p>}
+    {stale && <p className="settings-card-note" role="status">{t('hardware.stale')}</p>}
+    {hardware && <div className="settings-card-actions">
+      <Button variant="outline" size="sm" onClick={() => setDiagnosticsOpen(true)}>{t('hardware.open_diagnostics')}</Button>
+    </div>}
     {diagnosticsOpen && hardware && <HardwareDiagnosticsDialog hardware={hardware} renderer={renderer}
       testing={pending || hardware.acceleration.status === 'running'} onDetect={() => void detect()}
       onRefresh={() => { setError(false); void refresh().catch(() => setError(true)); }}
       error={error ? t('hardware.reason_probe-failed') : hardware.acceleration.status === 'failed'
         ? t(`hardware.reason_${hardware.acceleration.reason ?? 'probe-failed'}`) : null}
       onClose={() => setDiagnosticsOpen(false)} />}
-  </section>;
+  </CardGroup>;
 }

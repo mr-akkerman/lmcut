@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { AppSelect } from "../components/AppSelect";
+import { CardGroupRow } from "../components/CardGroup";
 import { LAYOUT_THEME_IDS, isLayoutTheme, recommendLayoutTheme } from "../../shared/layout-theme";
 import { setAppSettings, useLayoutTheme } from "./appSettingsStore";
 import { useDisplayMetrics } from "./layoutTheme";
@@ -15,35 +16,34 @@ export function LayoutThemeControl({ onError }: { onError: (message: string) => 
     ? recommendLayoutTheme(display, { width: display.availWidth, height: display.availHeight })
     : null;
   return (
-    <>
-      <div className="settings-control-row">
-        <span className="settings-toggle-label">{t("settings.layout_theme")}</span>
-        <AppSelect
-          className="settings-select"
-          ariaLabel={t("settings.layout_theme")}
-          value={layoutTheme}
-          options={LAYOUT_THEME_IDS.map(value => ({
-            value,
-            label: t(`settings.layout_themes.${value}`),
-            detail: display && value === recommended && (
-              <span
-                className="layout-theme-recommended"
-                title={t("settings.layout_theme_recommended_detail", {
-                  width: display.width,
-                  height: display.height,
-                  scale: display.scalePercent,
-                })}
-              >
-                {t("settings.layout_theme_recommended")}
-              </span>
-            ),
-          }))}
-          onValueChange={value => {
-            if (isLayoutTheme(value)) void setAppSettings({ layout_theme: value }).catch(err => onError(String(err)));
-          }}
-        />
-      </div>
-      <p className="settings-toggle-hint">{t("settings.layout_theme_hint")}</p>
-    </>
+    <CardGroupRow
+      label={t("settings.layout_theme")}
+      hint={t("settings.layout_theme_hint")}
+    >
+      <AppSelect
+        className="settings-select"
+        ariaLabel={t("settings.layout_theme")}
+        value={layoutTheme}
+        options={LAYOUT_THEME_IDS.map(value => ({
+          value,
+          label: t(`settings.layout_themes.${value}`),
+          detail: display && value === recommended && (
+            <span
+              className="layout-theme-recommended"
+              title={t("settings.layout_theme_recommended_detail", {
+                width: display.width,
+                height: display.height,
+                scale: display.scalePercent,
+              })}
+            >
+              {t("settings.layout_theme_recommended")}
+            </span>
+          ),
+        }))}
+        onValueChange={value => {
+          if (isLayoutTheme(value)) void setAppSettings({ layout_theme: value }).catch(err => onError(String(err)));
+        }}
+      />
+    </CardGroupRow>
   );
 }

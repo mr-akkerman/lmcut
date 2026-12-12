@@ -795,40 +795,47 @@ In/Out там работают с отрезком ленты, и Copy range for
 | Export preset name | `settings/ExportPresets.tsx` | Settings / Export |
 
 ### 5.3 Settings (внутренняя структура)
-Слева сайдбар: сверху поле поиска, под ним страницы с иконками. Справа открытая страница:
-заголовок, однострочное описание и карточки секций. Все страницы остаются смонтированными
-и переключаются через `hidden`.
+Лист поверх редактора (или стартового экрана) на фоне `--background` (ADR 0170). Слева плавающий
+сайдбар (`--card`, `--radius-card`): сверху поле поиска, под ним страницы со значками строками
+`SidebarRow` (`role="tab"`), собранные в три группы — приложение (General, Keyboard, Performance),
+**Project** (Canvas & duration — только при открытом проекте) и **What LMCut can do** (Agent,
+Transcription, Video understanding). Справа открытая страница: заголовок, однострочное описание и
+секции на общем компоненте `CardGroup` / `CardGroupRow` (подпись слева, элемент управления справа,
+выбор одного из нескольких — `SegmentedControl`). Все страницы остаются смонтированными и
+переключаются через `hidden`.
 - **Поиск** (`settings/settingsSearch.ts`) ищет по видимому тексту всех страниц сразу.
   - Секции без совпадений прячутся. Строки таблицы клавиш фильтруются по одной.
-  - Запрос, совпавший с именем страницы, показывает её целиком.
-  - В сайдбаре у страниц видно число совпадений, страницы без совпадений приглушены. Если на
-    открытой странице совпадений нет, открывается первая страница с ними.
+  - Запрос, совпавший с именем страницы или её заголовком, показывает её целиком.
+  - В сайдбаре на строках `SidebarRow` видно число совпадений, страницы без совпадений приглушены.
+    Если на открытой странице совпадений нет, открывается первая страница с ними.
   - Если не совпало ничего, показывается пустое состояние. Esc сначала очищает поиск и только
     потом закрывает окно.
-- **Строки:** название и подсказка слева, контрол справа. Соседние строки секции разделены
-  волосяной линией.
+- **Строки:** название и подсказка слева, контрол справа (`CardGroupRow`). Соседние строки секции
+  разделены волосяной линией.
 1. **General:**
-   - Basics: Auto-open last project, Auto-install updates, Layout theme;
-   - Data location;
-   - Default text font;
-   - Timeline: ось колеса, автоудаление пустых дорожек, snapping и его сила;
-   - Preview: Decode engine (Automatic / Standard / Lite), Playback resolution,
-     Pre-bake motifs, Canvas snapping.
-2. **Agent:** живой статус MCP-сервера, URL, список подключённых клиентов,
-   управление активной сессией и разблокировкой истории, а также подключение MCP:
-   HTTP, ручная настройка, путь к Skill, сниппеты, промпт.
-   Стоит второй: «Режиссура» ждёт подключённого агента, и поповер пилюли агента
-   ведёт сюда.
-3. **Performance:** железо (CPU, RAM, устройство декодирования), бюджеты ресурсов
-   (Memory / Disk / Processing), тест производительности, Hardware diagnostics.
-4. **Project** (только при открытом проекте):
-   - Canvas: Resolution, Frame rate, Lock;
-   - Duration: Extend duration;
-   - Playback: Prefer proxies.
-5. **Keyboard:** таблица биндингов с захватом клавиш, импорт и экспорт.
+   - Basics (`CardGroup`): Auto-open last project, Auto-install updates, Language (`AppSelect`),
+     Layout theme (`AppSelect`);
+   - Data location и Default text font (`CardGroup`);
+   - Timeline (`CardGroup`): ось колеса (`SegmentedControl`: Time / Tracks), автоудаление пустых
+     дорожек, snapping и его сила;
+   - Preview (`CardGroup`): Decode engine (`SegmentedControl`: Automatic / Standard / Lite),
+     Playback resolution (`SegmentedControl`: 1/4 / 1/2 / Full), Pre-bake motifs, Canvas snapping.
+2. **Keyboard:** таблица биндингов с захватом клавиш, импорт и экспорт в `CardGroup`.
+3. **Performance:** железо (CPU, RAM, устройство декодирования, Hardware diagnostics), бюджеты
+   ресурсов (Memory / Processing effort на `SegmentedControl` / Disk / Background processing на
+   `AppSwitch`), подробности использования ресурсов — каждая секция в `CardGroup`.
+4. **Canvas & duration** (группа **Project**, только при открытом проекте):
+   - Canvas (`CardGroup`): Lock, Resolution, Frame rate;
+   - Duration (`CardGroup`): Extend duration, Duration;
+   - Playback (`CardGroup`): Prefer proxies.
+5. **Agent** (группа **What LMCut can do**): секции в `CardGroup` — живой статус MCP-сервера,
+   URL, список подключённых клиентов, управление активной сессией и разблокировкой истории,
+   ротация токена, промпт настройки, ручная настройка (выбор клиента пилюлями `PillTabs`),
+   путь к Skill и HTTP-раздел.
 6. **Transcription:** движок и модель (whisper.cpp / sherpa-onnx), Binary, Model, Device,
-   Threads.
-7. **Video understanding:** VLM-модель, Sample fps, Focus, Projector, URL/Model эндпоинта.
+   Threads в `CardGroup`.
+7. **Video understanding:** VLM-модель и секция параметров анализа (`CardGroup`: Sample fps и
+   Focus на `SegmentedControl`).
 
 ### 5.4 Export settings (внутренняя структура)
 - **Сайдбар:** General, Video, Audio, Subtitle.
