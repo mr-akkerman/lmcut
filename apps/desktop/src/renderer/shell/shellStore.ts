@@ -14,6 +14,7 @@ import {
 } from '../../shared/shell'
 import { DRAWER_ZONE, drawerOpenOf, drawerTabOf, type DrawerTab } from './drawerModel'
 import { EDITING_ZONES } from './editingLayoutModel'
+import type { InspectorTab } from '../properties/inspectorTabs'
 
 /** The floating sidebar's zone id in shell.json's `zones` (ADR 0170):
  *  only `collapsed` is stored; absent reads as expanded. */
@@ -45,12 +46,15 @@ interface ShellState {
   loaded: boolean
   /** Runtime-only: which right-column tab Screening shows. */
   screeningTab: ScreeningTab
+  /** Runtime-only: preferred pill tab in Editing's clip inspector. */
+  inspectorTab: InspectorTab
 }
 
 export const useShell = create<ShellState>(() => ({
   doc: shellDocumentDefaults(),
   loaded: false,
   screeningTab: 'activity',
+  inspectorTab: 'frame',
 }))
 
 let loading: Promise<void> | null = null
@@ -157,6 +161,10 @@ export function setScreeningTab(tab: ScreeningTab): void {
   useShell.setState({ screeningTab: tab })
 }
 
+export function setInspectorTab(tab: InspectorTab): void {
+  useShell.setState({ inspectorTab: tab })
+}
+
 export function useShellMode(): ShellMode {
   return useShell(s => s.doc.mode)
 }
@@ -240,5 +248,10 @@ export function openScreeningPanel(tab: ScreeningTab): void {
 /** Test seam: forget the one-per-run read. */
 export function resetShellForTests(): void {
   loading = null
-  useShell.setState({ doc: shellDocumentDefaults(), loaded: false, screeningTab: 'activity' })
+  useShell.setState({
+    doc: shellDocumentDefaults(),
+    loaded: false,
+    screeningTab: 'activity',
+    inspectorTab: 'frame',
+  })
 }

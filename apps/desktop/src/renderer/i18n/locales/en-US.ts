@@ -2540,9 +2540,15 @@ const enUS = {
     empty: "Select a clip to edit its properties.",
     envelope: "Clip",
     timing: "Timing",
-    // The unified inspector's titles for the Transform and Timing sections.
+    // The unified inspector's titles for the Transform and Timing sections,
+    // plus its right-panel pill tabs (ADR 0170).
     frame: "Frame",
     time: "Time",
+    tabs_label: "Clip inspector sections",
+    tab_frame: "Frame",
+    tab_time: "Time",
+    tab_audio: "Audio",
+    tab_effects: "Effects",
     flag_enabled: "Enabled",
     source_media: "Source: {{name}}",
     flag_disabled: "Disabled",

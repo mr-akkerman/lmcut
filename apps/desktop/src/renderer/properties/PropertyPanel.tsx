@@ -1,5 +1,5 @@
 import { RetimeFields } from './RetimeFields';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Lock, LockOpen, Power, Tag } from "lucide-react";
 import { formatTimecode, parseTimecode } from "../frames";
@@ -13,9 +13,11 @@ import {
 } from "../state/audioUnitsStore";
 import { AppColorField, hexToRgba, rgbaToHex } from "../components/AppColorField";
 import { AppInput } from "../components/AppInput";
+import { AppSwitch } from "../components/AppSwitch";
 import { AppTimecodeField } from "../components/AppTimecodeField";
 import { AppNumberField } from "../components/AppNumberField";
 import { AppSelect } from "../components/AppSelect";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
 import { FontSelect } from "../components/FontSelect";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -93,11 +95,13 @@ import { OwnEditBoundary, PropSection } from "./PropSection";
 import { EffectsSection } from "./EffectsSection";
 import { effectCatalogFor } from "./effectCatalog";
 import { editCrop, resetCrop, useCanEditCrop } from "../commands/cropCommands";
+import { retimeSupported } from "../commands/retimeCommands";
 import { useCropEditingStore } from "../state/cropEditingStore";
 import { InspectorRow } from "./InspectorRow";
+import type { InspectorTab } from "./inspectorTabs";
 import { useLayerBakeStatus } from "../timeline/motifBakeStatusStore";
 import { findPanelLayer } from "../panels/panelLayer";
-import { LayerReadOnly } from "./LayerEditing";
+import { EditControls, LayerReadOnly } from "./LayerEditing";
 import { layerEditLock } from "../../shared/layerLocks";
 import { layerIsReadOnly } from "../state/layerEditability";
 import { AppIcon } from "@/components/AppIcon";
@@ -109,6 +113,9 @@ export interface AttributePanelProps {
   fpsNum: number;
   fpsDen: number;
   currentTimeUs: number;
+  /// Active pill tab when hosted inside Editing's `RightPanel` frame
+  /// (ADR 0170). Omitted by standalone callers to render all sections flat.
+  activeTab?: InspectorTab | undefined;
 }
 
 const COMMIT_DEBOUNCE_MS = 250;
@@ -120,6 +127,7 @@ export function AttributePanel({
   fpsNum,
   fpsDen,
   currentTimeUs,
+  activeTab,
 }: AttributePanelProps) {
   const { t } = useTranslation();
   const layer = useMemo(
@@ -151,22 +159,30 @@ export function AttributePanel({
       : (s.summary?.compositions[poolCompositionId] ?? null),
   );
   const poolMedia = useMediaById(useSelectedMediaId());
+  const framed = activeTab !== undefined;
 
-  if (transition) {
-    return (
+  const wrap = (content: React.ReactNode) =>
+    framed ? (
+      <div className="property-panel property-panel--framed">{content}</div>
+    ) : (
       <aside
         className="property-panel attribute-panel"
         aria-label={t("property_panel.heading")}
       >
-        <LayerReadOnly value={[transition.from_layer, transition.to_layer].some(id => layerIsReadOnly(compForTransition?.tracks ?? [], id))}>
+        {content}
+      </aside>
+    );
+
+  if (transition) {
+    return wrap(
+      <LayerReadOnly value={[transition.from_layer, transition.to_layer].some(id => layerIsReadOnly(compForTransition?.tracks ?? [], id))}>
         <TransitionFields
           transition={transition}
           fpsNum={fpsNum}
           fpsDen={fpsDen}
           onMutated={onMutated}
         />
-        </LayerReadOnly>
-      </aside>
+      </LayerReadOnly>,
     );
   }
 
@@ -174,18 +190,13 @@ export function AttributePanel({
   // no track — that is the point: a Group is reusable, so it must be inspectable
   // and nameable while nothing references it, which is exactly an orphan's state.
   if (poolComposition) {
-    return (
-      <aside
-        className="property-panel attribute-panel"
-        aria-label={t("property_panel.heading")}
-      >
-        <CompositionPanel
-          composition={poolComposition}
-          fpsNum={fpsNum}
-          fpsDen={fpsDen}
-          onMutated={onMutated}
-        />
-      </aside>
+    return wrap(
+      <CompositionPanel
+        composition={poolComposition}
+        fpsNum={fpsNum}
+        fpsDen={fpsDen}
+        onMutated={onMutated}
+      />,
     );
   }
 
@@ -193,36 +204,27 @@ export function AttributePanel({
   // is a project-level entity, so what it is and where it is used have to be
   // readable without placing it first.
   if (poolMedia) {
-    return (
-      <aside
-        className="property-panel attribute-panel"
-        aria-label={t("property_panel.heading")}
-      >
-        <MediaFields media={poolMedia} fpsNum={fpsNum} fpsDen={fpsDen} />
-      </aside>
+    return wrap(
+      <MediaFields media={poolMedia} fpsNum={fpsNum} fpsDen={fpsDen} />,
     );
   }
 
   if (!layer) {
-    return (
-      <aside
-        className="property-panel attribute-panel"
-        aria-label={t("property_panel.heading")}
-      >
-        <p className="placeholder">{t("property_panel.empty")}</p>
-      </aside>
-    );
+    return wrap(<p className="placeholder">{t("property_panel.empty")}</p>);
   }
 
-  return (
-    <aside
-      className="property-panel attribute-panel"
-      aria-label={t("property_panel.heading")}
-    >
-      <LayerReadOnly value={layerEditLock(layer, track) !== null}>
-        <LayerPanel layer={layer} track={track} onMutated={onMutated} fpsNum={fpsNum} fpsDen={fpsDen} currentTimeUs={currentTimeUs} />
-      </LayerReadOnly>
-    </aside>
+  return wrap(
+    <LayerReadOnly value={layerEditLock(layer, track) !== null}>
+      <LayerPanel
+        layer={layer}
+        track={track}
+        onMutated={onMutated}
+        fpsNum={fpsNum}
+        fpsDen={fpsDen}
+        currentTimeUs={currentTimeUs}
+        activeTab={activeTab}
+      />
+    </LayerReadOnly>,
   );
 }
 
@@ -316,8 +318,10 @@ function CompositionPanel({
   );
 }
 
-/// Identity and flags stay visible. Primary property groups are flat; secondary
-/// settings disclose where they belong, with session memory per kind/section.
+/// Identity and flags stay visible. Primary property groups are flat in
+/// standalone mode and grouped into rounded `CardGroup`s under the active pill
+/// tab (`Frame / Time / Audio / Effects`) inside Editing's `RightPanel` frame
+/// (ADR 0170).
 function LayerPanel({
   layer,
   track,
@@ -325,6 +329,7 @@ function LayerPanel({
   fpsNum,
   fpsDen,
   currentTimeUs,
+  activeTab,
 }: {
   layer: LayerSummary;
   track: TrackSummary | undefined;
@@ -332,14 +337,19 @@ function LayerPanel({
   fpsNum: number;
   fpsDen: number;
   currentTimeUs: number;
+  activeTab?: InspectorTab | undefined;
 }) {
   const { t } = useTranslation();
   const comp = useOpenComposition();
   const groupOrdinals = useGroupOrdinals();
   const selectionCount = useSelectedLayerIds().size;
+  const imageMedia = useMediaById(
+    layer.params.kind === "ImageOverlay" ? layer.params.media_id : null,
+  );
   const link = comp?.links.find((g) => g.layer_ids.includes(layer.id)) ?? null;
   const env = useEnvelope({ layer, track, onMutated, fpsNum, fpsDen });
   const nameInput = useRef<HTMLInputElement>(null);
+  const labelInputId = useId();
 
   const kindLabel = t(`kinds.${layer.kind.toLowerCase()}`, { defaultValue: layer.kind });
   const trackLabel = track
@@ -354,6 +364,251 @@ function LayerPanel({
   const tInLayerUs = currentTimeUs - layer.t_start_us;
   const fallbackName = layerDisplayName({ ...layer, label: null }, t, groupOrdinals);
   const playheadInSpan = currentTimeUs >= layer.t_start_us && currentTimeUs < layer.t_end_us;
+  const metaLine = `${kindLabel} · ${trackLabel} · ${
+    link
+      ? t("property_panel.link_of", { count: link.layer_ids.length })
+      : t("property_panel.link_none")
+  }`;
+  const multiPrimaryNote =
+    selectionCount > 1 ? (
+      <p className="prop-primary-note">
+        {t("property_panel.multi_primary", {
+          label: layerDisplayName(layer, t, groupOrdinals),
+          count: selectionCount,
+        })}
+      </p>
+    ) : null;
+
+  if (activeTab !== undefined) {
+    const canRetime = retimeSupported(layer, imageMedia);
+    const clipMetaHint =
+      mediaLabel && env.label.trim()
+        ? `${t("property_panel.source_media", { name: mediaLabel })} · ${metaLine}`
+        : metaLine;
+    const clipCard = (
+      <CardGroup
+        density="compact"
+        className="inspector-card inspector-clip-card"
+        ariaLabel={t("property_panel.envelope")}
+        data-testid="inspector-card-clip"
+      >
+        <CardGroupRow
+          as="label"
+          label={t("property_panel.enabled")}
+          disabled={env.timingDisabled}
+        >
+          <AppSwitch
+            checked={layer.enabled}
+            disabled={env.timingDisabled}
+            ariaLabel={t("property_panel.enabled")}
+            onCheckedChange={(next) => void env.commitFlag({ enabled: next })}
+          />
+        </CardGroupRow>
+        <CardGroupRow
+          as="label"
+          label={t("property_panel.locked")}
+          {...(track?.locked ? { hint: t("property_panel.track_locked_hint") } : {})}
+        >
+          <AppSwitch
+            checked={layer.locked}
+            ariaLabel={t("property_panel.locked")}
+            onCheckedChange={(next) => void env.commitFlag({ locked: next })}
+          />
+        </CardGroupRow>
+        <CardGroupRow
+          label={t("property_panel.label")}
+          hint={clipMetaHint}
+          htmlFor={labelInputId}
+          stacked
+          disabled={env.timingDisabled}
+        >
+          <AppInput
+            id={labelInputId}
+            ref={nameInput}
+            className="inspector-label-input"
+            disabled={env.timingDisabled}
+            value={env.label}
+            placeholder={fallbackName}
+            ariaLabel={t("property_panel.label")}
+            onValueChange={env.setLabel}
+            onFocus={env.beginLabelEdit}
+            onBlur={env.commitLabel}
+            onCancel={() => {
+              env.cancelLabelEdit();
+              nameInput.current?.blur();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        </CardGroupRow>
+      </CardGroup>
+    );
+
+    switch (activeTab) {
+      case "frame":
+        return (
+          <>
+            {multiPrimaryNote}
+            {layer.params.kind !== "Audio" && layer.params.kind !== "Color" ? (
+              <TransformFields
+                layer={layer}
+                scaleLinked={layer.params.scale_linked}
+                tInLayerUs={tInLayerUs}
+                playheadInSpan={playheadInSpan}
+                onMutated={onMutated}
+                framed
+              />
+            ) : null}
+            <KindFields
+              layer={layer}
+              onMutated={onMutated}
+              fpsNum={fpsNum}
+              fpsDen={fpsDen}
+              tInLayerUs={tInLayerUs}
+              playheadInSpan={playheadInSpan}
+              framed
+            />
+            {clipCard}
+          </>
+        );
+      case "time":
+        return (
+          <>
+            {multiPrimaryNote}
+            <CardGroup
+              density="compact"
+              className="inspector-card"
+              ariaLabel={t("property_panel.time")}
+              data-testid="inspector-card-time"
+            >
+              <EditControls className="inspector-card-rows">
+                <Field label={t("property_panel.t_start")} hint={t("property_panel.t_start_hint")}>
+                  {env.isAudio && env.units !== "frames" ? (
+                    <AppInput
+                      value={env.startTc}
+                      mono
+                      disabled={env.timingDisabled}
+                      ariaLabel={t("property_panel.t_start")}
+                      onValueChange={env.setStartTc}
+                      onBlur={() => void env.commitStart()}
+                    />
+                  ) : (
+                    <AppTimecodeField
+                      key={`${layer.id}:start:${env.startReset}`}
+                      valueUs={parseTimecode(env.startTc, fpsNum, fpsDen) ?? 0}
+                      fpsNum={fpsNum}
+                      fpsDen={fpsDen}
+                      disabled={env.timingDisabled}
+                      ariaLabel={t("property_panel.t_start")}
+                      onCommit={(us) => void env.commitStart(formatTimecode(us, fpsNum, fpsDen))}
+                    />
+                  )}
+                </Field>
+                <Field label={t("property_panel.duration")}>
+                  {env.isAudio && env.units !== "frames" ? (
+                    <AppInput
+                      value={env.durTc}
+                      mono
+                      disabled={env.timingDisabled}
+                      ariaLabel={t("property_panel.duration")}
+                      onValueChange={env.setDurTc}
+                      onBlur={() => void env.commitDuration()}
+                    />
+                  ) : (
+                    <AppTimecodeField
+                      key={`${layer.id}:duration:${env.durationReset}`}
+                      valueUs={parseTimecode(env.durTc, fpsNum, fpsDen) ?? 0}
+                      fpsNum={fpsNum}
+                      fpsDen={fpsDen}
+                      disabled={env.timingDisabled}
+                      ariaLabel={t("property_panel.duration")}
+                      onCommit={(us) => void env.commitDuration(formatTimecode(us, fpsNum, fpsDen))}
+                    />
+                  )}
+                </Field>
+                <Field as="div" label={t("property_panel.t_end")}>
+                  <output className="prop-time-end-value" aria-label={t("property_panel.t_end")}>
+                    {env.isAudio
+                      ? formatAudioTime(layer.t_end_us, env.units, fpsNum, fpsDen)
+                      : formatTimecode(layer.t_end_us, fpsNum, fpsDen)}
+                  </output>
+                </Field>
+                {env.isAudio ? (
+                  <Field label={t("timeline.audio_units")} hint={t("property_panel.audio_units_hint")}>
+                    <AppSelect
+                      value={env.units}
+                      ariaLabel={t("timeline.audio_units")}
+                      onValueChange={(v) => setAudioUnits(v as AudioUnits)}
+                      options={AUDIO_UNITS_ORDER.map((u) => ({
+                        value: u,
+                        label: t(`timeline.audio_units_${u}`),
+                      }))}
+                    />
+                  </Field>
+                ) : null}
+              </EditControls>
+            </CardGroup>
+            {canRetime ? (
+              <CardGroup
+                density="compact"
+                className="inspector-card"
+                ariaLabel={t("retime.title")}
+                data-testid="inspector-card-retime"
+              >
+                <EditControls className="inspector-card-rows">
+                  <RetimeFields
+                    key={layer.id}
+                    layer={layer}
+                    disabled={env.timingDisabled}
+                    onMutated={onMutated}
+                    fpsNum={fpsNum}
+                    fpsDen={fpsDen}
+                  />
+                </EditControls>
+              </CardGroup>
+            ) : null}
+          </>
+        );
+      case "audio":
+        return (
+          <>
+            {multiPrimaryNote}
+            {layer.params.kind === "Audio" ? (
+              <AudioFields
+                layer={layer}
+                v={layer.params}
+                commit={commitLayerParams(layer.id, onMutated)}
+                tInLayerUs={tInLayerUs}
+                playheadInSpan={playheadInSpan}
+                onMutated={onMutated}
+                framed
+              />
+            ) : null}
+            <PausesSection layer={layer} />
+            {layer.params.kind === "Audio" ? clipCard : null}
+          </>
+        );
+      case "effects":
+        return (
+          <>
+            {multiPrimaryNote}
+            <InspectorEffects
+              layer={layer}
+              onMutated={onMutated}
+              fpsNum={fpsNum}
+              fpsDen={fpsDen}
+              tInLayerUs={tInLayerUs}
+              playheadInSpan={playheadInSpan}
+              framed
+            />
+          </>
+        );
+    }
+  }
 
   return (
     <>
@@ -389,13 +644,7 @@ function LayerPanel({
             {t("property_panel.source_media", { name: mediaLabel })}
           </p>
         ) : null}
-        <p className="prop-identity-meta">
-          {`${kindLabel} · ${trackLabel} · ${
-            link
-              ? t("property_panel.link_of", { count: link.layer_ids.length })
-              : t("property_panel.link_none")
-          }`}
-        </p>
+        <p className="prop-identity-meta">{metaLine}</p>
         <div className="prop-flags">
           <Button size="sm" variant="ghost" className="prop-flag" disabled={env.timingDisabled} aria-label={t("property_panel.enabled")} aria-pressed={layer.enabled} onClick={() => void env.commitFlag({ enabled: !layer.enabled })}>
             <AppIcon icon={Power} size="label" aria-hidden />
@@ -408,14 +657,7 @@ function LayerPanel({
         </div>
         {track?.locked ? <p className="prop-hint">{t("property_panel.track_locked_hint")}</p> : null}
       </div>
-      {selectionCount > 1 ? (
-        <p className="prop-primary-note">
-          {t("property_panel.multi_primary", {
-            label: layerDisplayName(layer, t, groupOrdinals),
-            count: selectionCount,
-          })}
-        </p>
-      ) : null}
+      {multiPrimaryNote}
       {layer.params.kind !== "Audio" && layer.params.kind !== "Color" ? (
         <TransformFields layer={layer} scaleLinked={layer.params.scale_linked} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
       ) : null}
@@ -668,6 +910,7 @@ function KindFields({
   fpsDen,
   tInLayerUs,
   playheadInSpan,
+  framed = false,
 }: {
   layer: LayerSummary;
   onMutated: () => Promise<void>;
@@ -675,23 +918,24 @@ function KindFields({
   fpsDen: number;
   tInLayerUs: number;
   playheadInSpan: boolean;
+  framed?: boolean;
 }) {
   const commit = commitLayerParams(layer.id, onMutated);
 
   switch (layer.params.kind) {
     case "Text":
-      return <TextFields layer={layer} v={layer.params} commit={commit} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />;
+      return <TextFields layer={layer} v={layer.params} commit={commit} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} framed={framed} />;
     case "VideoClip":
     case "ImageOverlay":
       return null;
     case "Color":
-      return <ColorFields layer={layer} v={layer.params} commit={commit} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />;
+      return <ColorFields layer={layer} v={layer.params} commit={commit} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} framed={framed} />;
     case "Audio":
-      return <AudioFields layer={layer} v={layer.params} commit={commit} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />;
+      return framed ? null : <AudioFields layer={layer} v={layer.params} commit={commit} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />;
     case "Motif":
-      return <MotifFields layer={layer} v={layer.params} commit={commit} onMutated={onMutated} />;
+      return <MotifFields layer={layer} v={layer.params} commit={commit} onMutated={onMutated} framed={framed} />;
     case "CompositionRef":
-      return <GroupFields layer={layer} v={layer.params} onMutated={onMutated} fpsNum={fpsNum} fpsDen={fpsDen} />;
+      return <GroupFields layer={layer} v={layer.params} onMutated={onMutated} fpsNum={fpsNum} fpsDen={fpsDen} framed={framed} />;
   }
 }
 
@@ -704,6 +948,7 @@ function InspectorEffects({
   fpsDen,
   tInLayerUs,
   playheadInSpan,
+  framed = false,
 }: {
   layer: LayerSummary;
   onMutated: () => Promise<void>;
@@ -711,10 +956,49 @@ function InspectorEffects({
   fpsDen: number;
   tInLayerUs: number;
   playheadInSpan: boolean;
+  framed?: boolean;
 }) {
   const { t } = useTranslation();
   const v = layer.params;
   const fades = v.kind === "VideoClip" || v.kind === "ImageOverlay" || v.kind === "Audio" ? v : null;
+  if (framed) {
+    return (
+      <>
+        {fades ? (
+          <CardGroup
+            density="compact"
+            className="inspector-card"
+            ariaLabel={t("property_panel.fades")}
+            data-testid="inspector-card-fades"
+          >
+            <EditControls className="inspector-card-rows">
+              <FadeFields
+                key={layer.id}
+                v={fades}
+                commit={commitLayerParams(layer.id, onMutated)}
+                fpsNum={fpsNum}
+                fpsDen={fpsDen}
+              />
+            </EditControls>
+          </CardGroup>
+        ) : null}
+        <CardGroup
+          density="compact"
+          className="inspector-card inspector-effects-card"
+          ariaLabel={t("property_panel.effects")}
+          data-testid="inspector-card-effects"
+        >
+          <EffectsSection
+            layer={layer}
+            catalog={effectCatalogFor(layer)}
+            tInLayerUs={tInLayerUs}
+            playheadInSpan={playheadInSpan}
+            onMutated={onMutated}
+          />
+        </CardGroup>
+      </>
+    );
+  }
   return (
     <PropSection layerKind={layer.kind} sectionId="effects" title={t("property_panel.effects")}>
       {fades ? (
@@ -828,16 +1112,64 @@ function TransformFields({
   tInLayerUs,
   playheadInSpan,
   onMutated,
+  framed = false,
 }: {
   layer: LayerSummary;
   scaleLinked: boolean;
   tInLayerUs: number;
   playheadInSpan: boolean;
   onMutated: () => Promise<void>;
+  framed?: boolean;
 }) {
   const { t } = useTranslation();
   const commit = commitLayerParams(layer.id, onMutated);
   const video = layer.params.kind === "VideoClip" ? layer.params : null;
+  const flipRow = video ? (
+    <InspectorRow label={t("property_panel.flip")} reserveStopwatch>
+      <div className="prop-flags">
+        <Button size="xs" variant="ghost" className="prop-flag" aria-label={t("property_panel.flip_h")} aria-pressed={video.flip_h} onClick={() => void commit({ kind: "VideoClip", flip_h: !video.flip_h })}>{t("property_panel.horizontal")}</Button>
+        <Button size="xs" variant="ghost" className="prop-flag" aria-label={t("property_panel.flip_v")} aria-pressed={video.flip_v} onClick={() => void commit({ kind: "VideoClip", flip_v: !video.flip_v })}>{t("property_panel.vertical")}</Button>
+      </div>
+    </InspectorRow>
+  ) : null;
+
+  if (framed) {
+    return (
+      <>
+        <CardGroup
+          density="compact"
+          className="inspector-card"
+          ariaLabel={t("property_panel.transform")}
+          data-testid="inspector-card-transform"
+        >
+          <EditControls className="inspector-card-rows">
+            <PositionFields layer={layer} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
+            <ScaleFields layer={layer} scaleLinked={scaleLinked} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
+            <InspectorAnimField layer={layer} desc={ROTATION} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
+            <InspectorAnimField layer={layer} desc={OPACITY} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
+            <InspectorRow label={t("property_panel.anchor")}>
+              <InspectorAnimField layer={layer} desc={ANCHOR_X} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} layout="cell" />
+              <InspectorAnimField layer={layer} desc={ANCHOR_Y} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} layout="cell" />
+            </InspectorRow>
+          </EditControls>
+        </CardGroup>
+        {video ? (
+          <CardGroup
+            density="compact"
+            className="inspector-card"
+            ariaLabel={t("property_panel.frame")}
+            data-testid="inspector-card-video-frame"
+          >
+            <EditControls className="inspector-card-rows">
+              <CropRow layerId={layer.id} cropped={video.crop != null} />
+              {flipRow}
+            </EditControls>
+          </CardGroup>
+        ) : null}
+      </>
+    );
+  }
+
   return (
     <PropSection layerKind={layer.kind} sectionId="transform" title={t("property_panel.frame")}>
       <InspectorRow label={t("property_panel.anchor")}>
@@ -850,12 +1182,7 @@ function TransformFields({
       <ScaleFields layer={layer} scaleLinked={scaleLinked} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
       <InspectorAnimField layer={layer} desc={ROTATION} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
       <InspectorAnimField layer={layer} desc={OPACITY} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
-      {video ? <InspectorRow label={t("property_panel.flip")} reserveStopwatch>
-        <div className="prop-flags">
-          <Button size="xs" variant="ghost" className="prop-flag" aria-label={t("property_panel.flip_h")} aria-pressed={video.flip_h} onClick={() => void commit({ kind: "VideoClip", flip_h: !video.flip_h })}>{t("property_panel.horizontal")}</Button>
-          <Button size="xs" variant="ghost" className="prop-flag" aria-label={t("property_panel.flip_v")} aria-pressed={video.flip_v} onClick={() => void commit({ kind: "VideoClip", flip_v: !video.flip_v })}>{t("property_panel.vertical")}</Button>
-        </div>
-      </InspectorRow> : null}
+      {flipRow}
       {video ? <CropRow layerId={layer.id} cropped={video.crop != null} /> : null}
     </PropSection>
   );
@@ -1027,6 +1354,7 @@ function TextFields({
   tInLayerUs,
   playheadInSpan,
   onMutated,
+  framed = false,
 }: {
   layer: LayerSummary;
   v: Extract<LayerSummary["params"], { kind: "Text" }>;
@@ -1034,6 +1362,7 @@ function TextFields({
   tInLayerUs: number;
   playheadInSpan: boolean;
   onMutated: () => Promise<void>;
+  framed?: boolean;
 }) {
   const { t } = useTranslation();
   const [content, setContent] = useState(v.content);
@@ -1088,8 +1417,8 @@ function TextFields({
         )
       : null;
 
-  return (
-    <PropSection layerKind={layer.kind} sectionId="text" title={t("property_panel.text")}>
+  const primaryFields = (
+    <>
       <Field label={t("property_panel.content")} stacked>
         <textarea
           className="app-input"
@@ -1136,103 +1465,136 @@ function TextFields({
         commitStatic={(color) => commit({ kind: "Text", color })}
         onMutated={onMutated}
       />
-      <PropSection layerKind={layer.kind} sectionId="text_layout" title={t("property_panel.text_layout")} defaultCollapsed>
-        <TextBoxFields
-          layerId={layer.id}
-          boxW={v.box_w}
-          boxH={v.box_h}
-          localW={boxW}
-          localH={boxH}
-          setLocalW={setBoxW}
-          setLocalH={setBoxH}
-          onEditingChange={(editing) => { editingNumber.current = editing; }}
-          commit={commit}
+    </>
+  );
+
+  const layoutSection = (
+    <PropSection layerKind={layer.kind} sectionId="text_layout" title={t("property_panel.text_layout")} defaultCollapsed>
+      <TextBoxFields
+        layerId={layer.id}
+        boxW={v.box_w}
+        boxH={v.box_h}
+        localW={boxW}
+        localH={boxH}
+        setLocalW={setBoxW}
+        setLocalH={setBoxH}
+        onEditingChange={(editing) => { editingNumber.current = editing; }}
+        commit={commit}
+      />
+      {/* Where the text block sits INSIDE the box, on both axes — the pair ADR
+          0049 promoted `align` into when it stopped being line-to-line only.
+          They belong side by side; what they must NOT sit next to is Transform's
+          `anchor_x`/`anchor_y`, which place the box against x/y. Same axes, one
+          level up: the section split plus the explicit "align" wording is the
+          whole disambiguation, so don't merge the two pairs. */}
+      <Field label={t("property_panel.align")}>
+        <AppSelect
+          value={v.align}
+          ariaLabel={t("property_panel.align")}
+          onValueChange={(next) => commit({ kind: "Text", align: next as TextAlign })}
+          options={ALIGNS.map((o) => ({
+            value: o,
+            label: t(`property_panel.align_${o.toLowerCase()}`),
+          }))}
         />
-        {/* Where the text block sits INSIDE the box, on both axes — the pair ADR
-            0049 promoted `align` into when it stopped being line-to-line only.
-            They belong side by side; what they must NOT sit next to is Transform's
-            `anchor_x`/`anchor_y`, which place the box against x/y. Same axes, one
-            level up: the section split plus the explicit "align" wording is the
-            whole disambiguation, so don't merge the two pairs. */}
-        <Field label={t("property_panel.align")}>
-          <AppSelect
-            value={v.align}
-            ariaLabel={t("property_panel.align")}
-            onValueChange={(next) => commit({ kind: "Text", align: next as TextAlign })}
-            options={ALIGNS.map((o) => ({
-              value: o,
-              label: t(`property_panel.align_${o.toLowerCase()}`),
-            }))}
+      </Field>
+      <Field label={t("property_panel.valign")}>
+        <AppSelect
+          value={v.valign}
+          ariaLabel={t("property_panel.valign")}
+          onValueChange={(next) => commit({ kind: "Text", valign: next as VAlign })}
+          options={VALIGNS.map((o) => ({
+            value: o,
+            label: t(`property_panel.valign_${o.toLowerCase()}`),
+          }))}
+        />
+      </Field>
+      <Field label={t("property_panel.line_height")} hint={t("property_panel.line_height_hint")}>
+        <AppNumberField
+          value={leading}
+          step={1}
+          min={0}
+          ariaLabel={t("property_panel.line_height")}
+          onValueChange={setLeading}
+          onCommit={(px) => commit({ kind: "Text", line_height: px })}
+          onFocus={() => { editingNumber.current = true; }}
+          onBlur={() => { editingNumber.current = false; }}
+        />
+      </Field>
+      <Field label={t("property_panel.letter_spacing")}>
+        <AppNumberField
+          value={tracking}
+          step={0.5}
+          ariaLabel={t("property_panel.letter_spacing")}
+          onValueChange={setTracking}
+          onCommit={(px) => commit({ kind: "Text", letter_spacing: px })}
+          onFocus={() => { editingNumber.current = true; }}
+          onBlur={() => { editingNumber.current = false; }}
+        />
+      </Field>
+    </PropSection>
+  );
+
+  const outlineSection = (
+    <PropSection layerKind={layer.kind} sectionId="text_outline" title={t("property_panel.text_outline")} defaultCollapsed={v.outline === null}>
+      {/* Width 0 removes the outline; its colour field leaves with it. */}
+      <Field label={t("property_panel.outline_width")} hint={t("property_panel.outline_width_hint")}>
+        <AppNumberField
+          value={outlineW}
+          step={0.5}
+          min={0}
+          max={64}
+          ariaLabel={t("property_panel.outline_width")}
+          onValueChange={setOutlineW}
+          onCommit={(px) => commit({ kind: "Text", outline_width: px })}
+          onFocus={() => { editingNumber.current = true; }}
+          onBlur={() => { editingNumber.current = false; }}
+        />
+      </Field>
+      {v.outline !== null && (
+        <Field label={t("property_panel.outline_color")}>
+          <AppColorField
+            value={rgbaToHex(outlineColor)}
+            ariaLabel={t("property_panel.outline_color")}
+            onValueChange={(hex) => {
+              // The picker edits the RGB triplet; the stored alpha rides along.
+              const next = hexToRgba(hex, outlineColor.a);
+              setOutlineColor(next);
+              if (outlineColorDebounce.current) clearTimeout(outlineColorDebounce.current);
+              outlineColorDebounce.current = setTimeout(() => {
+                void commit({ kind: "Text", outline_color: next });
+              }, 250);
+            }}
           />
         </Field>
-        <Field label={t("property_panel.valign")}>
-          <AppSelect
-            value={v.valign}
-            ariaLabel={t("property_panel.valign")}
-            onValueChange={(next) => commit({ kind: "Text", valign: next as VAlign })}
-            options={VALIGNS.map((o) => ({
-              value: o,
-              label: t(`property_panel.valign_${o.toLowerCase()}`),
-            }))}
-          />
-        </Field>
-        <Field label={t("property_panel.line_height")} hint={t("property_panel.line_height_hint")}>
-          <AppNumberField
-            value={leading}
-            step={1}
-            min={0}
-            ariaLabel={t("property_panel.line_height")}
-            onValueChange={setLeading}
-            onCommit={(px) => commit({ kind: "Text", line_height: px })}
-            onFocus={() => { editingNumber.current = true; }}
-            onBlur={() => { editingNumber.current = false; }}
-          />
-        </Field>
-        <Field label={t("property_panel.letter_spacing")}>
-          <AppNumberField
-            value={tracking}
-            step={0.5}
-            ariaLabel={t("property_panel.letter_spacing")}
-            onValueChange={setTracking}
-            onCommit={(px) => commit({ kind: "Text", letter_spacing: px })}
-            onFocus={() => { editingNumber.current = true; }}
-            onBlur={() => { editingNumber.current = false; }}
-          />
-        </Field>
-      </PropSection>
-      <PropSection layerKind={layer.kind} sectionId="text_outline" title={t("property_panel.text_outline")} defaultCollapsed={v.outline === null}>
-        {/* Width 0 removes the outline; its colour field leaves with it. */}
-        <Field label={t("property_panel.outline_width")} hint={t("property_panel.outline_width_hint")}>
-          <AppNumberField
-            value={outlineW}
-            step={0.5}
-            min={0}
-            max={64}
-            ariaLabel={t("property_panel.outline_width")}
-            onValueChange={setOutlineW}
-            onCommit={(px) => commit({ kind: "Text", outline_width: px })}
-            onFocus={() => { editingNumber.current = true; }}
-            onBlur={() => { editingNumber.current = false; }}
-          />
-        </Field>
-        {v.outline !== null && (
-          <Field label={t("property_panel.outline_color")}>
-            <AppColorField
-              value={rgbaToHex(outlineColor)}
-              ariaLabel={t("property_panel.outline_color")}
-              onValueChange={(hex) => {
-                // The picker edits the RGB triplet; the stored alpha rides along.
-                const next = hexToRgba(hex, outlineColor.a);
-                setOutlineColor(next);
-                if (outlineColorDebounce.current) clearTimeout(outlineColorDebounce.current);
-                outlineColorDebounce.current = setTimeout(() => {
-                  void commit({ kind: "Text", outline_color: next });
-                }, 250);
-              }}
-            />
-          </Field>
-        )}
-      </PropSection>
+      )}
+    </PropSection>
+  );
+
+  if (framed) {
+    return (
+      <>
+        <CardGroup
+          density="compact"
+          className="inspector-card"
+          ariaLabel={t("property_panel.text")}
+          data-testid="inspector-card-text"
+        >
+          <EditControls className="inspector-card-rows">
+            {primaryFields}
+          </EditControls>
+        </CardGroup>
+        {layoutSection}
+        {outlineSection}
+      </>
+    );
+  }
+
+  return (
+    <PropSection layerKind={layer.kind} sectionId="text" title={t("property_panel.text")}>
+      {primaryFields}
+      {layoutSection}
+      {outlineSection}
     </PropSection>
   );
 }
@@ -1255,11 +1617,13 @@ function MotifFields({
   v,
   commit,
   onMutated,
+  framed = false,
 }: {
   layer: LayerSummary;
   v: Extract<LayerSummary["params"], { kind: "Motif" }>;
   commit: Commit;
   onMutated: () => Promise<void>;
+  framed?: boolean;
 }) {
   const { t } = useTranslation();
 
@@ -1290,37 +1654,88 @@ function MotifFields({
     <>
       <BakeStatusLine layerId={layer.id} />
       {motif === null ? (
-        <p className="prop-hint">{t("property_panel.unknown_motif")}</p>
+        framed ? (
+          <CardGroup density="compact" className="inspector-card" ariaLabel={t("property_panel.props")}>
+            <p className="prop-hint">{t("property_panel.unknown_motif")}</p>
+          </CardGroup>
+        ) : (
+          <p className="prop-hint">{t("property_panel.unknown_motif")}</p>
+        )
       ) : motif.hasParamsUi ? (
         // The Motif ships its own page — it owns the whole props surface,
         // including labels, grouping and order. The fallback form below stays
         // the default for every Motif that doesn't.
-        <PropSection layerKind={layer.kind} sectionId="props" title={t("property_panel.props")}>
-          <MotifParamsFrame
-            layerId={layer.id}
-            motifId={v.motif_id}
-            manifest={motif.manifest}
-            props={v.props}
-            commit={(patch) => commit({ kind: "Motif", props: patch })}
-          />
-        </PropSection>
-      ) : propEntries.length > 0 ? (
-        <PropSection layerKind={layer.kind} sectionId="props" title={t("property_panel.props")}>
-          {propEntries.map(([key, spec]) => (
-            <MotifPropField
-              key={key}
-              propKey={key}
-              spec={spec}
-              value={v.props[key]}
-              commit={{
-                mode: "commit",
-                onCommit: (next) => commitProp(key, next),
-                onCommitDebounced: (next) =>
-                  debouncedCommit({ kind: "Motif", props: { [key]: next } }),
-              }}
+        framed ? (
+          <CardGroup
+            density="compact"
+            className="inspector-card"
+            ariaLabel={t("property_panel.props")}
+            data-testid="inspector-card-motif-props"
+          >
+            <EditControls className="inspector-card-rows">
+              <MotifParamsFrame
+                layerId={layer.id}
+                motifId={v.motif_id}
+                manifest={motif.manifest}
+                props={v.props}
+                commit={(patch) => commit({ kind: "Motif", props: patch })}
+              />
+            </EditControls>
+          </CardGroup>
+        ) : (
+          <PropSection layerKind={layer.kind} sectionId="props" title={t("property_panel.props")}>
+            <MotifParamsFrame
+              layerId={layer.id}
+              motifId={v.motif_id}
+              manifest={motif.manifest}
+              props={v.props}
+              commit={(patch) => commit({ kind: "Motif", props: patch })}
             />
-          ))}
-        </PropSection>
+          </PropSection>
+        )
+      ) : propEntries.length > 0 ? (
+        framed ? (
+          <CardGroup
+            density="compact"
+            className="inspector-card"
+            ariaLabel={t("property_panel.props")}
+            data-testid="inspector-card-motif-props"
+          >
+            <EditControls className="inspector-card-rows">
+              {propEntries.map(([key, spec]) => (
+                <MotifPropField
+                  key={key}
+                  propKey={key}
+                  spec={spec}
+                  value={v.props[key]}
+                  commit={{
+                    mode: "commit",
+                    onCommit: (next) => commitProp(key, next),
+                    onCommitDebounced: (next) =>
+                      debouncedCommit({ kind: "Motif", props: { [key]: next } }),
+                  }}
+                />
+              ))}
+            </EditControls>
+          </CardGroup>
+        ) : (
+          <PropSection layerKind={layer.kind} sectionId="props" title={t("property_panel.props")}>
+            {propEntries.map(([key, spec]) => (
+              <MotifPropField
+                key={key}
+                propKey={key}
+                spec={spec}
+                value={v.props[key]}
+                commit={{
+                  mode: "commit",
+                  onCommit: (next) => commitProp(key, next),
+                  onCommitDebounced: (next) =>
+                    debouncedCommit({ kind: "Motif", props: { [key]: next } }),
+                }}
+              />
+            ))}
+          </PropSection>
+        )
       ) : null}
       <PropSection layerKind={layer.kind} sectionId="motif_management" title={t("property_panel.motif_management")} defaultCollapsed>
         <MotifLifecycleRow motifId={v.motif_id} layerId={layer.id} onMutated={onMutated} />
@@ -1630,12 +2045,14 @@ function GroupFields({
   onMutated,
   fpsNum,
   fpsDen,
+  framed = false,
 }: {
   layer: LayerSummary;
   v: Extract<LayerSummary["params"], { kind: "CompositionRef" }>;
   onMutated: () => Promise<void>;
   fpsNum: number;
   fpsDen: number;
+  framed?: boolean;
 }) {
   const { t } = useTranslation();
   const groupOrdinals = useGroupOrdinals();
@@ -1673,8 +2090,8 @@ function GroupFields({
       ? undefined
       : t(`disabled_reasons.ungroup_not_plain_${notPlain}`);
 
-  return (
-    <PropSection layerKind={layer.kind} sectionId="group" title={t("property_panel.group")}>
+  const fields = (
+    <>
       <Field label={t("property_panel.group_name")}>
         <AppInput
           value={name}
@@ -1718,6 +2135,25 @@ function GroupFields({
           {t("property_panel.group_ungroup")}
         </Button>
       </div>
+    </>
+  );
+
+  if (framed) {
+    return (
+      <CardGroup
+        density="compact"
+        className="inspector-card"
+        ariaLabel={t("property_panel.group")}
+        data-testid="inspector-card-group"
+      >
+        <EditControls className="inspector-card-rows">{fields}</EditControls>
+      </CardGroup>
+    );
+  }
+
+  return (
+    <PropSection layerKind={layer.kind} sectionId="group" title={t("property_panel.group")}>
+      {fields}
     </PropSection>
   );
 }
@@ -1729,6 +2165,7 @@ function ColorFields({
   tInLayerUs,
   playheadInSpan,
   onMutated,
+  framed = false,
 }: {
   layer: LayerSummary;
   v: Extract<LayerSummary["params"], { kind: "Color" }>;
@@ -1736,19 +2173,22 @@ function ColorFields({
   tInLayerUs: number;
   playheadInSpan: boolean;
   onMutated: () => Promise<void>;
+  framed?: boolean;
 }) {
   const { t } = useTranslation();
-  return (
-    <PropSection layerKind={layer.kind} sectionId="color" title={t("property_panel.color")}>
-      <InspectorColorField
-        layerId={layer.id}
-        track={v.color}
-        desc={COLOR_FILL}
-        tInLayerUs={tInLayerUs}
-        playheadInSpan={playheadInSpan}
-        commitStatic={(color) => commit({ kind: "Color", color })}
-        onMutated={onMutated}
-      />
+  const colorRow = (
+    <InspectorColorField
+      layerId={layer.id}
+      track={v.color}
+      desc={COLOR_FILL}
+      tInLayerUs={tInLayerUs}
+      playheadInSpan={playheadInSpan}
+      commitStatic={(color) => commit({ kind: "Color", color })}
+      onMutated={onMutated}
+    />
+  );
+  const sizeRows = (
+    <>
       <Field label={t("property_panel.width")}>
         <AppNumberField
           value={v.width}
@@ -1772,6 +2212,31 @@ function ColorFields({
           onCommit={(n) => commit({ kind: "Color", height: Math.round(n) })}
         />
       </Field>
+    </>
+  );
+
+  if (framed) {
+    // Dimensions before the native `<input type="color">` swatch so keyboard
+    // entry and generic focus targets land on a text-editable field first.
+    return (
+      <CardGroup
+        density="compact"
+        className="inspector-card"
+        ariaLabel={t("property_panel.color")}
+        data-testid="inspector-card-color"
+      >
+        <EditControls className="inspector-card-rows">
+          {sizeRows}
+          {colorRow}
+        </EditControls>
+      </CardGroup>
+    );
+  }
+
+  return (
+    <PropSection layerKind={layer.kind} sectionId="color" title={t("property_panel.color")}>
+      {colorRow}
+      {sizeRows}
     </PropSection>
   );
 }
@@ -1783,6 +2248,7 @@ function AudioFields({
   tInLayerUs,
   playheadInSpan,
   onMutated,
+  framed = false,
 }: {
   layer: LayerSummary;
   v: Extract<LayerSummary["params"], { kind: "Audio" }>;
@@ -1790,10 +2256,11 @@ function AudioFields({
   tInLayerUs: number;
   playheadInSpan: boolean;
   onMutated: () => Promise<void>;
+  framed?: boolean;
 }) {
   const { t } = useTranslation();
-  return (
-    <PropSection layerKind={layer.kind} sectionId="audio" title={t("property_panel.audio")}>
+  const fields = (
+    <>
       <Field label={t("property_panel.role")}>
         <AppSelect
           value={v.role}
@@ -1804,6 +2271,25 @@ function AudioFields({
       </Field>
       <InspectorAnimField layer={layer} desc={GAIN_DB} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
       <InspectorAnimField layer={layer} desc={PAN} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
+    </>
+  );
+
+  if (framed) {
+    return (
+      <CardGroup
+        density="compact"
+        className="inspector-card"
+        ariaLabel={t("property_panel.tab_audio")}
+        data-testid="inspector-card-audio"
+      >
+        <EditControls className="inspector-card-rows">{fields}</EditControls>
+      </CardGroup>
+    );
+  }
+
+  return (
+    <PropSection layerKind={layer.kind} sectionId="audio" title={t("property_panel.audio")}>
+      {fields}
     </PropSection>
   );
 }

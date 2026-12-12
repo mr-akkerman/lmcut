@@ -2486,8 +2486,16 @@
   overflow: auto;
 }
 
-.editing-inspector {
+/* Editing's clip inspector on the unified `RightPanel` frame (ADR 0170):
+   keeps `--background` over `.editing-zone`'s `--card` so nested card
+   groups hold surface contrast. */
+.editing-inspector.right-panel {
+  background: var(--background);
   animation: editing-inspector-in var(--transition-fast);
+}
+
+.editing-inspector-body {
+  padding: 0 calc(12 * var(--ui-px)) calc(12 * var(--ui-px));
 }
 
 @keyframes editing-inspector-in {
@@ -2496,7 +2504,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .editing-inspector { animation: none; }
+  .editing-inspector.right-panel { animation: none; }
 }
 
 /* Open library panel column (`shell/EditingDrawer.tsx`, ADR 0170): sits

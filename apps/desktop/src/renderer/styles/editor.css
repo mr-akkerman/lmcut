@@ -1202,6 +1202,119 @@
   gap: calc(4 * var(--ui-px));
 }
 
+/* Tabbed clip inspector inside Editing's `RightPanel` frame (ADR 0170):
+   each logical section sits in a rounded `--card` group over `--background`,
+   with inset hairlines separating rows. */
+.property-panel--framed {
+  padding: 0;
+  gap: calc(10 * var(--ui-px));
+}
+
+.property-panel--framed .prop-primary-note {
+  margin: 0;
+  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  font-size: var(--font-size-caption);
+}
+
+.property-panel--framed .app-input,
+.property-panel--framed .app-select,
+.property-panel--framed .app-timecode,
+.property-panel--framed .prop-field-control textarea {
+  background: var(--background);
+}
+
+/* Compact card holding `.anim-field` / `.prop-field` rows: tighter label
+   column so inputs keep room inside card padding at the 240 px floor. */
+.inspector-card {
+  --prop-label-col: calc(84 * var(--ui-px));
+}
+
+.inspector-card > .prop-hint {
+  padding-block: calc(8 * var(--ui-px));
+}
+
+.inspector-card-rows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.inspector-card-rows > .anim-field,
+.inspector-card-rows > .prop-field,
+.inspector-card-rows > .position-fields,
+.inspector-card-rows > .prop-retime-row,
+.inspector-card-rows > .prop-field-pair,
+.inspector-card-rows > .motif-params-frame {
+  padding-block: calc(6 * var(--ui-px));
+}
+
+.inspector-card-rows > .position-fields {
+  --position-label-col: var(--prop-label-col, calc(84 * var(--ui-px)));
+  padding-bottom: calc(6 * var(--ui-px));
+}
+
+.inspector-card-rows > .prop-hint,
+.inspector-card-rows > .prop-retime-checkbox {
+  padding-block: calc(4 * var(--ui-px));
+}
+
+.inspector-card-rows > :not([hidden]) ~ :is(
+  .anim-field,
+  .prop-field,
+  .position-fields,
+  .prop-retime-row,
+  .prop-field-pair
+) {
+  border-top: 1px solid var(--border-soft);
+}
+
+.inspector-clip-card .inspector-label-input {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+}
+
+.inspector-effects-card {
+  padding-block: calc(10 * var(--ui-px));
+}
+
+/* Collapsible secondary sections (Text box & spacing, Outline, Manage Motif,
+   Source, Pauses) share the rounded `--card` frame while preserving their
+   disclosure headers and session collapse memory. */
+.property-panel--framed > .prop-section {
+  --prop-section-label-col: calc(84 * var(--ui-px));
+  gap: 0;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  padding: 0 calc(12 * var(--ui-px));
+}
+
+.property-panel--framed > .prop-section > .prop-section-header {
+  min-height: calc(36 * var(--ui-px));
+  margin-inline: calc(-4 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(4 * var(--ui-px));
+  border-radius: var(--radius-control);
+}
+
+.property-panel--framed > .prop-section > .prop-section-body {
+  --prop-label-col: calc(84 * var(--ui-px));
+  gap: calc(6 * var(--ui-px));
+  padding-inline-start: 0;
+  padding-top: calc(8 * var(--ui-px));
+  padding-bottom: calc(10 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+.property-panel--framed > .pauses-section > .prop-section-body .pauses-reset {
+  inset-block-start: calc(6 * var(--ui-px));
+  inset-inline-end: calc(10 * var(--ui-px));
+}
+
 .property-panel h3 {
   margin: calc(8 * var(--ui-px)) 0 calc(4 * var(--ui-px)) 0;
   font-size: var(--font-size-body);

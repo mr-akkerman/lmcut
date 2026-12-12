@@ -290,9 +290,11 @@
   в `panels/PanelBodies.tsx`.
 - **Превью** (`app/PreviewSection.tsx`, §3.3); в строке транспорта три инструмента —
   Selection `V`, Blade `C`, Text `T` — кнопка `⌘K` и меню разрешения воспроизведения.
-- **Инспектор справа** — только пока выделен клип (§3.6): секции **Frame** (со
-  строкой кропа у видео), **Time**, секция своего типа клипа и **Effects** (фейды и
-  цепочка эффектов).
+- **Инспектор справа** (`shell/RightPanel.tsx`, `properties/PropertyPanel.tsx`, ADR 0170) —
+  появляется, пока выделен клип (§3.6): имя клипа в заголовке и кнопка сворачивания в узкий
+  правый рельс (свёрнутость и ширина хранятся в `shell.json` под `editing.inspector`),
+  четыре пилюли вкладок **Кадр / Время / Звук / Эффекты** (`Frame / Time / Audio / Effects`)
+  и секции группами-карточками (`CardGroup`).
 - **Таймлайн снизу** (§3.4): над линейкой — полоса заголовка зоны, она есть всегда и
   одной высоты, поэтому выделение и открытие группы не сдвигают дорожки. Слева в ней
   вкладки композиций, справа, пока что-то выделено, — **панель у выделения**
@@ -507,35 +509,54 @@
 - В режиме All Tracks панель показывает пояснение, что скрытых дорожек нет.
 
 ### 3.6 Attribute (инспектор)
-Выезжает справа, пока выделен клип (`properties/PropertyPanel.tsx`).
+Выезжает справа, пока выделен клип (`shell/EditingMode.tsx` на каркасе `shell/RightPanel.tsx`,
+тело — `properties/PropertyPanel.tsx`, вкладки — `properties/inspectorTabs.ts`; ADR 0170).
 
-**Шапка клипа:** имя, «Source: …», статус связи, Enabled и Locked, подсказки о заблокированной
-дорожке и о мультивыделении.
+**Каркас правой панели:** в заголовке — имя выбранного клипа (`layerDisplayName`) и кнопка
+сворачивания панели в узкий рельс (сохраняет ширину разделителя в `shell.json`). Под
+заголовком — пилюли **Frame / Time / Audio / Effects** («Кадр / Время / Звук / Эффекты»):
+неприменимые к текущему типу клипа вкладки неактивны (`Frame` у аудиоклипов, `Audio` у
+клипов без звука и без связанного звука для пауз); при смене выделения на клип другого типа
+активная вкладка автоматически откатывается к основной (`Frame` для визуальных клипов,
+`Audio` для аудиоклипов). Внешние команды (`Retime`, `Detect pauses`) сами переключают
+инспектор на нужную вкладку и разворачивают панель. Внутри каждой вкладки секции оформлены
+группами-карточками (`CardGroup`); при мультивыделении сверху показана пометка об основном
+клипе.
 
-**Секции:**
-- **Frame** (все типы, кроме Audio и Color; у каждого поля секундомер кейфреймов):
-  Anchor, Position (режимы XY / Path и конвертер), Scale с линком, Rotation, Opacity,
-  Flip (только видео); у видео ещё строка кропа (кроп правится оверлеем на превью).
-- **Time:** Start, Duration, End; Retime (Speed / Target duration, Reset 1×,
-  Preserve pitch).
-- **Секция типа клипа:**
-  - **Audio:** Role, Gain, Pan;
-  - **Text:** Content, Font, Size; свёрнутая секция «Text box & spacing»; Outline;
-  - **Color:** Color, Width, Height;
-  - **Motif:** параметры Motif и статус pre-bake; «Manage Motif»: Edit, Duplicate,
-    Update, Save as new, Discard, Install, Delete; «Source»: редактор HTML и manifest;
-  - **Group:** Name, size, Duration, References, Open, Ungroup.
-- **Pauses** (аудио и видео со звуком):
-  - пресеты; Threshold с «Use suggested»; Min pause; Keep per side;
-  - сводка;
-  - кнопки Audition / Mark / Remove / Reset.
-- **Effects** (`properties/EffectsSection.tsx`): Fade in / Fade out, затем цепочка
-  эффектов.
-  - **Пустое состояние:** у клипа нет эффектов.
-  - **Строка эффекта:** grip, сворачивание, вкл/выкл, меню «…» (Move up / Move down /
-    Reset / Remove), параметры. У Chroma Key есть пипетка, у Denoise регион.
-  - **Футер:** подпись «Applied top to bottom» и кнопка «+ Add effect». Она открывает
-    поповер с поиском, где эффекты сгруппированы: Blur, Keying, Color, Stylize, Audio.
+**Вкладки и карточки:**
+- **Frame («Кадр»):**
+  - карточка трансформации (все визуальные типы, кроме `Color`; у каждого параметра
+    секундомер кейфреймов): Position (режимы XY / Path и конвертер), Scale с линком,
+    Rotation, Opacity, Anchor;
+  - карточка видео (`VideoClip`): Crop (правка оверлеем на превью / Reset) и Flip;
+  - карточки типа клипа:
+    - **Text:** карточка Content / Font / Size / Color и раскрывающиеся карточки
+      «Text box & spacing» и «Outline»;
+    - **Color:** Width, Height, Color;
+    - **Motif:** статус pre-bake, карточка параметров Motif, раскрывающиеся карточки
+      «Manage Motif» (Edit, Duplicate, Update, Save as new, Discard, Install, Delete) и
+      «Source» (редактор HTML и manifest для черновика);
+    - **Group:** Name, size, Duration, Open, Ungroup;
+  - карточка клипа: тумблеры Enabled и Locked, поле имени (Label), подсказки о «Source: …»,
+    связи и заблокированной дорожке.
+- **Time («Время»):**
+  - карточка времени: Start, Duration, End, для аудио — Audio units;
+  - карточка Retime (для поддерживаемых типов): Speed / Target duration, Reset 1×,
+    Preserve pitch.
+- **Audio («Звук»):**
+  - карточка звука (`Audio`): Role, Gain, Pan;
+  - раскрывающаяся карточка **Pauses** (аудио и видео со связанным звуком): пресеты,
+    Threshold с «Use suggested», Min pause, Keep per side, сводка, Audition / Mark /
+    Remove / Reset;
+  - для аудиоклипов здесь же карточка клипа (Enabled, Locked, Label).
+- **Effects («Эффекты»):**
+  - карточка фейдов (`VideoClip`, `ImageOverlay`, `Audio`): Fade-in / Fade-out duration;
+  - карточка цепочки эффектов (`properties/EffectsSection.tsx`):
+    - **Пустое состояние:** у клипа нет эффектов;
+    - **Строка эффекта:** grip, сворачивание, вкл/выкл, меню «…» (Move up / Move down /
+      Reset / Remove), параметры (у Chroma Key пипетка, у Denoise регион);
+    - **Футер:** подпись «Applied top to bottom» и кнопка «+ Add effect» (поповер с
+      поиском и группами Blur, Keying, Color, Stylize, Audio).
 
 ### 3.7 Caption
 - **Секция стиля:** кнопка Text correction (открывает диалог), Size, Outline, Color.

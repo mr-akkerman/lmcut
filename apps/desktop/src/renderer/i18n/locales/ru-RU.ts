@@ -2271,9 +2271,15 @@ const ruRU: RussianResources<Resources> = {
     empty: "Выберите клип, чтобы изменить его свойства.",
     envelope: "Клип",
     timing: "Время",
-    // The unified inspector's titles for the Transform and Timing sections.
+    // The unified inspector's titles for the Transform and Timing sections,
+    // plus its right-panel pill tabs (ADR 0170).
     frame: "Кадр",
     time: "Время",
+    tabs_label: "Разделы инспектора клипа",
+    tab_frame: "Кадр",
+    tab_time: "Время",
+    tab_audio: "Звук",
+    tab_effects: "Эффекты",
     flag_enabled: "Включён",
     source_media: "Исходник: {{name}}",
     flag_disabled: "Выключен",

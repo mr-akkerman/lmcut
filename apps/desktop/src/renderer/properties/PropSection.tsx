@@ -15,6 +15,19 @@ const collapseMemory = new Map<string, boolean>();
 /// whoever consumed it, which is a second thing to get wrong when two sections
 /// share a key.
 const expandListeners = new Set<(key: string) => void>();
+const sectionExpandListeners = new Set<(layerKind: string, sectionId: string) => void>();
+
+/// Observe external section-expand requests (`requestPropSectionExpand`), so
+/// the tabbed inspector can switch to the tab hosting the requested section
+/// before that section mounts.
+export function subscribePropSectionExpand(
+  listener: (layerKind: string, sectionId: string) => void,
+): () => void {
+  sectionExpandListeners.add(listener);
+  return () => {
+    sectionExpandListeners.delete(listener);
+  };
+}
 
 /// Wipe the session memory. Exported for tests.
 export function clearPropSectionMemory(): void {
@@ -36,6 +49,7 @@ export function requestPropSectionExpand(
   const key = `${layerKind}:${sectionId}`;
   collapseMemory.set(key, false);
   for (const notify of expandListeners) notify(key);
+  for (const notify of sectionExpandListeners) notify(layerKind, sectionId);
 }
 
 /// Marks a body that guards its own controls, such as the effect chain, whose

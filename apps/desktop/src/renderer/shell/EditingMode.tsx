@@ -26,18 +26,33 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { MousePointer2, Scissors, Search, Type, XIcon, type LucideIcon } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
+import type { PillTabItem } from "../components/PillTabs";
 import { AppMenuPositioner } from "../components/PopupPositioner";
 import { PreviewSection } from "../app/PreviewSection";
+import { resolvePauseSubjectSummary } from "../commands/pauseCommands";
 import {
   commandRegistryVersion,
   getCommand,
   subscribeCommandRegistry,
 } from "../commands/registry";
+import { useRateEditRequest } from "../commands/retimeCommands";
 import { FOCUS_REGION_ATTR, FOCUS_REGION_INSTANCE_ATTR } from "../focus/focusRegion";
+import { layerDisplayName } from "../lib/layerName";
 import { closeContextMenuOn, MenuItem, SubMenu } from "../menu/Menu";
 import type { MediaSummary, ProjectSummary } from "../ipc";
 import { AttributePanel } from "../panels/AttributePanel";
 import type { PanelContracts } from "../panels/PanelBodies";
+import { findPanelLayer } from "../panels/panelLayer";
+import {
+  defaultInspectorTabFor,
+  INSPECTOR_TABPANEL_ID,
+  INSPECTOR_TABS,
+  inspectorTabAvailability,
+  resolveInspectorTab,
+  sectionIdToInspectorTab,
+  type InspectorTab,
+} from "../properties/inspectorTabs";
+import { subscribePropSectionExpand } from "../properties/PropSection";
 import { bumpPreviewLayoutEpoch } from "../preview/layoutRectCache";
 import type { PreviewSurfaceHandle } from "../preview/PreviewSurface";
 import { useUiScale } from "../settings/layoutTheme";
@@ -72,9 +87,20 @@ import {
   EDITING_ZONES,
 } from "./editingLayoutModel";
 import { restoreMaximizedZone, useMaximizedZone } from "./editingZones";
+import { RightPanel } from "./RightPanel";
 import { SelectionBar } from "./SelectionBar";
 import { Splitter, useRoom, useZone, type Zone } from "./ZoneSplitter";
-import { useDrawer } from "./shellStore";
+import {
+  EDITING_RIGHT_PANEL_ZONE,
+  setInspectorTab,
+  setRightPanelCollapsed,
+  useDrawer,
+  useRightPanelCollapsed,
+  useShell,
+} from "./shellStore";
+
+/** Baseline px width of a collapsed `RightPanel` rail (`.right-panel--collapsed`). */
+const INSPECTOR_COLLAPSED_WIDTH = 40;
 
 export interface EditingModeProps {
   /** What App lends the zones and the drawer's panels. */
@@ -93,14 +119,17 @@ export const EditingMode = forwardRef(function EditingMode(
   const rootRef = useRef<HTMLDivElement | null>(null);
   const room = useRoom(rootRef, scale);
   const inspectorOpen = contracts.selectedLayerId !== null;
+  const inspectorCollapsed = useRightPanelCollapsed(EDITING_RIGHT_PANEL_ZONE);
+  const inspectorExpanded = inspectorOpen && !inspectorCollapsed;
   const { open: drawerOpen, tab: drawerTab } = useDrawer();
   const maximized = useMaximizedZone((s) => s.region);
-  // A maximised zone that left the screen (the selection cleared, the drawer
-  // collapsed or moved to another tab) gives the room back.
+  // A maximised zone that left the screen (the selection cleared, the
+  // inspector collapsed, or the drawer collapsed or moved to another tab)
+  // gives the room back.
   const maxShown =
     maximized === "preview" ||
     maximized === "timeline" ||
-    (maximized === "attribute" && inspectorOpen) ||
+    (maximized === "attribute" && inspectorExpanded) ||
     (drawerOpen && maximized === drawerTab)
       ? maximized
       : null;
@@ -108,6 +137,24 @@ export const EditingMode = forwardRef(function EditingMode(
     if (maximized !== null && maxShown === null) restoreMaximizedZone();
   }, [maximized, maxShown]);
   useEffect(() => () => restoreMaximizedZone(), []);
+
+  // External section-expand requests (e.g. Detect pauses, Retime) switch to
+  // the tab that hosts the section so it mounts and expands cleanly.
+  useEffect(
+    () =>
+      subscribePropSectionExpand((_layerKind, sectionId) => {
+        const tab = sectionIdToInspectorTab(sectionId);
+        if (tab !== null) setInspectorTab(tab);
+      }),
+    [],
+  );
+  const rateRequestLayerId = useRateEditRequest((s) => s.layerId);
+  useEffect(() => {
+    if (rateRequestLayerId !== null && rateRequestLayerId === contracts.selectedLayerId) {
+      setInspectorTab("time");
+    }
+  }, [rateRequestLayerId, contracts.selectedLayerId]);
+
   // Whether a zone is on screen. One hidden by a maximised zone stays
   // mounted, so the preview keeps its one player and the timeline its scroll.
   const shows = (region: string) => maxShown === null || maxShown === region;
@@ -118,11 +165,16 @@ export const EditingMode = forwardRef(function EditingMode(
   const timeline = useEditingZone("timeline", room.height);
   // The top row is the open library column (when expanded), the preview and
   // the inspector. The drawer is fitted first, leaving the inspector its
-  // floor, and the inspector takes what the drawer leaves; either way the
-  // preview keeps its.
+  // floor (or collapsed rail width), and the inspector takes what the drawer
+  // leaves; either way the preview keeps its.
+  const inspectorReserved = !inspectorOpen
+    ? 0
+    : inspectorCollapsed
+      ? INSPECTOR_COLLAPSED_WIDTH
+      : EDITING_ZONE_BOUNDS.inspector.min;
   const drawer = useEditingZone(
     "drawer",
-    room.width > 0 ? room.width - (inspectorOpen ? EDITING_ZONE_BOUNDS.inspector.min : 0) : 0,
+    room.width > 0 ? room.width - inspectorReserved : 0,
     "before",
   );
   const inspector = useEditingZone(
@@ -131,11 +183,12 @@ export const EditingMode = forwardRef(function EditingMode(
   );
 
   // The preview overlays read a cached canvas box (`preview/layoutRectCache.ts`);
-  // a zone moving is a relayout no observer on the canvas sees by itself.
+  // a zone moving or collapsing is a relayout no observer on the canvas sees by itself.
   useLayoutEffect(() => {
     bumpPreviewLayoutEpoch();
   }, [
     inspectorOpen,
+    inspectorCollapsed,
     inspector.size,
     drawerOpen,
     drawer.size,
@@ -152,7 +205,11 @@ export const EditingMode = forwardRef(function EditingMode(
       : [
           ...(drawerOpen ? [`${drawer.size * scale}px`, "auto"] : []),
           "minmax(0, 1fr)",
-          ...(inspectorOpen ? ["auto", `${inspector.size * scale}px`] : []),
+          ...(inspectorOpen
+            ? inspectorCollapsed
+              ? ["auto"]
+              : ["auto", `${inspector.size * scale}px`]
+            : []),
         ].join(" ");
   const rows =
     maxShown !== null ? "minmax(0, 1fr)" : `minmax(0, 1fr) auto ${timeline.size * scale}px`;
@@ -189,18 +246,15 @@ export const EditingMode = forwardRef(function EditingMode(
         </section>
         {showInspector && (
           <>
-            {showSplitters && (
+            {showSplitters && !inspectorCollapsed && (
               <Splitter zone={inspector} axis="x" label={t("shell.zone.inspector_splitter")} />
             )}
-            <aside
-              className="editing-zone editing-inspector"
-              aria-label={t("shell.zone.inspector")}
-              data-testid="editing-inspector"
-              tabIndex={-1}
-              {...{ [FOCUS_REGION_ATTR]: "attribute" }}
-            >
-              <Inspector selectedLayerId={contracts.selectedLayerId} onMutated={contracts.onMutated} />
-            </aside>
+            <Inspector
+              selectedLayerId={contracts.selectedLayerId}
+              onMutated={contracts.onMutated}
+              collapsed={inspectorCollapsed}
+              onCollapsedChange={(next) => setRightPanelCollapsed(EDITING_RIGHT_PANEL_ZONE, next)}
+            />
           </>
         )}
       </div>
@@ -218,25 +272,84 @@ function useEditingZone(key: keyof typeof EDITING_ZONES, room: number, side: Zon
 function Inspector({
   selectedLayerId,
   onMutated,
+  collapsed,
+  onCollapsedChange,
 }: {
   selectedLayerId: string | null;
   onMutated: () => Promise<void>;
+  collapsed: boolean;
+  onCollapsedChange: (collapsed: boolean) => void;
 }) {
-  // Frame, Time, the clip's own kind and Effects in one column (ADR 0169).
-  // Panel-rate and projected onto the editing target's clock.
+  // Clip inspector on the unified collapsible `RightPanel` frame (ADR 0170):
+  // clip name in the header, pill tabs for Frame / Time / Audio / Effects,
+  // and card-group sections in the scrollable body. Panel-rate playhead
+  // projected onto the editing target's clock.
+  const { t } = useTranslation();
   const currentTimeUs = useFocusedPlayheadUsThrottled(100, true);
   const comp = useOpenComposition();
+  const groupOrdinals = useGroupOrdinals();
+  const wantedTab = useShell((s) => s.inspectorTab);
+
+  const tracks = comp?.tracks ?? [];
+  const layer = useMemo(
+    () => findPanelLayer(tracks, selectedLayerId),
+    [tracks, selectedLayerId],
+  );
+  const title = layer
+    ? layerDisplayName(layer, t, groupOrdinals)
+    : t("shell.zone.inspector");
+  const hasPausesSubject = useMemo(
+    () => (layer ? resolvePauseSubjectSummary(layer, comp) !== null : false),
+    [layer, comp],
+  );
+  const availability = useMemo(
+    () => (layer ? inspectorTabAvailability(layer, hasPausesSubject) : null),
+    [layer, hasPausesSubject],
+  );
+  const activeTab = useMemo<InspectorTab | null>(
+    () =>
+      layer && availability
+        ? resolveInspectorTab(wantedTab, availability, defaultInspectorTabFor(layer))
+        : null,
+    [layer, availability, wantedTab],
+  );
+  const tabs = useMemo<readonly PillTabItem<InspectorTab>[] | undefined>(() => {
+    if (!availability) return undefined;
+    return INSPECTOR_TABS.map((id) => ({
+      value: id,
+      label: t(`property_panel.tab_${id}`),
+      disabled: !availability[id],
+    }));
+  }, [availability, t]);
+
   return (
-    <div className="editing-zone-scroll">
+    <RightPanel<InspectorTab>
+      className="editing-zone editing-inspector"
+      data-testid="editing-inspector"
+      ariaLabel={t("shell.zone.inspector")}
+      focusRegion="attribute"
+      title={title}
+      tabs={tabs}
+      activeTab={activeTab}
+      onTabChange={setInspectorTab}
+      tabsLabel={t("property_panel.tabs_label")}
+      tabsIdPrefix="inspector"
+      tabPanelId={INSPECTOR_TABPANEL_ID}
+      bodyScrolls
+      bodyClassName="editing-inspector-body"
+      collapsed={collapsed}
+      onCollapsedChange={onCollapsedChange}
+    >
       <AttributePanel
-        tracks={comp?.tracks ?? []}
+        tracks={tracks}
         selectedLayerId={selectedLayerId}
         onMutated={onMutated}
         fpsNum={comp?.fps_num ?? 30}
         fpsDen={comp?.fps_den ?? 1}
         currentTimeUs={currentTimeUs}
+        activeTab={activeTab ?? undefined}
       />
-    </div>
+    </RightPanel>
   );
 }
 
