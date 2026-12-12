@@ -12,7 +12,13 @@ import {
 import { cn } from "@/lib/utils";
 import { blurAfterMouseActivation } from "./blurAfterMouseActivation";
 
-export type SidebarRowIconTone = "default" | "accent" | "agent" | "muted";
+export type SidebarRowIconTone =
+  | "default"
+  | "accent"
+  | "agent"
+  | "muted"
+  | "warning"
+  | "error";
 export type SidebarRowSubtitleTone =
   | "muted"
   | "agent"

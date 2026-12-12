@@ -10,6 +10,7 @@ import { invoke } from '@/bridge/ipc'
 import { AppIcon } from '@/components/AppIcon'
 import { Button } from '@/components/ui/button'
 import type { AgentConnectionSnapshot } from '../../shared/agent-activity'
+import { getCommand } from '../commands/registry'
 import { agentSessionEnd } from '../ipc'
 import { tryMutate } from '../errors/tryMutate'
 import { formatClock } from '../history/historyRows'
@@ -19,19 +20,25 @@ import { noAgentConnected } from './agentConnections'
 
 export interface AgentPillPopoverProps {
   connections: AgentConnectionSnapshot | null
+  /** Count of unreviewed agent changes (ADR 0115); hides the review section at 0. */
+  unreviewedCount?: number
   /** Closes the popover before navigating away (Directing or Settings). */
   onClose: (event?: ReactMouseEvent<HTMLButtonElement>) => void
   /** Opens Settings → Agent. */
   onOpenSettings: () => void
   /** Opens Directing's Activity tab. */
   onOpen?: () => void
+  /** Opens Directing's Activity → Changes list. Falls back to `onOpen` or `openAgentPanel`. */
+  onOpenChanges?: () => void
 }
 
 export function AgentPillPopover({
   connections,
+  unreviewedCount = 0,
   onClose,
   onOpenSettings,
   onOpen,
+  onOpenChanges,
 }: AgentPillPopoverProps) {
   const { t } = useTranslation()
   const snapshot = useAgentActivity(s => s.snapshot)
@@ -68,6 +75,14 @@ export function AgentPillPopover({
   const handleOpenDirecting = (event: ReactMouseEvent<HTMLButtonElement>) => {
     onClose(event)
     onOpen?.()
+  }
+
+  const handleOpenChanges = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    onClose(event)
+    useAgentActivity.setState({ tab: 'changes' })
+    if (onOpenChanges) onOpenChanges()
+    else if (onOpen) onOpen()
+    else void getCommand('openAgentPanel')?.run()
   }
 
   const dotClass = connections === null
@@ -160,6 +175,28 @@ export function AgentPillPopover({
           </div>
         )}
       </section>
+
+      {/* Unreviewed agent changes (ADR 0115, ADR 0170): quick jump to Changes. */}
+      {unreviewedCount > 0 && (
+        <section className="agent-popover-section" data-testid="agent-popover-review">
+          <div className="agent-popover-review-row">
+            <div className="agent-popover-review-copy">
+              <strong className="agent-popover-review-title">
+                {t('changes.status', { count: unreviewedCount })}
+              </strong>
+              <small className="agent-popover-muted">{t('changes.subtitle')}</small>
+            </div>
+            <Button
+              size="xs"
+              variant="default"
+              data-testid="agent-popover-review-button"
+              onClick={handleOpenChanges}
+            >
+              {t('agent_pill.popover.review_changes')}
+            </Button>
+          </div>
+        </section>
+      )}
 
       {/* Registered clients or "Connect an agent…" prompt. */}
       <section className="agent-popover-section" data-testid="agent-popover-clients">

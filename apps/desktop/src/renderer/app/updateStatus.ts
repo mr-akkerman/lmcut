@@ -30,11 +30,13 @@ export function useUpdateStatus(check = false): UpdateStatus {
   return status
 }
 
-/** What the passive entries (start-screen icon, status-bar icon) announce: an
- *  offered update the user has not skipped. Help → Check for Updates ignores
- *  the skip, so a skipped release stays one deliberate click away. */
+/** What the passive sidebar update rows (start screen and editor) announce: an
+ *  offered update the user has not skipped, or a macOS update already staged
+ *  with Squirrel.Mac (which installs on quit regardless of skip). Help → Check
+ *  for Updates ignores the skip, so a skipped release stays one deliberate
+ *  click away. */
 export function useNoticedUpdate(): UpdateStatus | null {
   const status = useUpdateStatus()
   const skipped = useSkippedUpdateVersion()
-  return isUpdateOffered(status) && status.version !== skipped ? status : null
+  return isUpdateOffered(status) && (status.staged || status.version !== skipped) ? status : null
 }

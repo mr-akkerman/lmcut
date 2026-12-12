@@ -96,6 +96,11 @@ import { SidebarCollapseButton } from "./shell/SidebarCollapseButton";
 import { SidebarMenuButton } from "./shell/SidebarMenuButton";
 import { SidebarProjects } from "./shell/SidebarProjects";
 import {
+  LogErrorAnnouncer,
+  SidebarErrorsRow,
+  SidebarSystemStatusRow,
+} from "./shell/SidebarStatusRows";
+import {
   EditorNewProjectDialog,
   ProjectSwitchNotice,
   useProjectSwitching,
@@ -125,6 +130,7 @@ import { SearchPalette } from "./search/SearchPalette";
 import { AboutDialog } from "./app/AboutDialog";
 import { AppMenuBar } from "./app/AppMenuBar";
 import { DiagnosticReport } from "./app/DiagnosticReport";
+import { UpdateButton } from "./app/UpdateButton";
 import { UpdateDialog } from "./app/UpdateDialog";
 import { useAppWiring, useWindowTitle } from "./app/useAppWiring";
 import { useExportFlow } from "./app/useExportFlow";
@@ -1272,11 +1278,30 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
         </>
       }
       sidebarFooter={
-        <SidebarBackgroundJobs
-          collapsed={sidebarCollapsed}
-          onOpenLogs={toggleLogConsole}
-          onOpenAgentActivity={openScreeningActivity}
-        />
+        <>
+          <SidebarBackgroundJobs
+            collapsed={sidebarCollapsed}
+            onOpenLogs={toggleLogConsole}
+            onOpenAgentActivity={openScreeningActivity}
+          />
+          <SidebarErrorsRow
+            collapsed={sidebarCollapsed}
+            onOpenLogs={toggleLogConsole}
+          />
+          <SidebarSystemStatusRow
+            notices={systemNotices}
+            open={systemStatusOpen}
+            collapsed={sidebarCollapsed}
+            onToggle={toggleSystemStatus}
+          />
+          <UpdateButton
+            collapsed={sidebarCollapsed}
+            showWhenIdleInDev={false}
+            className="shell-sidebar-update"
+            testId="shell-sidebar-update"
+            onOpen={() => setUpdatesOpen(true)}
+          />
+        </>
       }
       header={
         <div className="app-top-chrome">
@@ -1284,6 +1309,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             pong={pong}
             projectName={summary?.name ?? null}
             onOpenAgent={openScreeningActivity}
+            onOpenChanges={openScreeningActivity}
             onOpenAgentSettings={openAgentSettings}
             onExport={() => setExportDialogOpen(true)}
             exportDisabled={exportLocked}
@@ -1440,6 +1466,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             onDismiss={dismissSwitchNotice}
           />
           <ComputeJobNotice />
+          <LogErrorAnnouncer />
         </>
       }
     >

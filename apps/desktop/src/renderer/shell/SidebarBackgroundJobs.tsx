@@ -2,7 +2,7 @@
 // summarizes active media derivatives, clip-compute jobs (ADR 0121), and
 // running agent operations, hides itself completely when idle, and opens
 // Directing's Activity tab (when agent work is among them) or the Log Console.
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { AudioLinesIcon, HourglassIcon } from "lucide-react";
 
@@ -12,7 +12,7 @@ import type { AgentActivity } from "../../shared/agent-activity";
 import { useAgentActivity } from "../agent/activityStore";
 import { getCommand } from "../commands/registry";
 import { useComputeJobsStore } from "../compute/computeJobsStore";
-import { regionRootOf } from "../focus/focusRegion";
+import { useReturnFocusOnUnmount } from "../focus/useReturnFocusOnUnmount";
 import { useNowWhen } from "../hooks/useNow";
 import {
   useDerivativeJobsConsumer,
@@ -34,23 +34,6 @@ export interface SidebarBackgroundJobsProps {
   onOpenLogs?: (() => void) | undefined;
   /** Opens Directing's Activity tab when clicking work that includes an agent. */
   onOpenAgentActivity?: (() => void) | undefined;
-}
-
-/** Hands focus back to the enclosing sidebar focus region (ADR 0041) if the
- *  background-jobs button finishes and unmounts while focused. */
-function useReturnFocusOnUnmount<T extends HTMLElement>() {
-  const ref = useRef<T | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const region = regionRootOf(el);
-    return () => {
-      if (!el.contains(document.activeElement)) return;
-      const target = regionRootOf(el) ?? region;
-      if (target?.isConnected) target.focus({ preventScroll: true });
-    };
-  }, []);
-  return ref;
 }
 
 export function SidebarBackgroundJobs({

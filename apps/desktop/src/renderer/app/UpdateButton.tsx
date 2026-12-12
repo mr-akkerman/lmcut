@@ -1,64 +1,113 @@
+// Shared update notice row for the floating sidebar footer on both Startup and
+// the editor (ADR 0170): surfaces available, downloading, ready, macOS
+// Squirrel.Mac staged, restarting, and download-error phases without starting
+// a check or download on its own.
 import { useState } from 'react'
-import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { ArrowDownToLineIcon } from 'lucide-react'
 import { AppIcon } from '@/components/AppIcon'
 import { SidebarRow } from '@/components/SidebarRow'
-import type { UpdateStatus } from '../../shared/updates'
+import { useReturnFocusOnUnmount } from '../focus/useReturnFocusOnUnmount'
+import {
+  buildSidebarUpdateView,
+  type SidebarUpdateView,
+} from '../shell/sidebarStatusModel'
 import { useNoticedUpdate } from './updateStatus'
 import { UpdateDialog } from './UpdateDialog'
-
-function updateSubtitle(update: UpdateStatus, t: TFunction): string | undefined {
-  if (!update.version) return undefined
-  switch (update.phase) {
-    case 'downloading':
-      return t('updates.downloading', {
-        version: update.version,
-        percent: update.percent ?? 0,
-      })
-    case 'ready':
-    case 'restarting':
-      return t('updates.indicator_ready', { version: update.version })
-    case 'error':
-      return t('updates.indicator_error', { version: update.version })
-    default:
-      return t('updates.indicator_available', { version: update.version })
-  }
-}
 
 export interface UpdateButtonProps {
   /** Icon-rail mode inside the floating sidebar footer. */
   collapsed?: boolean | undefined
+  /** Keep a muted "Check for Updates…" row visible in development builds when
+   *  no release is offered (Startup passes true; the editor passes false so an
+   *  idle sidebar footer stays empty). */
+  showWhenIdleInDev?: boolean | undefined
+  /** Opens a host-owned `UpdateDialog` instead of mounting a local instance. */
+  onOpen?: (() => void) | undefined
+  /** Optional class override for the `SidebarRow`. */
+  className?: string | undefined
+  /** Optional `data-testid` override for the `SidebarRow`. */
+  testId?: string | undefined
 }
 
-/** Release notice row in the startup sidebar footer; development keeps the entry visible for UI work. */
-export function UpdateButton({ collapsed = false }: UpdateButtonProps = {}) {
+/** Release notice row in the sidebar footer (Startup and editor). */
+export function UpdateButton({
+  collapsed = false,
+  showWhenIdleInDev = true,
+  onOpen,
+  className = 'startup-update-toggle',
+  testId = 'startup-sidebar-update',
+}: UpdateButtonProps = {}) {
   const { t } = useTranslation()
   const update = useNoticedUpdate()
   const [open, setOpen] = useState(false)
-  const available = !!update
-  const showRow = available || import.meta.env.DEV
-  if (!showRow && !open) return null
-  const label = t(available ? 'updates.button' : 'help.check_updates')
-  const subtitle = update ? updateSubtitle(update, t) : undefined
-  const title = t(available ? 'updates.available' : 'help.check_updates')
-  return <>
-    {showRow && (
-      <SidebarRow
-        className="startup-update-toggle"
-        data-testid="startup-sidebar-update"
-        icon={<AppIcon icon={ArrowDownToLineIcon} size="heading" aria-hidden />}
-        iconTone={available ? 'accent' : 'default'}
-        label={label}
-        subtitle={subtitle}
-        dot={available ? 'accent' : undefined}
-        dotLabel={available ? title : undefined}
-        muted={!available}
-        collapsed={collapsed}
-        title={title}
-        onClick={() => setOpen(true)}
-      />
-    )}
-    {open && <UpdateDialog onClose={() => setOpen(false)} />}
-  </>
+  const view = buildSidebarUpdateView(
+    t,
+    update,
+    showWhenIdleInDev && import.meta.env.DEV,
+  )
+  const ownsDialog = onOpen === undefined
+
+  if (!view && (!ownsDialog || !open)) return null
+
+  const handleClick = () => {
+    if (onOpen) onOpen()
+    else setOpen(true)
+  }
+
+  return (
+    <>
+      {view && (
+        <UpdateSidebarRow
+          view={view}
+          collapsed={collapsed}
+          className={className}
+          testId={testId}
+          onClick={handleClick}
+        />
+      )}
+      {ownsDialog && open && <UpdateDialog onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function UpdateSidebarRow({
+  view,
+  collapsed,
+  className,
+  testId,
+  onClick,
+}: {
+  view: SidebarUpdateView
+  collapsed: boolean
+  className: string
+  testId: string
+  onClick: () => void
+}) {
+  const ref = useReturnFocusOnUnmount<HTMLButtonElement>()
+
+  return (
+    <SidebarRow
+      ref={ref}
+      as="button"
+      className={className}
+      data-testid={testId}
+      icon={<AppIcon icon={ArrowDownToLineIcon} size="heading" aria-hidden />}
+      iconTone={view.iconTone}
+      label={view.label}
+      subtitle={view.subtitle}
+      subtitleTone={view.subtitleTone}
+      dot={view.dotTone}
+      dotPulse={view.dotPulse}
+      dotLabel={view.dotLabel}
+      muted={view.muted}
+      collapsed={collapsed}
+      title={view.title}
+      dataAttributes={{
+        'data-phase': view.phase,
+        ...(view.staged ? { 'data-staged': 'true' } : {}),
+      }}
+      onClick={onClick}
+    />
+  )
 }

@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangleIcon, Hourglass, InfoIcon, OctagonAlertIcon } from "lucide-react";
 import { renderLogMessage } from "./renderMessage";
@@ -61,10 +60,6 @@ export function StatusBar({
   const unreviewedCount = useUnreviewedCount();
   useDerivativeJobsConsumer();
   const pendingDerivatives = usePendingDerivativesCount();
-  // The visually-hidden live region is only updated on errors. Tracked
-  // separately from `latest` so a flurry of low-severity entries
-  // doesn't spam the screen reader.
-  const [announce, setAnnounce] = useState("");
   // Link override chip. State, not an event: it shows for as long as the
   // switch is on and never enters the log, because a mode the user is IN is
   // not something that happened.
@@ -75,14 +70,6 @@ export function StatusBar({
   const budgetBlocked = useComputeJobsStore((s) =>
     Object.values(s.jobs).some((j) => j.phase.kind === "queued" && j.phase.reason === "budget"),
   );
-
-  useEffect(() => {
-    if (latest && latest.level === "error") {
-      setAnnounce(
-        `${t("status_bar.announce_error_prefix")}: ${renderLogMessage(latest, t)}`,
-      );
-    }
-  }, [latest, t]);
 
   return (
     <footer
@@ -200,14 +187,6 @@ export function StatusBar({
         >
           {t("status_bar.toggle_label")}
         </button>
-      </div>
-      <div
-        className="sr-only"
-        aria-live="polite"
-        aria-atomic="true"
-        role="status"
-      >
-        {announce}
       </div>
     </footer>
   );

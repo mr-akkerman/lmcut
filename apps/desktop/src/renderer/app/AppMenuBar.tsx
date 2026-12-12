@@ -30,6 +30,8 @@ interface AppMenuBarProps {
   projectName?: string | null | undefined;
   /// What pressing the agent pill does (ADR 0169: it leads to Screening).
   onOpenAgent?: (() => void) | undefined;
+  /// Opens Directing's Activity → Changes list from the agent pill popover.
+  onOpenChanges?: (() => void) | undefined;
   /// Opens Settings → Agent from the agent pill's popover (ADR 0169, ADR 0170).
   /// When provided, the agent pill stays visible without an active work
   /// session and opens its status popover on press.
@@ -207,6 +209,7 @@ export function AppMenuBar({
   pong,
   projectName,
   onOpenAgent,
+  onOpenChanges,
   onOpenAgentSettings,
   onExport,
   exportDisabled,
@@ -239,6 +242,7 @@ export function AppMenuBar({
         )}
         <AgentPill
           {...(onOpenAgent ? { onOpen: onOpenAgent } : {})}
+          {...(onOpenChanges ? { onOpenChanges } : {})}
           {...(onOpenAgentSettings ? { onOpenSettings: onOpenAgentSettings } : {})}
         />
         <AgentLinkButton />

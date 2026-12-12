@@ -180,6 +180,7 @@ button.agent-pill:is([data-state="idle"], [data-state="absent"], [data-state="re
 .agent-pill[data-state="ready"] .agent-pill-dot { background: var(--success); }
 .agent-pill[data-state="offline"] .agent-pill-dot { background: var(--destructive); }
 .agent-pill-lock { flex: none; color: var(--warning); }
+.agent-pill-review { flex: none; display: inline-flex; align-items: center; padding: 0 calc(6 * var(--ui-px)); border-radius: 999px; background: color-mix(in srgb, var(--review-modified) 16%, transparent); border: 1px solid color-mix(in srgb, var(--review-modified) 42%, transparent); color: var(--review-modified); font-size: var(--font-size-caption); font-weight: 500; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .agent-pill-dot.is-pulsing { animation: agent-pill-pulse 1.4s ease-in-out infinite; }
 @keyframes agent-pill-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .agent-pill-dot.is-pulsing { animation: none; } }
@@ -210,6 +211,9 @@ button.agent-pill:is([data-state="idle"], [data-state="absent"], [data-state="re
 .agent-popover-lock { display: flex; align-items: center; gap: calc(6 * var(--ui-px)); padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px)); border-radius: var(--radius-control); background: var(--surface-sunken); border: 1px solid var(--border-soft); font-size: var(--font-size-caption); }
 .agent-popover-lock > svg { flex: none; color: var(--warning); }
 .agent-popover-lock-reason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-popover-review-row { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--ui-px)); min-width: 0; }
+.agent-popover-review-copy { display: flex; flex-direction: column; gap: calc(2 * var(--ui-px)); min-width: 0; flex: 1; }
+.agent-popover-review-title { font-weight: 600; color: var(--review-modified); }
 .agent-popover-section-label { margin: 0; font-size: var(--font-size-caption); font-weight: 500; color: var(--muted-foreground); }
 .agent-popover-client-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(6 * var(--ui-px)); max-height: calc(140 * var(--ui-px)); overflow-y: auto; }
 .agent-popover-client { display: flex; flex-direction: column; gap: calc(1 * var(--ui-px)); min-width: 0; }

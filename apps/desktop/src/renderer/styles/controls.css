@@ -1191,6 +1191,14 @@ button.app-sidebar-row:disabled {
   color: var(--muted-foreground);
 }
 
+.app-sidebar-row > .app-sidebar-row-icon--warning {
+  color: var(--warning);
+}
+
+.app-sidebar-row > .app-sidebar-row-icon--error {
+  color: var(--destructive);
+}
+
 .app-sidebar-row > .app-sidebar-row-copy {
   flex: 1 1 0;
   min-width: 0;

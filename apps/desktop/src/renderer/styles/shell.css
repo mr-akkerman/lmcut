@@ -366,6 +366,10 @@
   border: 1px solid color-mix(in srgb, var(--agent-presence) 40%, transparent);
 }
 
+.app-header:not([data-squeeze~="tight"]) .agent-pill[data-unreviewed] {
+  max-width: calc(340 * var(--ui-px));
+}
+
 .app-header .agent-pill[data-state="idle"],
 .app-header .agent-pill[data-state="absent"],
 .app-header .agent-pill[data-state="ready"] {

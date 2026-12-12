@@ -18,6 +18,7 @@ import { useAgentActivity } from './activityStore'
 import { toolLabel } from './activityRows'
 import { useAgentConnections } from './agentConnections'
 import { useAgentPresence } from './presence'
+import { useUnreviewedCount } from './reviewStore'
 import { AgentPillPopover } from './AgentPillPopover'
 import './activity.css'
 
@@ -49,6 +50,9 @@ export interface AgentPillProps {
    *  pill invokes this directly; with `onOpenSettings`, the pill opens its
    *  status popover and offers this as a button inside it. */
   onOpen?: () => void
+  /** Opens Directing's Changes list from the unreviewed-changes section inside
+   *  the popover. Falls back to `onOpen` or the `openAgentPanel` command. */
+  onOpenChanges?: () => void
   /** Enables the MCP status & connection popover (ADR 0169, ADR 0170) and
    *  keeps the pill visible even when no work session is active. */
   onOpenSettings?: () => void
@@ -61,6 +65,7 @@ export interface AgentPillProps {
 
 export function AgentPill({
   onOpen,
+  onOpenChanges,
   onOpenSettings,
   showWhenAbsent = false,
   enabled = true,
@@ -74,6 +79,9 @@ export function AgentPill({
 
   const presence = useAgentPresence(enabled)
   const connections = useAgentConnections(undefined, enabled && popoverMode, refreshKey)
+  const trackReview = enabled && (popoverMode || onOpenChanges !== undefined)
+  const rawUnreviewedCount = useUnreviewedCount(trackReview)
+  const unreviewedCount = trackReview ? rawUnreviewedCount : 0
   const briefId = presence?.brief_id
   useBriefsConsumer(enabled && briefId !== undefined)
   const briefText = useBriefs(s => briefId === undefined ? undefined : s.briefs.find(b => b.id === briefId)?.text)
@@ -144,7 +152,12 @@ export function AgentPill({
         : popoverMode
           ? t('agent_pill.no_agent_popover_hint')
           : t('agent_pill.no_agent_hint')
-  const tooltip = popoverMode && lockLabel ? `${baseTooltip}\n${lockLabel}` : baseTooltip
+  const tooltipParts = [baseTooltip]
+  if (unreviewedCount > 0) {
+    tooltipParts.push(t('agent_pill.tooltip_unreviewed', { count: unreviewedCount }))
+  }
+  if (popoverMode && lockLabel) tooltipParts.push(lockLabel)
+  const tooltip = tooltipParts.join('\n')
   const pulse = state === 'working' && !noMotion
   const interactive = popoverMode || onOpen !== undefined
 
@@ -161,6 +174,11 @@ export function AgentPill({
     {presence && <span className="agent-pill-state" aria-hidden={!interactive}>{stateLabel}</span>}
     {!presence && popoverMode && state === 'ready' && (
       <span className="sr-only"> · {stateLabel}</span>
+    )}
+    {unreviewedCount > 0 && (
+      <span className="agent-pill-review" data-testid="agent-pill-review">
+        {t('changes.status', { count: unreviewedCount })}
+      </span>
     )}
     {popoverMode && locked && (
       <>
@@ -184,6 +202,7 @@ export function AgentPill({
             ref={triggerRef}
             className={classes}
             data-state={state}
+            {...(unreviewedCount > 0 ? { 'data-unreviewed': String(unreviewedCount) } : {})}
             data-testid="agent-pill"
             title={tooltip}
           >
@@ -203,9 +222,11 @@ export function AgentPill({
               >
                 <AgentPillPopover
                   connections={connections}
+                  unreviewedCount={unreviewedCount}
                   onClose={closeFromAction}
                   onOpenSettings={onOpenSettings}
                   {...(onOpen ? { onOpen } : {})}
+                  {...(onOpenChanges ? { onOpenChanges } : {})}
                 />
               </Popover.Popup>
             </AppPopoverPositioner>
@@ -216,7 +237,8 @@ export function AgentPill({
     )
   }
 
+  const unreviewedAttr = unreviewedCount > 0 ? { 'data-unreviewed': String(unreviewedCount) } : {}
   return onOpen
-    ? <><button type="button" className={classes} data-state={state} title={tooltip} onClick={onOpen}>{body}</button>{live}</>
-    : <span className={classes} data-state={state} title={tooltip}>{body}{live}</span>
+    ? <><button type="button" className={classes} data-state={state} {...unreviewedAttr} title={tooltip} onClick={onOpen}>{body}</button>{live}</>
+    : <span className={classes} data-state={state} {...unreviewedAttr} title={tooltip}>{body}{live}</span>
 }
