@@ -2823,33 +2823,31 @@
   gap: calc(6 * var(--ui-px));
 }
 
-.editing-tool-group {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(2 * var(--ui-px));
+/* Editing's transport tool segment (`EditingMode.tsx`, ADR 0170): inherits the
+   shared `SegmentedControl` track and active fill while keeping compact
+   icon-only cells aligned to the adjacent palette button. */
+.editing-tool-segment {
+  flex: none;
 }
 
-.preview-transport .editing-tool {
-  border-radius: var(--radius-control);
-}
-
-.preview-transport .editing-tool[aria-checked="true"] {
-  background: var(--surface-raised);
-  color: var(--foreground);
-}
-
-.preview-transport .editing-tool:focus-visible,
-.preview-transport .editing-palette:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+.editing-tool-segment > .app-segmented-item {
+  min-width: calc(28 * var(--ui-px));
+  min-height: calc(22 * var(--ui-px));
+  padding: calc(3 * var(--ui-px)) calc(7 * var(--ui-px));
 }
 
 .preview-transport .editing-palette {
   width: auto;
+  height: calc(28 * var(--ui-px));
   gap: calc(4 * var(--ui-px));
   padding: 0 calc(8 * var(--ui-px));
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-control);
+}
+
+.preview-transport .editing-palette:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .editing-palette-key {

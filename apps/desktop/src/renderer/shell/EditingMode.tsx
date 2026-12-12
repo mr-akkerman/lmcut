@@ -23,11 +23,22 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { MousePointer2, Scissors, Search, Type, XIcon, type LucideIcon } from "lucide-react";
+import {
+  MousePointer2Icon,
+  ScissorsIcon,
+  SearchIcon,
+  TypeIcon,
+  XIcon,
+  type LucideIcon,
+} from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
 import type { PillTabItem } from "../components/PillTabs";
 import { AppMenuPositioner } from "../components/PopupPositioner";
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from "../components/SegmentedControl";
 import { PreviewSection } from "../app/PreviewSection";
 import { resolvePauseSubjectSummary } from "../commands/pauseCommands";
 import {
@@ -58,7 +69,7 @@ import type { PreviewSurfaceHandle } from "../preview/PreviewSurface";
 import { useUiScale } from "../settings/layoutTheme";
 import { useEffectiveBindings } from "../shortcuts/bindings-context";
 import type { ActionId } from "../shortcuts/defs";
-import { resolveAccelerator } from "../shortcuts/match";
+import { ariaKeyShortcut, resolveAccelerator } from "../shortcuts/match";
 import {
   compositionPlacements,
   focusComposition,
@@ -625,57 +636,85 @@ function CompositionTabMenu({
   );
 }
 
-/** The transport row's tools: Selection, Blade and Text (Hand stays on its
- *  key and in the View menu), and the palette. Each tool runs its registry command,
- *  so a press logs and behaves as the key does. */
-const TOOLS: ReadonlyArray<{ tool: Tool; command: ActionId; icon: LucideIcon }> = [
-  { tool: "select", command: "selectTool", icon: MousePointer2 },
-  { tool: "blade", command: "toggleBladeMode", icon: Scissors },
-  { tool: "text", command: "selectTextTool", icon: Type },
+/** Editing tools shown in the transport segmented control (ADR 0169, ADR 0170):
+ *  Selection, Blade and Text (Hand stays on its key and in the View menu). Each
+ *  segment runs its registry command so a click or arrow-key switch logs and
+ *  obeys the same gates as the keyboard shortcut. */
+type TransportTool = Extract<Tool, "select" | "blade" | "text">;
+
+const TOOLS: ReadonlyArray<{ tool: TransportTool; command: ActionId; icon: LucideIcon }> = [
+  { tool: "select", command: "selectTool", icon: MousePointer2Icon },
+  { tool: "blade", command: "toggleBladeMode", icon: ScissorsIcon },
+  { tool: "text", command: "selectTextTool", icon: TypeIcon },
 ];
 
 function EditingTools({ onOpenPalette }: { onOpenPalette: () => void }) {
   const { t } = useTranslation();
-  // Re-read when providers come and go: `enabled` lives on the command.
+  // Re-read when providers come and go or when layers appear/disappear:
+  // `enabled` lives on the command and checks `projectHasLayers()`.
   useSyncExternalStore(subscribeCommandRegistry, commandRegistryVersion);
+  useProjectStore((s) => (s.summary?.layer_count ?? 0) > 0);
   const tool = useActiveTool();
   // Cropping on the preview's overlay takes the pointer from the Selection
-  // tool, so no tool reads as armed while it lasts.
+  // tool, and Hand is not in this control, so no segment reads as checked while
+  // either is active.
   const cropping = useCropEditingStore((s) => s.layerId !== null);
-  const active = cropping && tool === "select" ? null : tool;
+  const active: TransportTool | null =
+    cropping && tool === "select"
+      ? null
+      : tool === "select" || tool === "blade" || tool === "text"
+        ? tool
+        : null;
+  const bindings: Record<TransportTool, string | null> = {
+    select: useEffectiveBindings("selectTool"),
+    blade: useEffectiveBindings("toggleBladeMode"),
+    text: useEffectiveBindings("selectTextTool"),
+  };
+
+  const options: SegmentedControlOption<TransportTool>[] = [];
+  for (const { tool: id, command, icon } of TOOLS) {
+    const def = getCommand(command);
+    if (!def) continue;
+    const binding = bindings[id];
+    const key = binding ? resolveAccelerator(binding) : "";
+    const label = t(def.labelKey);
+    const title = key ? t("shell.shortcut_hint", { action: label, key }) : label;
+    const keyShortcuts = binding ? ariaKeyShortcut(binding) : undefined;
+    options.push({
+      value: id,
+      label: <AppIcon icon={icon} size="title" aria-hidden />,
+      ariaLabel: label,
+      title,
+      keyShortcuts,
+      disabled: def.enabled?.() === false,
+      testId: `editing-tool-${id}`,
+      dataAttributes: { "data-tool-command": command },
+    });
+  }
+
+  const handleToolChange = (next: TransportTool) => {
+    const entry = TOOLS.find((item) => item.tool === next);
+    if (!entry) return;
+    const def = getCommand(entry.command);
+    if (!def || def.enabled?.() === false) return;
+    void def.run();
+  };
+
   return (
     <div className="editing-tools">
-      <div role="radiogroup" aria-label={t("shell.tools.label")} className="editing-tool-group">
-        {TOOLS.map(({ tool, command, icon }) => (
-          <ToolButton key={tool} command={command} icon={icon} checked={active === tool} />
-        ))}
-      </div>
+      {options.length > 0 && (
+        <SegmentedControl<TransportTool>
+          value={active}
+          onValueChange={handleToolChange}
+          options={options}
+          size="compact"
+          ariaLabel={t("shell.tools.label")}
+          className="editing-tool-segment"
+          data-testid="editing-tool-segment"
+        />
+      )}
       <PaletteButton onOpen={onOpenPalette} />
     </div>
-  );
-}
-
-function ToolButton({ command, icon, checked }: { command: ActionId; icon: LucideIcon; checked: boolean }) {
-  const { t } = useTranslation();
-  const def = getCommand(command);
-  const binding = useEffectiveBindings(command);
-  const key = binding ? resolveAccelerator(binding) : "";
-  if (!def) return null;
-  const label = t(def.labelKey);
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={checked}
-      aria-label={label}
-      title={key ? `${label} (${key})` : label}
-      data-tool-command={command}
-      className="editing-tool"
-      disabled={def.enabled?.() === false}
-      onClick={() => void def.run()}
-    >
-      <AppIcon icon={icon} size="heading" aria-hidden />
-    </button>
   );
 }
 
@@ -683,17 +722,24 @@ function PaletteButton({ onOpen }: { onOpen: () => void }) {
   const { t } = useTranslation();
   const binding = useEffectiveBindings("openSearchPalette");
   const key = binding ? resolveAccelerator(binding) : "";
+  const keyShortcuts = binding ? ariaKeyShortcut(binding) : undefined;
   const label = t("actions.open_search");
+  const title = key ? t("shell.shortcut_hint", { action: label, key }) : label;
   return (
     <button
       type="button"
       className="editing-palette"
       aria-label={label}
-      title={key ? `${label} (${key})` : label}
+      title={title}
+      {...(keyShortcuts ? { "aria-keyshortcuts": keyShortcuts } : {})}
       onClick={onOpen}
     >
-      <AppIcon icon={Search} size="caption" aria-hidden />
-      {key && <kbd className="editing-palette-key">{key}</kbd>}
+      <AppIcon icon={SearchIcon} size="caption" aria-hidden />
+      {key && (
+        <kbd className="editing-palette-key" aria-hidden="true">
+          {key}
+        </kbd>
+      )}
     </button>
   );
 }

@@ -1,5 +1,5 @@
 import { AppMenuPositioner } from "../components/PopupPositioner";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -31,6 +31,7 @@ import {
 } from "../state/playheadProjection";
 import { AppSelect } from "../components/AppSelect";
 import { AppTimecodeField } from "../components/AppTimecodeField";
+import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
 import {
   PreviewSurface,
   type PreviewSurfaceHandle,
@@ -147,7 +148,10 @@ export function PreviewSection({
         <div className="transport-buttons">
           <button
             type="button"
-            onClick={() => seekPreviewLocalUs(0)}
+            onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
+              seekPreviewLocalUs(0);
+              blurAfterMouseActivation(event);
+            }}
             title={t("transport.to_start_hint")}
             aria-label={t("transport.to_start_hint")}
           >
@@ -155,9 +159,13 @@ export function PreviewSection({
           </button>
           <button
             type="button"
-            onClick={onTogglePlay}
+            onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
+              onTogglePlay();
+              blurAfterMouseActivation(event);
+            }}
             title={playHint}
             aria-label={playHint}
+            aria-pressed={phase === "playing" ? true : phase === "paused" ? false : undefined}
             disabled={(summary?.layer_count ?? 0) === 0}
             aria-busy={phase === "preparing"}
           >
@@ -171,7 +179,10 @@ export function PreviewSection({
           </button>
           <button
             type="button"
-            onClick={() => seekPreviewLocalUs(comp?.duration_us ?? 0)}
+            onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
+              seekPreviewLocalUs(comp?.duration_us ?? 0);
+              blurAfterMouseActivation(event);
+            }}
             title={t("transport.to_end_hint")}
             aria-label={t("transport.to_end_hint")}
             disabled={!comp || comp.duration_us === 0}

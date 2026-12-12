@@ -15,6 +15,27 @@ import { blurAfterMouseActivation } from "./blurAfterMouseActivation";
 
 export type SegmentedControlSize = "default" | "compact";
 
+type ReservedSegmentedItemDataAttribute =
+  | "data-value"
+  | "data-testid"
+  | "data-checked"
+  | "data-unchecked"
+  | "data-disabled"
+  | "data-readonly"
+  | "data-required"
+  | "data-valid"
+  | "data-invalid"
+  | "data-touched"
+  | "data-dirty"
+  | "data-filled"
+  | "data-focused";
+
+export type SegmentedControlItemDataAttributes = Readonly<
+  Record<`data-${string}`, string | undefined> & {
+    [K in ReservedSegmentedItemDataAttribute]?: never;
+  }
+>;
+
 export interface SegmentedControlOption<T extends string = string> {
   /// Stable option value passed to `value` and `onValueChange`.
   value: T;
@@ -31,6 +52,9 @@ export interface SegmentedControlOption<T extends string = string> {
   disabled?: boolean | undefined;
   /// Optional test hook (`data-testid`) placed on the segment element.
   testId?: string | undefined;
+  /// Additional `data-*` attributes placed on the segment element. State and
+  /// identity attributes owned by `SegmentedControl` / Base UI are ignored here.
+  dataAttributes?: SegmentedControlItemDataAttributes | undefined;
 }
 
 export interface SegmentedControlProps<T extends string = string> {
@@ -65,6 +89,41 @@ export interface SegmentedControlProps<T extends string = string> {
 }
 
 const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+
+const RESERVED_ITEM_DATA_ATTRIBUTES: ReadonlySet<string> = new Set([
+  "data-value",
+  "data-testid",
+  "data-checked",
+  "data-unchecked",
+  "data-disabled",
+  "data-readonly",
+  "data-required",
+  "data-valid",
+  "data-invalid",
+  "data-touched",
+  "data-dirty",
+  "data-filled",
+  "data-focused",
+]);
+
+function sanitizeItemDataAttributes(
+  attrs: SegmentedControlItemDataAttributes | undefined,
+): Record<string, string> | undefined {
+  if (!attrs) return undefined;
+  let out: Record<string, string> | undefined;
+  for (const [key, value] of Object.entries(attrs)) {
+    if (
+      typeof value !== "string" ||
+      !key.startsWith("data-") ||
+      RESERVED_ITEM_DATA_ATTRIBUTES.has(key)
+    ) {
+      continue;
+    }
+    out ??= {};
+    out[key] = value;
+  }
+  return out;
+}
 
 function trimmedOrUndefined(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -206,6 +265,7 @@ export function SegmentedControl<T extends string = string>({
         const optionAriaLabel = trimmedOrUndefined(option.ariaLabel);
         const optionTitle = trimmedOrUndefined(option.title);
         const optionShortcuts = trimmedOrUndefined(option.keyShortcuts);
+        const safeDataAttributes = sanitizeItemDataAttributes(option.dataAttributes);
         const isOptionDisabled = disabled || Boolean(option.disabled);
         const explicitTabIndex = isOptionDisabled
           ? -1
@@ -217,6 +277,9 @@ export function SegmentedControl<T extends string = string>({
         return (
           <Radio.Root
             key={option.value}
+            {...(safeDataAttributes
+              ? (safeDataAttributes as Record<never, never>)
+              : {})}
             value={option.value}
             disabled={option.disabled ?? false}
             data-value={option.value}

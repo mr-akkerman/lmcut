@@ -259,6 +259,7 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: calc(8 * var(--ui-px));
+  min-height: calc(40 * var(--ui-px));
   padding: calc(4 * var(--ui-px)) calc(8 * var(--ui-px));
   background: var(--card);
   border-top: 1px solid var(--border-soft);
@@ -395,6 +396,15 @@
   cursor: not-allowed;
 }
 
+.preview-transport button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.preview-transport .transport-buttons button {
+  color: var(--foreground);
+}
+
 /* The playback-resolution menu at the end of the meta cell: the target bar's
    compact select skin, not the round transport button. Outranks
    `.preview-transport button` by the extra class. */
@@ -418,6 +428,7 @@
   height: auto;
   border-radius: var(--radius-control);
   padding: 0 0 0 calc(4 * var(--ui-px));
+  color: var(--foreground);
 }
 
 .preview-transport button.preview-timecode:hover:not(:disabled),
