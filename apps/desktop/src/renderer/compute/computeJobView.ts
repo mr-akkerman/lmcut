@@ -4,7 +4,8 @@
 // the in-context indicators all say the same thing.
 
 import type { TFunction } from "i18next";
-import type { ComputeJob, ComputePhase, ComputeTool } from "../ipc";
+import type { ComputeJob, ComputePhase, ComputeTool, LayerSummary } from "../ipc";
+import { layerDisplayName } from "../lib/layerName";
 
 /// A working phase that has not changed for this long reads as stalled.
 /// Ninety seconds: longer than any step takes on a short clip, shorter than a
@@ -88,3 +89,29 @@ export function computePhaseText(t: TFunction, tool: ComputeTool, phase: Compute
 /// "Transcribe" / "Describe" — the tool as a verb, for a line that names the clip.
 export const computeToolLabel = (t: TFunction, tool: ComputeTool): string =>
   t(tool === "transcribe_clip" ? "compute.ui.tool_transcribe" : "compute.ui.tool_describe");
+
+/// One job's full summary line for tooltips and status surfaces: tool verb,
+/// resolved clip display name, detailed phase, wait duration, stall warning,
+/// and caller-disconnected note.
+export function formatComputeJobLine(
+  t: TFunction,
+  job: ComputeJob,
+  layer: LayerSummary | undefined,
+  now: number,
+): string {
+  const tool = computeToolLabel(t, job.tool);
+  const parts = [computePhaseText(t, job.tool, job.phase, { detail: true })];
+  const age = phaseAgeMs(job, now);
+  if (isWaiting(job.phase) && age >= 1000) {
+    parts.push(t("compute.ui.waited", { duration: formatComputeDuration(t, age) }));
+  }
+  const stalled = stalledForMs(job, now);
+  if (stalled !== null) {
+    parts.push(t("compute.ui.stalled", { duration: formatComputeDuration(t, stalled) }));
+  }
+  if (job.caller_disconnected) parts.push(t("compute.ui.caller_disconnected"));
+  const phase = parts.join(" · ");
+  return layer
+    ? t("compute.ui.pill_line", { tool, clip: layerDisplayName(layer, t), phase })
+    : t("compute.ui.pill_line_unnamed", { tool, phase });
+}

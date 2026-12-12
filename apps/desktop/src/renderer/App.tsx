@@ -91,6 +91,7 @@ import { EditingMode } from "./shell/EditingMode";
 import { DrawerRail } from "./shell/EditingDrawer";
 import { ModeSwitch } from "./shell/ModeSwitch";
 import { ShellFrame } from "./shell/ShellFrame";
+import { SidebarBackgroundJobs } from "./shell/SidebarBackgroundJobs";
 import { SidebarCollapseButton } from "./shell/SidebarCollapseButton";
 import { SidebarMenuButton } from "./shell/SidebarMenuButton";
 import { SidebarProjects } from "./shell/SidebarProjects";
@@ -1269,6 +1270,13 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             refreshKey={projectsRefreshKey}
           />
         </>
+      }
+      sidebarFooter={
+        <SidebarBackgroundJobs
+          collapsed={sidebarCollapsed}
+          onOpenLogs={toggleLogConsole}
+          onOpenAgentActivity={openScreeningActivity}
+        />
       }
       header={
         <div className="app-top-chrome">

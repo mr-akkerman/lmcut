@@ -12,6 +12,7 @@ import { clearPendingPoint } from "./briefAnchorStore";
 import { closeBriefComposer } from "./briefComposerStore";
 import { resetBriefSelection } from "./briefSelectionStore";
 import { resetCompositionAnchors } from "./compositionAnchorStore";
+import { resetDerivativeJobs } from "./derivativeJobsStore";
 import { setLinkOverride } from "./linkOverrideStore";
 import { setPlayheadTimeUs } from "./playheadStore";
 import { resetPreviewView } from "./previewViewStore";
@@ -37,6 +38,7 @@ export function resetEditorSession(): void {
   setLinkOverride(false);
   restoreMaximizedZone();
   clearAudioFx();
+  resetDerivativeJobs();
   resetCompositionAnchors();
   useProjectStore.getState().reset();
 }

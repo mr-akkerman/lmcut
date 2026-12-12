@@ -151,6 +151,16 @@
   padding: calc(8 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
 }
 
+.shell-sidebar-footer:empty {
+  display: none;
+}
+
+.shell-sidebar--collapsed > .shell-sidebar-footer:not(:empty) {
+  margin-top: calc(6 * var(--ui-px));
+  padding-top: calc(6 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
 /* Content column right of the floating sidebar: holds header, main stage and
    optional footer; min-width: 0 prevents nowrap children (e.g. long status-bar
    lines) from pushing past the viewport. */

@@ -1,31 +1,27 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangleIcon, Hourglass, InfoIcon, OctagonAlertIcon } from "lucide-react";
-import type { TFunction } from "i18next";
-import { listen, type UnlistenFn } from "@/bridge/events";
 import { renderLogMessage } from "./renderMessage";
 import { useAgentActivity } from "../agent/activityStore";
 import { useUnreviewedCount } from "../agent/reviewStore";
 import { getCommand } from "../commands/registry";
 import { useLogStore } from "./store";
 import { useLinkOverride } from "../state/linkOverrideStore";
-import { MEDIA_JOB_EVENTS, type MediaJobEvent, type LogEntry, type LogLevel } from "../ipc";
+import {
+  useDerivativeJobsConsumer,
+  usePendingDerivativesCount,
+} from "../state/derivativeJobsStore";
+import type { ComputeJob, LogEntry, LogLevel } from "../ipc";
 import type { AppNotice } from "../../shared/ipc";
 import { AppIcon } from "@/components/AppIcon";
 import { UpdateIndicator } from "../app/UpdateIndicator";
 import { useComputeJobsStore } from "../compute/computeJobsStore";
 import {
-  computePhaseText,
-  computeToolLabel,
-  formatComputeDuration,
+  formatComputeJobLine,
   isWaiting,
-  phaseAgeMs,
-  stalledForMs,
 } from "../compute/computeJobView";
 import { useNow } from "../hooks/useNow";
 import { useProjectStore } from "../state/projectStore";
-import { layerDisplayName } from "../lib/layerName";
-import type { ComputeJob, LayerSummary } from "../ipc";
 
 /// Persistent status bar pinned to the bottom of the editor view.
 /// Shows a severity dot + time + truncated message + source pill on the
@@ -63,10 +59,8 @@ export function StatusBar({
   // Unreviewed agent changes (ADR 0115). The status bar is a review surface
   // of its own: it keeps the Review view fresh while the editor shows.
   const unreviewedCount = useUnreviewedCount();
-  // Track identities: adopting a cached file emits completion without starting
-  // processing, and must not decrement another media item's running job.
-  const [derivativeJobs, setDerivativeJobs] = useState<ReadonlySet<string>>(() => new Set());
-  const pendingDerivatives = derivativeJobs.size;
+  useDerivativeJobsConsumer();
+  const pendingDerivatives = usePendingDerivativesCount();
   // The visually-hidden live region is only updated on errors. Tracked
   // separately from `latest` so a flurry of low-severity entries
   // doesn't spam the screen reader.
@@ -89,45 +83,6 @@ export function StatusBar({
       );
     }
   }, [latest, t]);
-
-  useEffect(() => {
-    const unlisteners: UnlistenFn[] = [];
-    let cancelled = false;
-    const updateJob = (job: MediaJobEvent, started: boolean) => {
-      const key = `${job.media_id}:${job.kind}`;
-      setDerivativeJobs((jobs) => {
-        if (jobs.has(key) === started) return jobs;
-        const next = new Set(jobs);
-        if (started) next.add(key);
-        else next.delete(key);
-        return next;
-      });
-    };
-    (async () => {
-      const [onStarted, onComplete, onError] = await Promise.all([
-        listen<MediaJobEvent>(MEDIA_JOB_EVENTS.started, (e) => {
-          updateJob(e.payload, true);
-        }),
-        listen<MediaJobEvent>(MEDIA_JOB_EVENTS.complete, (e) => {
-          updateJob(e.payload, false);
-        }),
-        listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
-          updateJob(e.payload, false);
-        }),
-      ]);
-      if (cancelled) {
-        onStarted();
-        onComplete();
-        onError();
-        return;
-      }
-      unlisteners.push(onStarted, onComplete, onError);
-    })();
-    return () => {
-      cancelled = true;
-      for (const u of unlisteners) u();
-    };
-  }, []);
 
   return (
     <footer
@@ -282,7 +237,7 @@ function ComputeJobsPillBody({ jobs: unordered, onOpenLogs }: { jobs: ComputeJob
     : jobs.length === 1 && only
       ? t(only.tool === "transcribe_clip" ? "compute.ui.pill_transcribing" : "compute.ui.pill_describing")
       : t("compute.ui.pill_many", { count: jobs.length });
-  const lines = jobs.map((job) => jobLine(t, job, layers.get(job.layer_id), now));
+  const lines = jobs.map((job) => formatComputeJobLine(t, job, layers.get(job.layer_id), now));
   const agent = jobs.some((j) => j.origin.kind === "agent");
   const title = [...lines, t("compute.ui.pill_hint")].join("\n");
   return (
@@ -306,21 +261,6 @@ function ComputeJobsPillBody({ jobs: unordered, onOpenLogs }: { jobs: ComputeJob
       {text}
     </button>
   );
-}
-
-/// One job in the pill's title: the tool, the clip, and what it is doing.
-function jobLine(t: TFunction, job: ComputeJob, layer: LayerSummary | undefined, now: number): string {
-  const tool = computeToolLabel(t, job.tool);
-  const parts = [computePhaseText(t, job.tool, job.phase, { detail: true })];
-  const age = phaseAgeMs(job, now);
-  if (isWaiting(job.phase) && age >= 1000) parts.push(t("compute.ui.waited", { duration: formatComputeDuration(t, age) }));
-  const stalled = stalledForMs(job, now);
-  if (stalled !== null) parts.push(t("compute.ui.stalled", { duration: formatComputeDuration(t, stalled) }));
-  if (job.caller_disconnected) parts.push(t("compute.ui.caller_disconnected"));
-  const phase = parts.join(" · ");
-  return layer
-    ? t("compute.ui.pill_line", { tool, clip: layerDisplayName(layer, t), phase })
-    : t("compute.ui.pill_line_unnamed", { tool, phase });
 }
 
 function highestNoticeLevel(notices: AppNotice[]): AppNotice["level"] {
