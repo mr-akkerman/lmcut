@@ -4,10 +4,14 @@
 // including when the incoming workspace shares the same `project_id` (such as
 // a Save As copy).
 
+import { dismissComputeJobNotice } from "../compute/computeJobNotices";
+import { resetComputeJobs } from "../compute/computeJobsStore";
+import { resetDescriptionsStore } from "../describe/descriptionsStore";
 import { clearClipboard } from "../keyframe/clipboard";
 import { clearKeyframeSelection } from "../keyframe/selectionStore";
 import { useLogStore } from "../logs/store";
 import { restoreMaximizedZone } from "../shell/editingZones";
+import { resetTranscribeRun } from "../speech/transcribeRun";
 import { clear as clearAudioFx } from "./audioFxStore";
 import { clearPendingPoint } from "./briefAnchorStore";
 import { closeBriefComposer } from "./briefComposerStore";
@@ -41,6 +45,10 @@ export function resetEditorSession(): void {
   restoreMaximizedZone();
   clearAudioFx();
   resetDerivativeJobs();
+  resetComputeJobs();
+  dismissComputeJobNotice();
+  resetTranscribeRun();
+  resetDescriptionsStore();
   resetCompositionAnchors();
   useProjectStore.getState().reset();
 }

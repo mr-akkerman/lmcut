@@ -104,10 +104,19 @@ function render(err: WorkspaceError, ctx: CopyContext): string {
 const EXPORT_BUSY_MESSAGE =
   "An export is active; finish or discard it before editing or switching projects";
 
+const COMPUTE_BUSY_MESSAGE =
+  "A transcription or description job is active; wait for it or cancel it before switching projects";
+
 /// True when main refused a workspace switch or creation because an export job
 /// is still active (including one awaiting retry of its final save).
 export function isExportBusyError(err: unknown): boolean {
   return cleanIpcDetail(err) === EXPORT_BUSY_MESSAGE;
+}
+
+/// True when main refused a workspace switch or creation because a clip-compute
+/// job (transcription or video description) is still running.
+export function isComputeBusyError(err: unknown): boolean {
+  return cleanIpcDetail(err) === COMPUTE_BUSY_MESSAGE;
 }
 
 /// Localize a `projectOpen` / `projectSwitch` rejection. Anything main could
@@ -121,6 +130,7 @@ export function describeOpenError(
   const parsed = parseWorkspaceError(err);
   if (parsed) return render(parsed, { t, path });
   if (isExportBusyError(err)) return t("shell.sidebar.switch_export_busy");
+  if (isComputeBusyError(err)) return t("shell.sidebar.switch_compute_busy");
   return t("startup.recent_open_failed", { detail: cleanIpcDetail(err) });
 }
 
@@ -134,6 +144,7 @@ export function describeCreateError(
   const parsed = parseWorkspaceError(err);
   if (parsed) return render(parsed, { t, path });
   if (isExportBusyError(err)) return t("shell.sidebar.switch_export_busy");
+  if (isComputeBusyError(err)) return t("shell.sidebar.switch_compute_busy");
   return t("new_project.create_failed", { detail: cleanIpcDetail(err) });
 }
 

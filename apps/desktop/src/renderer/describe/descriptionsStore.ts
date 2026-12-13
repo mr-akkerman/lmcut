@@ -123,6 +123,15 @@ function readDescription(mediaId: string, purpose: DescriptionPurpose) {
 /// generations is how an answer says which question it was to.
 let viewGeneration = 0;
 
+/// Monotonic project-session counter bumped on `resetDescriptionsStore()`, so
+/// an in-flight `runDescribe` from an outgoing project drops its late write and
+/// log rows instead of leaking them into the incoming workspace.
+let sessionGeneration = 0;
+
+export function descriptionsSessionGeneration(): number {
+  return sessionGeneration;
+}
+
 /// The generation the run in flight started under. Read by `mergeDescription`,
 /// which runs just AFTER `setDescribing(null)` — so this deliberately survives
 /// that call rather than being cleared by it.
@@ -397,8 +406,12 @@ export function resetDescriptionsStore(): void {
   requestedShots.clear();
   inFlight.clear();
   readAtPath.clear();
-  // Bumped rather than zeroed: a read issued before the reset is still in the
-  // air, and restarting the count would let its answer look current again.
+  // Bumped rather than zeroed: a read or run issued before the reset is still
+  // in flight, and restarting the count would let its answer look current again.
+  // `sessionGeneration` drops in-flight `runDescribe` calls across the reset, so
+  // aligning `runGeneration` with the new `viewGeneration` keeps standalone
+  // `mergeDescription` calls live until a view change diverges them.
+  sessionGeneration += 1;
   viewGeneration += 1;
   runGeneration = viewGeneration;
   // `INITIAL.contents` is never mutated — every write above builds a new map —

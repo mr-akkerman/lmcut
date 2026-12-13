@@ -72,6 +72,9 @@ interface UseShortcutsOptions {
   /// Screening is the shown mode (ADR 0169): the actions `liveInScreening`
   /// rules out stand down.
   screening?: boolean;
+  /// Suspend every shortcut handled by this instance (e.g. while a workspace
+  /// swap or creation is in flight).
+  disabled?: boolean;
 }
 
 const EMPTY_OVERRIDES: OverrideMap = {};
@@ -121,14 +124,17 @@ export function useShortcuts({
   handlers,
   overrides = EMPTY_OVERRIDES,
   screening,
+  disabled,
 }: UseShortcutsOptions): void {
   const handlersRef = useRef<HandlerMap>(handlers);
   const screeningRef = useRef<boolean>(!!screening);
+  const disabledRef = useRef<boolean>(!!disabled);
 
   useLayoutEffect(() => {
     handlersRef.current = handlers;
     screeningRef.current = !!screening;
-  }, [handlers, screening]);
+    disabledRef.current = !!disabled;
+  }, [handlers, screening, disabled]);
 
   const entries = useMemo(() => resolveEntries(overrides), [overrides]);
 
@@ -148,6 +154,7 @@ export function useShortcuts({
     const codeOf = (e: KeyboardEvent) => e.code || `key:${e.key.toLowerCase()}`;
 
     function dispatch(e: KeyboardEvent, candidates: ResolvedEntry[]): void {
+      if (disabledRef.current) return;
       // Color-pick session = modal: the overlay owns the keyboard (Esc/S); every
       // app shortcut — including captureGlobal ones registered before the
       // overlay's listener — must stay dead until the session settles.

@@ -838,6 +838,7 @@ export function NewProjectForm({
   disabled = false,
   inDialog = false,
   beforeCreate,
+  onCreateError,
   onCancel,
   onCreated,
   onBusyChange,
@@ -852,8 +853,11 @@ export function NewProjectForm({
   /// keeping `Mod+Enter` working inside the sheet.
   inDialog?: boolean;
   /// Optional hook run immediately before `projectNewWorkspace` (used by the
-  /// editor sheet to flush pending `view.json` edits before main swaps workspaces).
+  /// editor sheet to flush and suspend `view.json` edits before main swaps workspaces).
   beforeCreate?: (() => Promise<void>) | undefined;
+  /// Optional hook run when creation fails so the host can undo `beforeCreate`
+  /// side effects (such as resuming `view.json` writes).
+  onCreateError?: (() => void) | undefined;
   onCancel: () => void;
   onCreated: () => void;
   /// Reports in-flight creation to the host so sibling startup actions stay
@@ -1011,11 +1015,12 @@ export function NewProjectForm({
     } catch (e) {
       // The refusal carries no path — main composed the same target this form
       // is already previewing — so hand the copy map that, not a parsed-back one.
+      onCreateError?.();
       submittingRef.current = false;
       setSubmitError(describeCreateError(e, previewPath ?? "", t));
       setBusy(false);
     }
-  }, [canCreate, beforeCreate, parentFolder, name, size.width, size.height, fps, previewPath, t, onCreated]);
+  }, [canCreate, beforeCreate, onCreateError, parentFolder, name, size.width, size.height, fps, previewPath, t, onCreated]);
 
   // Handle Escape (inline startup mode) and Mod+Enter (create) at the window
   // level so they keep working after SegmentedControl releases pointer focus,

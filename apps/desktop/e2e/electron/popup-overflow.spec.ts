@@ -1,5 +1,5 @@
 import { test, expect, type ElectronApplication, type Locator } from '@playwright/test';
-import { launchApp, newProject, tmpDir, invokeCmd } from './helpers/driver';
+import { launchApp, newProject, tmpDir, invokeCmd, runCommand } from './helpers/driver';
 
 async function resize(app: ElectronApplication, width: number, height: number) {
   await app.evaluate(({ BrowserWindow }, size) => {
@@ -143,10 +143,26 @@ test('a submenu of a scrolled clip menu is not clipped and keeps its keys', asyn
 test('form dropdowns constrain long option lists and keep keyboard selection usable', async () => {
   const { app, page } = await launchApp();
   try {
-    await page.locator('.startup-settings-toggle').click();
+    await newProject(page, {
+      parentFolder: tmpDir('lmcut-select-overflow-'),
+      name: 'Select overflow',
+      canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 },
+    });
+    await expect(page.locator('.splash-screen')).toHaveCount(0, { timeout: 15_000 });
     await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
+    await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
+    await runCommand(page, 'openSettings');
+    await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Canvas & duration', exact: true }).click();
+    const lockSwitch = page.getByRole('switch', { name: 'Lock canvas settings', exact: true });
+    await expect(lockSwitch).toBeEnabled();
+    await lockSwitch.click();
     await resize(app, 1000, 300);
-    const select = page.getByRole('combobox', { name: 'Layout theme', exact: true });
+    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
+    // Canvas Resolution holds 7 options and picking the last ("Custom") toggles
+    // local custom-size fields without disabling the trigger during IPC.
+    const select = page.getByRole('combobox', { name: 'Resolution', exact: true });
+    await expect(select).toBeEnabled();
     await select.click();
     const popup = page.getByRole('listbox');
     await expectContained(popup);
@@ -158,6 +174,12 @@ test('form dropdowns constrain long option lists and keep keyboard selection usa
     await page.keyboard.press('Enter');
     await expect(popup).toHaveCount(0);
     await expect(select).toBeFocused();
+    // Grow back so the Settings sidebar tablist has room to switch to General.
+    await resize(app, 1000, 700);
+    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 700))).toBeLessThanOrEqual(2);
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+    await resize(app, 1000, 300);
+    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
     // FontSelect has its own preferred size; it still honors the same bounds.
     const fontTrigger = page.getByRole('combobox', { name: 'Default text font', exact: true });
     await fontTrigger.click();

@@ -83,6 +83,10 @@ export interface OrchestratorDeps {
    *  the project. Optional — omitted in tests; files are then written without
    *  them and a loaded file's briefs go nowhere. */
   briefs?: { list(): readonly Brief[]; load(raw: unknown): readonly string[] }
+  /** Called once target validation succeeds and right before mutating disk or
+   *  calling `commitWorkspace`, so a rejected open/create leaves the currently
+   *  open workspace's imports, derivatives and timers untouched. */
+  onBeforeCommit?: () => Promise<void> | void
 }
 
 export interface SchemaUpgradeReport {
@@ -160,6 +164,8 @@ export async function openProject(deps: OrchestratorDeps, dir: string): Promise<
       ? JSON.stringify({ error: 'ValidationFailed', detail: e.err }) : String(e) })
   }
 
+  await deps.onBeforeCommit?.()
+
   // Re-point cache + workspace BEFORE the state swap, so project:changed
   // consumers see the workspace, not the boot fallback.
   await napi.commitWorkspace(dir)
@@ -227,6 +233,7 @@ function preserveBytes(fs: OrchestratorFs, join: (...parts: string[]) => string,
  *  commit_workspace → push_recent. Never swaps state (the actor already holds it). */
 export async function saveProjectAs(deps: OrchestratorDeps, dir: string): Promise<void> {
   const { actor, napi, fs, join } = deps
+  await deps.onBeforeCommit?.()
   const snap = actor.snapshot()
   fs.mkdirp(dir)                                              // save_to_dir's create_dir_all
   fs.writeFile(join(dir, PROJECT_FILE), serializeProjectToJson(snap, deps.briefs?.list()))
@@ -293,6 +300,8 @@ export async function newWorkspace(deps: OrchestratorDeps, args: NewWorkspaceArg
   root.width = args.width
   root.height = args.height
   root.fps = { num: args.fpsNum, den: args.fpsDen }
+
+  await deps.onBeforeCommit?.()
 
   fs.mkdirp(target)
   fs.writeFile(join(target, PROJECT_FILE), serializeProjectToJson(project))

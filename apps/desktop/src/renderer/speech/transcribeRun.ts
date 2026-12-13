@@ -67,8 +67,17 @@ export const useTranscribeRunStore = create<TranscribeRunState>(() => ({
   applying: null,
 }));
 
+/// Incremented on every workspace boundary so an in-flight run from an
+/// outgoing project drops its late write-back, logs, and panel reveal.
+let sessionGeneration = 0;
+
 export function setTranscribing(transcribing: boolean): void {
   useTranscribeRunStore.setState(transcribing ? { transcribing } : { transcribing, requestId: null, applying: null });
+}
+
+export function resetTranscribeRun(): void {
+  sessionGeneration += 1;
+  useTranscribeRunStore.setState({ transcribing: false, requestId: null, applying: null });
 }
 
 /// The job a tagged read ran under, for a row's `details` — absent when the
@@ -210,20 +219,23 @@ export async function runTranscribe(target: TranscribeRunTarget): Promise<string
   // selection changed can still reach here, and doing nothing is the honest
   // answer to "no target".
   if (clips.length === 0) return "";
+  const session = sessionGeneration;
   setTranscribing(true);
   let normalizeLayerIds: readonly string[] = [];
   if (target.confirmInput) {
     let proceed = false;
     try {
       const decision = await target.confirmInput();
+      if (session !== sessionGeneration) return "";
       if (decision === false) return "";
       normalizeLayerIds = decision.normalizeLayerIds;
       proceed = true;
     } catch (err) {
+      if (session !== sessionGeneration) return "";
       logMutationFailure(err, "transcription_input");
       return refusalText(err);
     } finally {
-      if (!proceed) setTranscribing(false);
+      if (!proceed && session === sessionGeneration) setTranscribing(false);
     }
   }
   const opId = crypto.randomUUID();
@@ -234,6 +246,7 @@ export async function runTranscribe(target: TranscribeRunTarget): Promise<string
   const transcripts: TranscriptResult[] = [];
   let failed: { clip: TranscribeClip; err: unknown; requestId: string } | null = null;
   for (const clip of clips) {
+    if (session !== sessionGeneration) return "";
     const requestId = crypto.randomUUID();
     useTranscribeRunStore.setState({ requestId });
     try {
@@ -248,6 +261,7 @@ export async function runTranscribe(target: TranscribeRunTarget): Promise<string
         clip.layerId,
         normalize ? { normalizeAudio: true, requestId } : { requestId },
       );
+      if (session !== sessionGeneration) return "";
       transcripts.push(result);
       if (result.input_normalization) {
         const gain = result.input_normalization.gain_db.toFixed(1);
@@ -259,6 +273,7 @@ export async function runTranscribe(target: TranscribeRunTarget): Promise<string
         });
       }
     } catch (err) {
+      if (session !== sessionGeneration) return "";
       // A cancel stops the run exactly as a failure does — the clips after it
       // are not read, the transcripts before it still land — and differs only
       // in the row that says so.
@@ -266,6 +281,7 @@ export async function runTranscribe(target: TranscribeRunTarget): Promise<string
       break;
     }
   }
+  if (session !== sessionGeneration) return "";
   useTranscribeRunStore.setState({ requestId: null });
 
   // One write for all successful reads, retaining normalized word timing and
@@ -280,9 +296,10 @@ export async function runTranscribe(target: TranscribeRunTarget): Promise<string
     } catch (err) {
       applyError = err;
     } finally {
-      useTranscribeRunStore.setState({ applying: null });
+      if (session === sessionGeneration) useTranscribeRunStore.setState({ applying: null });
     }
   }
+  if (session !== sessionGeneration) return "";
 
   // Exactly one row closes the op, whatever happened: the Started row above
   // otherwise never closes and the status bar keeps a transcription spinning

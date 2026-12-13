@@ -20,7 +20,7 @@ import {
 } from "../ipc";
 import { NewProjectForm } from "../startup/StartupScreen";
 import { describeOpenError, isDeadRecentError } from "../startup/openError";
-import { flushViewState } from "../state/viewState";
+import { resumeViewState, suspendViewState } from "../state/viewState";
 
 export interface ProjectSwitchNoticeData {
   message: string;
@@ -32,6 +32,8 @@ export interface UseProjectSwitchingOptions {
   busy: boolean;
   /** True while an export job is active in main (including `awaiting_retry`). */
   exportActive: boolean;
+  /** True while a clip-compute job (transcription or video description) is active. */
+  computeActive?: boolean | undefined;
   /** Signals `Root` to reset session stores and remount `<App>` on the swapped workspace. */
   onWorkspaceReady: () => void;
   /** Bumps `SidebarProjects`'s refresh counter after pruning a dead recent entry. */
@@ -41,6 +43,7 @@ export interface UseProjectSwitchingOptions {
 export function useProjectSwitching({
   busy,
   exportActive,
+  computeActive = false,
   onWorkspaceReady,
   onRefreshProjects,
 }: UseProjectSwitchingOptions) {
@@ -62,7 +65,7 @@ export function useProjectSwitching({
   }, []);
 
   const switchDisabled =
-    busy || switchingProject || creatingProject || exportActive;
+    busy || switchingProject || creatingProject || exportActive || computeActive;
 
   const dismissSwitchNotice = useCallback(() => {
     setSwitchNotice(null);
@@ -70,13 +73,13 @@ export function useProjectSwitching({
 
   const handleSelectProject = useCallback(
     async (entry: RecentEntry) => {
-      if (switchingRef.current || busy || creatingProject || exportActive) return;
+      if (switchingRef.current || busy || creatingProject || exportActive || computeActive) return;
       switchingRef.current = true;
       setSwitchingProject(true);
       setSwitchNotice(null);
       let didSwitch = false;
       try {
-        await flushViewState();
+        await suspendViewState();
         const result = await projectSwitch(entry.path);
         if (!result.switched) return;
         didSwitch = true;
@@ -96,23 +99,26 @@ export function useProjectSwitching({
           category: { kind: "Project" },
           source: { kind: "User" },
           message,
-          details: { path: entry.path },
+          details: { path: entry.path, surfaced: true },
         }).catch(() => {});
       } finally {
         switchingRef.current = false;
-        if (!didSwitch && mountedRef.current) {
-          setSwitchingProject(false);
+        if (!didSwitch) {
+          resumeViewState();
+          if (mountedRef.current) {
+            setSwitchingProject(false);
+          }
         }
       }
     },
-    [busy, creatingProject, exportActive, onRefreshProjects, onWorkspaceReady, t],
+    [busy, computeActive, creatingProject, exportActive, onRefreshProjects, onWorkspaceReady, t],
   );
 
   const openNewProject = useCallback(() => {
-    if (switchingRef.current || busy || creatingProject || exportActive) return;
+    if (switchingRef.current || busy || creatingProject || exportActive || computeActive) return;
     setSwitchNotice(null);
     setNewProjectOpen(true);
-  }, [busy, creatingProject, exportActive]);
+  }, [busy, computeActive, creatingProject, exportActive]);
 
   const closeNewProject = useCallback(() => {
     if (creatingProject) return;
@@ -167,7 +173,8 @@ export function EditorNewProjectDialog({
       <NewProjectForm
         inDialog
         disabled={disabled}
-        beforeCreate={flushViewState}
+        beforeCreate={suspendViewState}
+        onCreateError={resumeViewState}
         onCancel={onClose}
         onCreated={onCreated}
         onBusyChange={onBusyChange}

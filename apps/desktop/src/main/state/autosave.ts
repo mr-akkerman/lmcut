@@ -61,6 +61,11 @@ export interface AutosaveController {
   /** A write to project file content the actor does not hold (briefs, ADR
    *  0165): saved on the same timers as an edit. */
   noteChange(): void
+  /** Cancel pending timers and ignore change events while a workspace swap is
+   *  in flight, so the outgoing actor cannot flush into the incoming folder. */
+  suspend(): void
+  /** Re-enable timer arming after a workspace swap settles. */
+  resume(): void
   forceFlush(): Promise<void>
   stop(): void
 }
@@ -86,6 +91,7 @@ export function createAutosave(deps: AutosaveDeps): AutosaveController {
   let deadline: ReturnType<typeof setTimeout> | null = null
   /** Edits not yet on disk. A failed write leaves it set. */
   let dirty = false
+  let suspended = false
   let commitsSinceSnapshot = 0
   let lastSnapshotAtMs = now().getTime()
   let pendingTraceId: string | undefined
@@ -138,6 +144,7 @@ export function createAutosave(deps: AutosaveDeps): AutosaveController {
   /** Timer write: persist, then snapshot if the commit/time threshold passed. */
   function flushOnTimer(dueAt: number): void {
     clearTimers()
+    if (suspended) return
     const traceId = pendingTraceId
     pendingTraceId = undefined
     try {
@@ -173,6 +180,7 @@ export function createAutosave(deps: AutosaveDeps): AutosaveController {
   }
 
   function markDirty(): void {
+    if (suspended) return
     dirty = true
     if (quiet !== null) clearTimer(quiet)
     // A coalesced save belongs to its latest edit; never attribute a later,
@@ -189,10 +197,19 @@ export function createAutosave(deps: AutosaveDeps): AutosaveController {
       unsubscribe = deps.actor.subscribe(onChange)
     },
     noteChange() {
+      if (suspended) return
       // Stopped (no project yet, or shutting down): nothing to arm, but the
       // change is still owed to the next write.
       if (unsubscribe) markDirty()
       else dirty = true
+    },
+    suspend() {
+      suspended = true
+      pendingTraceId = undefined
+      clearTimers()
+    },
+    resume() {
+      suspended = false
     },
     /** Flush + snapshot right now, skipping both timers (Cmd-S / project switch /
      *  quit gate). The force path always snapshots and resets the counters. A

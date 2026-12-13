@@ -45,6 +45,11 @@ export interface OpenTabIntent {
 /// before the read lands, and taking those as the truth would write a
 /// one-tab-at-default-zoom document over the one being loaded.
 let loaded = false;
+/// True while the host is flushing and switching/creating/closing a workspace:
+/// suppresses new debounced `view_state_set` timers until the swap finishes or
+/// fails and resumes, so outgoing timeline edits cannot land in the incoming
+/// project's `view.json`.
+let suspended = false;
 /// The in-flight (or settled) read, so N Panels mounting together share one.
 let pending: Promise<ViewState> | null = null;
 
@@ -78,7 +83,7 @@ function flush(): Promise<void> {
 }
 
 function markDirty(): void {
-  if (!loaded) return;
+  if (!loaded || suspended) return;
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     void flush();
@@ -99,6 +104,20 @@ export async function flushViewState(): Promise<void> {
   if (inFlightSave !== null) {
     await inFlightSave;
   }
+}
+
+/// Flush pending `view.json` edits and disarm further debounced writes while a
+/// workspace transition is in flight. Pair with `resumeViewState()` if the
+/// transition is cancelled or fails without remounting the editor.
+export async function suspendViewState(): Promise<void> {
+  suspended = true;
+  await flushViewState();
+}
+
+/// Re-enable debounced `view.json` writes after a no-op or failed workspace
+/// transition leaves the current project open.
+export function resumeViewState(): void {
+  suspended = false;
 }
 
 /// The entry for one composition, created on demand. A Panel can report its
@@ -154,6 +173,7 @@ export function resetViewState(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   loaded = false;
+  suspended = false;
   pending = null;
   tabs = [];
   activeCompositionId = null;

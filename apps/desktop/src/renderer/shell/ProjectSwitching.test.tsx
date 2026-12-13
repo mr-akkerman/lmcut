@@ -404,7 +404,8 @@ describe("Editor project switching and New Project sheet", () => {
     expect(appTsx).toContain("switchDisabled={switchDisabled}");
     expect(appTsx).toContain("<EditorNewProjectDialog");
     expect(appTsx).toContain("<ProjectSwitchNotice");
-    expect(appTsx).toContain("await flushViewState()");
+    expect(appTsx).toContain("await suspendViewState()");
+    expect(appTsx).toContain("resumeViewState()");
     expect(mainTsx).toContain("resetEditorSession()");
     expect(mainTsx).toContain("setProjectEpoch((n) => n + 1)");
   });

@@ -563,13 +563,14 @@ test.describe('ripple delete', () => {
       // ACTOR is the authority and its refusal has to land somewhere the user
       // can read it.
       await page.keyboard.press('Shift+Delete')
-      // The status bar shows the LATEST row, and `logMutationFailure` carries the
-      // refusal's own i18n key and args — so the sentence the greyed row promised
-      // is the sentence that arrives, resolved names included. No toast, no
-      // dialog (issue #18).
-      const statusMessage = page.locator('.status-bar-message')
-      await expect(statusMessage).toContainText('Ripple delete blocked', { timeout: 20_000 })
-      await expect(statusMessage).toContainText('Blocker')
+      // The sidebar errors row shows the latest logged error, and
+      // `logMutationFailure` carries the refusal's own i18n key and args — so
+      // the sentence the greyed row promised is the sentence that arrives,
+      // resolved names included. No toast, no dialog (issue #18; ADR 0170).
+      const errorsRow = page.getByTestId('shell-sidebar-errors')
+      await expect(errorsRow).toBeVisible({ timeout: 20_000 })
+      await expect(errorsRow).toContainText('Ripple delete blocked')
+      await expect(errorsRow).toContainText('Blocker')
 
       // Nothing was written. The plan is computed off untouched state and thrown
       // before the first splice, so a refused ripple leaves the project

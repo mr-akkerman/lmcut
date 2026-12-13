@@ -64,6 +64,12 @@ export function receiveComputeJobs(update: ComputeJobsSnapshot | ComputeJobsUpda
   useComputeJobsStore.setState((s) => reduceComputeJobs(s, update));
 }
 
+/// Clear the mirror on a workspace boundary so jobs from the outgoing project
+/// never linger into the incoming one and the fresh mount's snapshot is accepted.
+export function resetComputeJobs(): void {
+  useComputeJobsStore.setState(EMPTY);
+}
+
 // ---- Selectors (pure over the state, so commands and hooks share them) ----
 
 /// The running job a call tagged `requestId` started or joined, or null.

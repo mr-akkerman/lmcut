@@ -106,7 +106,7 @@ import {
   ProjectSwitchNotice,
   useProjectSwitching,
 } from "./shell/ProjectSwitching";
-import { flushViewState } from "./state/viewState";
+import { resumeViewState, suspendViewState } from "./state/viewState";
 import { SidebarSearchButton } from "./shell/SidebarSearchButton";
 import { revealPanel } from "./shell/revealPanel";
 import {
@@ -172,12 +172,15 @@ import {
 } from "./commands/groupCommands";
 import { describeSelected } from "./commands/describeCommands";
 import { ComputeJobNotice } from "./compute/ComputeJobNotice";
+import { useComputeJobsStore } from "./compute/computeJobsStore";
+import { useDescriptionsStore } from "./describe/descriptionsStore";
 import { useSettingsRequest } from "./settings/settingsRequest";
 import { openPausesForSelection } from "./commands/pauseCommands";
 import {
   openVoiceoverPrompt,
   transcribeSelected,
 } from "./commands/speechCommands";
+import { useTranscribeRunStore } from "./speech/transcribeRun";
 import { VoiceoverDialog } from "./speech/VoiceoverDialog";
 import { TranscriptionInputDialog } from "./speech/TranscriptionInputDialog";
 import { setTool } from "./state/toolStore";
@@ -482,9 +485,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     bumpPreviewLayoutEpoch();
   }, [sidebarCollapsed]);
 
+  const switchingOrCreatingRef = useRef(false);
+
   const run = useCallback(
     async (action: () => Promise<unknown>) => {
-      if (busy) return;
+      if (busy || switchingOrCreatingRef.current) return;
       setBusy(true);
       setError(null);
       try {
@@ -538,6 +543,14 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     exportState.kind !== "complete" &&
     (exportState.kind !== "error" || Boolean(exportState.onRetry));
 
+  const computeJobsActive = useComputeJobsStore(
+    (s) => Object.keys(s.jobs).length > 0,
+  );
+  const transcribingActive = useTranscribeRunStore((s) => s.transcribing);
+  const describingActive = useDescriptionsStore((s) => s.describing !== null);
+  const computeActive =
+    computeJobsActive || transcribingActive || describingActive;
+
   const refreshProjectsList = useCallback(() => {
     setProjectsRefreshKey((n) => n + 1);
   }, []);
@@ -557,9 +570,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   } = useProjectSwitching({
     busy,
     exportActive,
+    computeActive,
     onWorkspaceReady,
     onRefreshProjects: refreshProjectsList,
   });
+  switchingOrCreatingRef.current = switchingProject || creatingProject;
 
   // ---- Menu-bar action handlers ----
 
@@ -568,15 +583,16 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   }, [run]);
 
   const saveAndClose = useCallback(async () => {
-    if (busy || switchingProject || creatingProject) return;
+    if (busy || switchingProject || creatingProject || exportActive || computeActive) return;
     setBusy(true);
     setError(null);
     try {
-      await flushViewState();
+      await suspendViewState();
       // Saves, and tells the backend nothing is open any more.
       await projectClose();
       onCloseProject();
     } catch (e) {
+      resumeViewState();
       const msg = String(e);
       setError(msg);
       void logEmit({
@@ -588,7 +604,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     } finally {
       setBusy(false);
     }
-  }, [busy, switchingProject, creatingProject, onCloseProject]);
+  }, [busy, computeActive, creatingProject, exportActive, onCloseProject, switchingProject]);
 
   const runMotifColdStart = useCallback(() => {
     if (busy || switchingProject || creatingProject) return;
@@ -615,6 +631,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   }, [busy, switchingProject, creatingProject, onCloseProject, onWorkspaceReady]);
 
   const saveProject = useCallback(async () => {
+    if (busy || switchingOrCreatingRef.current) return;
     const path = await saveDialog({
       title: t("dialogs.save_title"),
       defaultPath: t("dialogs.save_default_name"),
@@ -684,6 +701,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   );
 
   const deleteSelected = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
     if (hasKeyframeSelection()) {
       if (await deleteSelectedKeyframes()) await settle();
       return;
@@ -721,6 +739,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // prediction greys the surfaces and the ACTOR is the authority. A refusal it
   // did not see coming lands on the status bar with the same curated line.
   const rippleDeleteSelected = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
     if (hasKeyframeSelection()) {
       if (await deleteSelectedKeyframes()) await settle();
       return;
@@ -751,6 +770,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   }, [primaryLayerId]);
 
   const pasteAtPlayhead = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
     const slot = clipboardSlot();
     if (slot === null) return;
     if (slot.kind === "keyframes") {
@@ -1048,6 +1068,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     handlers: shortcutHandlers,
     overrides: shortcutOverrides,
     screening: shellView === "screening",
+    disabled: switchingProject || creatingProject,
   });
 
   // Shared by the Insert menu and the search palette — one implementation,
@@ -1055,6 +1076,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // item means "the timeline I am editing in", and which one that is may have
   // changed since App last rendered.
   const handleAddColorLayer = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
     const layerId = await addColorLayerIn({
       compositionId: currentOpenComposition()?.id ?? null,
       tStartUs: focusedPlayheadUs(),
@@ -1064,6 +1086,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   }, [settle]);
 
   const handleAddTextLayer = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
     const layerId = await addTextLayerIn({
       compositionId: currentOpenComposition()?.id ?? null,
       tStartUs: focusedPlayheadUs(),
@@ -1083,6 +1106,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // lane the summary has not delivered yet simply matches nothing until it does.
   // All Tracks consumes the same id to scroll the new row vertically into view.
   const handleMoveToNewTrack = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
     const layerIds = [...layerIdsOf(currentSelection())];
     if (layerIds.length === 0) return;
     try {
@@ -1449,7 +1473,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
           <EditorNewProjectDialog
             open={newProjectOpen}
             creating={creatingProject}
-            disabled={busy || switchingProject || exportActive}
+            disabled={busy || switchingProject || exportActive || computeActive}
             onClose={closeNewProject}
             onCreated={handleNewProjectCreated}
             onBusyChange={setCreatingProject}

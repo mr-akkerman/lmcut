@@ -70,9 +70,9 @@ test('the Library section: labeled sidebar items, adjacent column, Directing nav
     await page.locator('.search-palette-input input').fill('Create Checkpoint')
     await page.locator('.search-row', { hasText: 'Create Checkpoint' }).first().click()
     await expect(drawerPanel(page)).toHaveAttribute('data-focus-region', 'history')
-    await expect(page.locator('.new-project-panel')).toBeVisible()
+    await expect(page.locator('.checkpoint-prompt-dialog')).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.locator('.new-project-panel')).toHaveCount(0)
+    await expect(page.locator('.checkpoint-prompt-dialog')).toHaveCount(0)
 
     // The splitter right of the drawer widens it, toward the preview.
     const splitter = page.getByRole('separator', { name: 'Resize the panels' })
