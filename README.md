@@ -157,7 +157,7 @@ The authoring contract ships inside the app as an agent skill; you don't paste a
 
 ## Export
 
-![Export settings: resolution and frame rate following the timeline, H.264, hardware encoder preferred](docs/assets/export.jpg)
+![Export settings: resolution and frame rate following the timeline, H.264, variable bitrate at medium quality](docs/assets/export.jpg)
 
 H.264, HEVC and AV1 through hardware or software encoders, with resolution, frame rate, bitrate and
 keyframe controls, export ranges and reusable presets. Agents export through the same pipeline.
