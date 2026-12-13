@@ -499,12 +499,40 @@ pub fn enqueue_for_media(
     }
 }
 
+/// Content hashes whose waveform job failed since the app started.
+static FAILED_WAVEFORMS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn note_waveform_outcome(hash: &str, failed: bool) {
+    let mut set = FAILED_WAVEFORMS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if failed {
+        set.insert(hash.to_owned());
+    } else {
+        set.remove(hash);
+    }
+}
+
+/// Queue a waveform job for a read that found none on disk.
+///
+/// A source whose job already failed is left alone: the timeline asks once
+/// per visible tile, so retrying on every miss turns one bad file into
+/// hundreds of identical failures. An import queues the job directly and so
+/// still retries.
 pub fn enqueue_waveform(
     events: Arc<dyn EventSink>,
     log_slot: LogBusSlot,
     cache: CacheLayout,
     media: MediaItem,
 ) {
+    let failed = FAILED_WAVEFORMS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains(&media.file_hash_blake3);
+    if failed {
+        return;
+    }
     spawn_waveform(events, log_slot, cache, media);
 }
 pub fn enqueue_thumbnails(
@@ -1048,6 +1076,7 @@ fn spawn_waveform(
         if cache.is_cancelled() {
             return;
         }
+        note_waveform_outcome(&media.file_hash_blake3, result.is_err());
 
         match result {
             Ok(waveform_path) => {
@@ -1634,6 +1663,18 @@ mod tests {
         // Err only by design: no op lifecycle — a failed background job is a
         // single row, not a Started→Err pair.
         assert_eq!(rows[0].op_state, None::<OpState>);
+    }
+
+    #[test]
+    fn a_failed_waveform_is_remembered_until_a_job_for_it_succeeds() {
+        let failed = |hash: &str| FAILED_WAVEFORMS.lock().unwrap().contains(hash);
+
+        note_waveform_outcome("hash-of-a-bad-source", true);
+        assert!(failed("hash-of-a-bad-source"));
+        assert!(!failed("hash-of-another-source"));
+
+        note_waveform_outcome("hash-of-a-bad-source", false);
+        assert!(!failed("hash-of-a-bad-source"));
     }
 
     /// A pool item over `path` as the import records it: its size, mtime and hash now.

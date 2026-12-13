@@ -142,34 +142,38 @@ pub async fn run(cache: &CacheLayout, media: &MediaItem) -> Result<PathBuf> {
         // compositor turns them by the media's rotation; a proxy ffmpeg had
         // turned upright would be turned twice.
         cmd.arg("-noautorotate");
-        cmd.arg("-i").arg(&input).args([
-            "-vf",
-            &scale_filter,
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "18",
-            "-profile:v",
-            "high",
-            "-g",
-            &gop,
-            "-keyint_min",
-            &gop,
-            "-bf",
-            "0",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-            "-movflags",
-            "+faststart+write_colr",
-            "-f",
-            "mp4",
-        ]);
+        cmd.arg("-i")
+            .arg(&input)
+            .args(["-map", "0:v:0"])
+            .args(crate::ffmpeg::PROBED_AUDIO_MAP)
+            .args([
+                "-vf",
+                &scale_filter,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "fast",
+                "-crf",
+                "18",
+                "-profile:v",
+                "high",
+                "-g",
+                &gop,
+                "-keyint_min",
+                &gop,
+                "-bf",
+                "0",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart+write_colr",
+                "-f",
+                "mp4",
+            ]);
         // Source color tags → VUI AND (with +write_colr) the mp4 colr atom;
         // see `source_color_args`.
         cmd.args(&color_args);
