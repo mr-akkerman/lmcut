@@ -71,7 +71,7 @@ import { createDeferredLog } from './deferredLog.js'
 import { createWorkspaceEventGate } from './workspaceEvents.js'
 import type { McpLogEntryInput } from './mcp/withLog.js'
 import { ImportDiagnostics } from './importDiagnostics'
-import { recordDerivativeJob, resetDerivativeJobs } from './state/derivative-jobs'
+import { recordDerivativeJob, resetDerivativeJobs, runningDerivativeJobs } from './state/derivative-jobs'
 import { IMPORT_DIAGNOSTIC_MILESTONE } from '../shared/import-diagnostics'
 import { listSystemFontFamilies, resolveSystemFont } from './fonts/resolveSystemFont.js'
 import { collectMetrics } from './metrics.js'
@@ -1683,6 +1683,7 @@ app.whenReady().then(async () => {
     if (channel === 'motif_bake_snapshot') return motifBakes!.snapshot()
     if (channel === 'motif_capture_diagnostics') return capturer.diagnostics(args?.reset === true)
     if (channel === 'agent_connections') return mcpHost.connectionSnapshot()
+    if (channel === 'derivative_jobs_snapshot') return runningDerivativeJobs()
     if (channel === COMPUTE_JOBS_SNAPSHOT_CHANNEL) return computeJobs!.snapshot()
     if (channel === COMPUTE_JOB_CANCEL_CHANNEL) return computeJobs!.cancel(String((args as { job_id?: unknown })?.job_id ?? ''))
     if (channel === 'agent_activity_snapshot' || channel === 'agent_session_get' || channel === 'agent_unlock_history') {

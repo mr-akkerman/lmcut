@@ -307,4 +307,74 @@ describe("compact secondary dialogs on shared CardGroup shell", () => {
 
     expect(within(footer).getByRole("button", { name: "Not Now" })).toBeTruthy();
   });
+
+  it("still closes DiagnosticReport when dismissPrevious() rejects", async () => {
+    const onClose = vi.fn();
+    const summary: DiagnosticSummary = {
+      available: true,
+      environment: "LMCut 1.2.3 | darwin arm64",
+      previousSession: {
+        id: "incident-1",
+        startedAt: "2026-12-12T10:00:00.000Z",
+        version: "1.2.3",
+        reason: "unclean-exit",
+      },
+    };
+    const dismissPrevious = vi.fn().mockRejectedValue(new Error("EROFS"));
+    Object.assign(window, {
+      api: {
+        diagnostics: {
+          summary: vi.fn().mockResolvedValue(summary),
+          dismissPrevious,
+          exportBundle: vi.fn().mockResolvedValue("/home/u/diagnostics.zip"),
+        },
+        shell: {
+          open: vi.fn().mockResolvedValue(undefined),
+          reveal: vi.fn().mockResolvedValue(undefined),
+        },
+      },
+    });
+
+    render(<DiagnosticReport initialSummary={summary} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Not Now" }));
+
+    await waitFor(() => expect(dismissPrevious).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("ignores Enter during IME composition in CheckpointPromptDialog and MarkerRenameDialog", () => {
+    render(<CheckpointPromptDialog />);
+    act(() => openCheckpointPrompt());
+    const cpInput = screen.getByLabelText("Name");
+    fireEvent.change(cpInput, { target: { value: "Draft" } });
+    fireEvent.keyDown(cpInput, { key: "Enter", isComposing: true });
+    expect(mocks.projectCreateCheckpoint).not.toHaveBeenCalled();
+
+    cleanup();
+    useProjectStore.getState().apply(
+      summaryFixture({
+        root: {
+          markers: [
+            {
+              id: "m-ime",
+              t_us: 100_000,
+              end_t_us: null,
+              label: "Beat",
+              note: "",
+              color_hint: "#0080ff",
+              anchor_layer: null,
+              anchor_src_us: null,
+              hibernating: false,
+            },
+          ],
+        },
+      }),
+    );
+    render(<MarkerRenameDialog />);
+    act(() => openMarkerRenamePrompt("m-ime"));
+    const markerInput = screen.getByLabelText("Marker label");
+    fireEvent.change(markerInput, { target: { value: "Beat 2" } });
+    fireEvent.keyDown(markerInput, { key: "Enter", isComposing: true });
+    expect(mocks.renameMarker).not.toHaveBeenCalled();
+  });
 });

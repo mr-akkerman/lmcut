@@ -10,6 +10,7 @@ type Handler = (event: { payload: MediaJobEvent }) => void;
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, Set<Handler>>(),
   listen: vi.fn<(name: string, handler: Handler) => Promise<() => void>>(),
+  invoke: vi.fn<() => Promise<unknown>>(),
   unlistenCount: 0,
 }));
 
@@ -18,7 +19,7 @@ vi.mock("@/bridge/events", () => ({
 }));
 
 vi.mock("@/bridge/ipc", () => ({
-  invoke: vi.fn().mockResolvedValue(undefined),
+  invoke: (...args: unknown[]) => mocks.invoke(...(args as [])),
 }));
 
 import {
@@ -38,6 +39,7 @@ function emit(name: string, payload: MediaJobEvent): void {
 beforeEach(() => {
   mocks.handlers.clear();
   mocks.unlistenCount = 0;
+  mocks.invoke.mockReset().mockResolvedValue([]);
   mocks.listen.mockReset().mockImplementation(async (name: string, handler: Handler) => {
     let set = mocks.handlers.get(name);
     if (!set) {
@@ -138,6 +140,37 @@ describe("derivativeJobsStore", () => {
     emit(MEDIA_JOB_EVENTS.started, { media_id: "new-proj", kind: "waveform" });
     expect(useDerivativeJobsStore.getState().jobs.size).toBe(1);
 
+    release();
+  });
+
+  it("hydrates open-time running jobs from derivative_jobs_snapshot without resurrecting jobs that completed in flight", async () => {
+    let resolveSnapshot!: (jobs: MediaJobEvent[]) => void;
+    let markSnapshotRequested!: () => void;
+    const snapshotRequested = new Promise<void>((resolve) => {
+      markSnapshotRequested = resolve;
+    });
+    mocks.invoke.mockImplementationOnce(
+      () =>
+        new Promise<MediaJobEvent[]>((resolve) => {
+          resolveSnapshot = resolve;
+          markSnapshotRequested();
+        }),
+    );
+
+    const release = acquireDerivativeJobs();
+    await snapshotRequested;
+
+    // Job `m1:waveform` completes while the initial snapshot is still in flight.
+    emit(MEDIA_JOB_EVENTS.complete, { media_id: "m1", kind: "waveform" });
+
+    resolveSnapshot([
+      { media_id: "m1", kind: "proxy" },
+      { media_id: "m1", kind: "waveform" },
+    ]);
+
+    await vi.waitFor(() => {
+      expect([...useDerivativeJobsStore.getState().jobs]).toEqual(["m1:proxy"]);
+    });
     release();
   });
 });

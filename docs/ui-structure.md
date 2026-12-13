@@ -36,7 +36,7 @@
     │   │   инспектор (при выделении), таймлайн с вкладками композиций и панелью у выделения
     │   └── Нижний оверлей: журнал действий (LogConsole, ⌘`)
     └── Слой оверлеев: модалки (Settings, Export, New project и др.), поповер задачи («Монтаж»),
-        палитра поиска (⌘K), System Status, уведомления (ComputeJobNotice, ProjectSwitchNotice), пипетка
+        палитра поиска (⌘K), System Status, уведомления (ComputeJobNotice, ProjectSwitchNotice, LogFeedbackNotice), пипетка
 Вторичные окна: Performance Monitor, Render & Play, экранная пипетка
 Скрытые окна: растеризация SVG, захват кадров Motif
 ```
@@ -485,16 +485,20 @@ min `180`, пол превью `320`; при окне 1440 × 900 со всем�
   появляется, пока включён `linkOverride` (`Alt+Shift+G` / `View ▸ Link override`);
   клик выключает режим;
 - **фоновые задачи** (`shell/SidebarBackgroundJobs.tsx`, `shell/sidebarBackgroundJobsModel.ts`):
-  производные файлы медиа из `state/derivativeJobsStore.ts`, compute-задачи клипов из
-  `compute/computeJobsStore.ts` и выполняющиеся операции агента из `agent/activityStore.ts`
-  (с дедупликацией compute-вызовов агента по `job_id`); показывает число задач, ведущую
+  производные файлы медиа из `state/derivativeJobsStore.ts` (с начальным снимком
+  `derivative_jobs_snapshot` при монтировании), compute-задачи клипов из
+  `compute/computeJobsStore.ts`, выполняющиеся операции агента из `agent/activityStore.ts`
+  (с дедупликацией compute-вызовов агента по `job_id`) и активные `runningOps` из
+  `logs/store.ts` (например, фоновая загрузка моделей); показывает число задач, ведущую
   фазу на второй строке и подробный список во всплывающей подсказке; клик открывает
   вкладку «Действия» в «Режиссуре», если среди задач есть работа агента, иначе журнал
-  действий;
+  действий (не закрывая уже открытый журнал);
 - **ошибки** (`shell/SidebarStatusRows.tsx` `SidebarErrorsRow`, `shell/sidebarStatusModel.ts`):
   число ошибок из `logs/store.ts` и текст последней ошибки на второй строке; клик
-  открывает журнал действий; невидимый регион `aria-live="polite"` (`LogErrorAnnouncer`)
-  смонтирован в оверлеях редактора;
+  открывает журнал действий (не закрывая уже открытый); невидимый регион `aria-live="polite"` (`LogErrorAnnouncer`)
+  смонтирован в оверлеях редактора; немодальные уведомления `shell/LogFeedbackNotice.tsx`
+  показывают предупреждения при открытии проекта, `warn`/`info`-отказы команд и ошибки при
+  свёрнутой в рельс боковой панели;
 - **состояние системы** (`shell/SidebarStatusRows.tsx` `SidebarSystemStatusRow`):
   уведомления окружения из `components/useAppNotices.ts` с уровнем важности (`error` /
   `warn` / `info`) и заголовком главного уведомления на второй строке; клик открывает

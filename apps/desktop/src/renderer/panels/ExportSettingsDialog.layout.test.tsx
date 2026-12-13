@@ -235,9 +235,16 @@ describe("ExportSettingsDialog shared Settings template", () => {
       within(bitDepthGroup).getByRole("radio", { name: "10-bit (experimental)" }).getAttribute("aria-checked"),
     ).toBe("true");
 
-    // Clicking Export at 10-bit opens the experimental confirmation dialog on CardGroup + export-footer.
+    // Clicking Export at 10-bit opens the experimental confirmation dialog on CardGroup + export-footer,
+    // nested inside the outer AppDialog so its backdrop stacks above the parent popup.
     await user.click(screen.getByRole("button", { name: "Export" }));
     const confirmDialog = await screen.findByRole("dialog", { name: "10-bit export is experimental" });
+    expect(confirmDialog.style.zIndex).toBe("calc(var(--layer-dialog) + 3)");
+    const overlays = [...document.querySelectorAll<HTMLElement>('[data-slot="dialog-overlay"]')];
+    expect(overlays.map((el) => el.style.zIndex)).toEqual([
+      "calc(var(--layer-dialog) + 0)",
+      "calc(var(--layer-dialog) + 2)",
+    ]);
     expect(confirmDialog.querySelector(".app-card-group")).toBeTruthy();
     expect(confirmDialog.querySelector(".export-footer")).toBeTruthy();
     await user.click(within(confirmDialog).getByRole("button", { name: "Export anyway" }));

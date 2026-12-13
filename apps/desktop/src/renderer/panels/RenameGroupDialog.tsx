@@ -88,7 +88,7 @@ export function RenameGroupDialog({
                 disabled={saving}
                 onValueChange={setName}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !saving) {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && !saving) {
                     e.preventDefault();
                     void commit();
                   }

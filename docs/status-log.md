@@ -157,12 +157,17 @@ Compact `SidebarRow` indicators live in the editor's floating sidebar footer
 (`shell/SidebarBackgroundJobs.tsx`, `shell/SidebarStatusRows.tsx`,
 `app/UpdateButton.tsx`, ADR 0170) and render nothing when idle:
 
-- Background jobs: pending media derivatives, clip-compute jobs and running
-  agent operations; clicks open Directing › Activity for agent work or the
-  console otherwise.
+- Background jobs: pending media derivatives (hydrated on mount via
+  `derivative_jobs_snapshot`), clip-compute jobs, running agent operations and
+  active `runningOps` (such as background model downloads); clicks open
+  Directing › Activity for agent work or open the console otherwise.
 - Errors: count plus latest error text (`ERROR_STICKY_MS` = 10 s keeps an error
   as `latest` until acknowledged when opening the console); clicks open the
   console.
+- Feedback notices (`shell/LogFeedbackNotice.tsx`): non-modal corner notices for
+  project-open warnings/relink reports, live `warn`/`info` command refusals, and
+  errors while the sidebar is collapsed to its icon rail; dismisses automatically
+  when the console opens.
 - System notices: capability notices opening `SystemStatusPanel`.
 - Link override: compact `Links off` indicator while active; clicks turn it off.
 - App updates (`docs/releases.md`).

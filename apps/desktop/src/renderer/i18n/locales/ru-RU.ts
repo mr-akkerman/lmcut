@@ -3042,7 +3042,18 @@ const ruRU: RussianResources<Resources> = {
       toggle_hint: "{{action}} ({{key}})",
       switch_failed_title: "Не удалось переключить проект",
       switch_export_busy: "Сначала завершите или отмените активный экспорт, прежде чем переключать или создавать проект.",
+      switch_compute_busy: "Дождитесь завершения или отмените расшифровку или описание, прежде чем переключать или создавать проект.",
       notice_dismiss: "Закрыть",
+    },
+    feedback: {
+      title_error: "Действие недоступно",
+      title_warn: "Предупреждение",
+      title_info: "Уведомление",
+      more_one: "+{{count}} ещё в журнале действий",
+      more_few: "+{{count}} ещё в журнале действий",
+      more_many: "+{{count}} ещё в журнале действий",
+      more_other: "+{{count}} ещё в журнале действий",
+      open_log: "Открыть журнал",
     },
     right_panel: {
       label: "Правая панель",

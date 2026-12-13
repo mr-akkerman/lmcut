@@ -3437,7 +3437,16 @@ const enUS = {
       toggle_hint: "{{action}} ({{key}})",
       switch_failed_title: "Could not switch project",
       switch_export_busy: "Finish or discard the active export before switching or creating a project.",
+      switch_compute_busy: "Wait for or cancel the active transcription or description before switching or creating a project.",
       notice_dismiss: "Dismiss",
+    },
+    feedback: {
+      title_error: "Action blocked",
+      title_warn: "Warning",
+      title_info: "Notice",
+      more_one: "+{{count}} more in activity log",
+      more_other: "+{{count}} more in activity log",
+      open_log: "Open activity log",
     },
     right_panel: {
       label: "Side panel",

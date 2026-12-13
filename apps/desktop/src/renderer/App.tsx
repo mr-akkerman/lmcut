@@ -89,6 +89,7 @@ import {
 } from "./shell/shellStore";
 import { EditingMode } from "./shell/EditingMode";
 import { DrawerRail } from "./shell/EditingDrawer";
+import { LogFeedbackNotice } from "./shell/LogFeedbackNotice";
 import { ModeSwitch } from "./shell/ModeSwitch";
 import { ShellFrame } from "./shell/ShellFrame";
 import { SidebarBackgroundJobs } from "./shell/SidebarBackgroundJobs";
@@ -795,6 +796,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     useLogStore.getState().toggleConsole();
   }, []);
 
+  const openLogConsole = useCallback(() => {
+    setSystemStatusOpen(false);
+    useLogStore.getState().setConsoleOpen(true);
+  }, []);
+
   const focusLogSearch = useCallback(() => {
     setSystemStatusOpen(false);
     useLogStore.getState().setConsoleOpen(true);
@@ -1296,6 +1302,13 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             onSelectProject={handleSelectProject}
             onNewProject={openNewProject}
             switchDisabled={switchDisabled}
+            switchDisabledReason={
+              exportActive
+                ? t("shell.sidebar.switch_export_busy")
+                : computeActive
+                  ? t("shell.sidebar.switch_compute_busy")
+                  : undefined
+            }
             refreshKey={projectsRefreshKey}
           />
         </>
@@ -1305,12 +1318,12 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
           <SidebarLinkOverrideRow collapsed={sidebarCollapsed} />
           <SidebarBackgroundJobs
             collapsed={sidebarCollapsed}
-            onOpenLogs={toggleLogConsole}
+            onOpenLogs={openLogConsole}
             onOpenAgentActivity={openScreeningActivity}
           />
           <SidebarErrorsRow
             collapsed={sidebarCollapsed}
-            onOpenLogs={toggleLogConsole}
+            onOpenLogs={openLogConsole}
           />
           <SidebarSystemStatusRow
             notices={systemNotices}
@@ -1478,11 +1491,17 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             onCreated={handleNewProjectCreated}
             onBusyChange={setCreatingProject}
           />
-          <ProjectSwitchNotice
-            notice={switchNotice}
-            onDismiss={dismissSwitchNotice}
-          />
-          <ComputeJobNotice />
+          <div className="editor-notice-stack">
+            <ProjectSwitchNotice
+              notice={switchNotice}
+              onDismiss={dismissSwitchNotice}
+            />
+            <ComputeJobNotice />
+            <LogFeedbackNotice
+              sidebarCollapsed={sidebarCollapsed}
+              onOpenLogs={openLogConsole}
+            />
+          </div>
           <LogErrorAnnouncer />
         </>
       }

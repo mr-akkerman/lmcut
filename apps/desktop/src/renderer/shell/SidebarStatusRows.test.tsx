@@ -402,8 +402,29 @@ describe("Sidebar status rows", () => {
     expect(appTsx).toContain("<UpdateButton");
     expect(appTsx).toContain("showWhenIdleInDev={false}");
     expect(appTsx).toContain("<LogErrorAnnouncer />");
+    expect(appTsx).toContain("onOpenLogs={openLogConsole}");
+    expect(appTsx).toContain("<LogFeedbackNotice");
     expect(appTsx).toContain("onOpenChanges={openScreeningActivity}");
     expect(controlsCss).toContain(".app-sidebar-row-icon--warning");
     expect(controlsCss).toContain(".app-sidebar-row-icon--error");
+  });
+
+  it("does not close an already-open log console when SidebarErrorsRow uses the fallback handler", () => {
+    const toggleLog = vi.fn();
+    cleanups.push(
+      registerCommandProvider(() => [
+        { id: "toggleLog", run: toggleLog } as never,
+      ]),
+    );
+
+    renderFooterInShell();
+    act(() => {
+      useLogStore.getState().append(makeLogEntry({ message: "Track locked" }));
+      useLogStore.getState().setConsoleOpen(true);
+    });
+
+    fireEvent.click(screen.getByTestId("shell-sidebar-errors"));
+    expect(toggleLog).not.toHaveBeenCalled();
+    expect(useLogStore.getState().consoleOpen).toBe(true);
   });
 });

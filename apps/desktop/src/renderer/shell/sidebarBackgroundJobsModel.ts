@@ -1,7 +1,8 @@
 // Pure view-model for the editor sidebar's bottom background-jobs row
 // (ADR 0170): combines active media derivatives, clip-compute jobs (ADR 0121),
-// and running agent operations (deduplicating agent activities that mirror an
-// active compute job via `compute.job_id`) into one compact two-line summary.
+// running agent operations (deduplicating agent activities that mirror an
+// active compute job via `compute.job_id`), and active log operations (such as
+// background model downloads) into one compact two-line summary.
 import type { TFunction } from "i18next";
 import type { AgentActivity } from "../../shared/agent-activity";
 import type {
@@ -17,7 +18,8 @@ import {
   isWaiting,
   stalledForMs,
 } from "../compute/computeJobView";
-import type { ComputeJob, LayerSummary } from "../ipc";
+import type { ComputeJob, LayerSummary, LogEntry } from "../ipc";
+import { renderLogMessage } from "../logs/renderMessage";
 
 export type SidebarBackgroundJobsState = "working" | "waiting" | "stalled";
 export type SidebarBackgroundJobsDestination = "agent" | "logs";
@@ -26,6 +28,10 @@ export interface SidebarBackgroundJobsInput {
   pendingDerivatives: number;
   computeJobs: readonly ComputeJob[];
   agentActivities: readonly AgentActivity[];
+  /** Active non-terminal `LogEntry` operations (e.g. model downloads, voiceover,
+   *  shots, pauses). Operations owned by `ExportPanel`, `agentActivities`, or
+   *  an active `computeJobs` entry are filtered out to prevent double-counting. */
+  runningOps?: readonly LogEntry[] | undefined;
   layers: ReadonlyMap<string, LayerSummary>;
   now: number;
 }
@@ -35,6 +41,7 @@ export interface SidebarBackgroundJobsView {
   derivativesCount: number;
   computeCount: number;
   agentActivityCount: number;
+  runningOpsCount: number;
   state: SidebarBackgroundJobsState;
   hasAgentWork: boolean;
   destination: SidebarBackgroundJobsDestination;
@@ -45,6 +52,28 @@ export interface SidebarBackgroundJobsView {
   dotTone: SidebarRowDotTone;
   dotPulse: boolean;
   title: string;
+}
+
+function isRunningOpCoveredElsewhere(
+  entry: LogEntry,
+  computeJobs: readonly ComputeJob[],
+): boolean {
+  if (entry.category.kind === "Export") return true;
+  if (entry.category.kind === "Mcp") return true;
+  if (
+    (entry.i18n_key === "log.auto_caption_started" ||
+      entry.i18n_key === "log.auto_caption_started_many") &&
+    computeJobs.some((job) => job.tool === "transcribe_clip")
+  ) {
+    return true;
+  }
+  if (
+    entry.i18n_key === "log.describe_started" &&
+    computeJobs.some((job) => job.tool === "describe_clip")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function formatAgentActivityLine(t: TFunction, activity: AgentActivity): string {
@@ -76,8 +105,15 @@ export function buildSidebarBackgroundJobsView(
       !(activity.compute && computeJobIds.has(activity.compute.job_id)),
   );
 
+  const extraRunningOps = [...(input.runningOps ?? [])]
+    .filter((entry) => !isRunningOpCoveredElsewhere(entry, sortedCompute))
+    .sort((a, b) => a.ts.localeCompare(b.ts));
+
   const totalCount =
-    derivativesCount + sortedCompute.length + extraAgentActivities.length;
+    derivativesCount +
+    sortedCompute.length +
+    extraAgentActivities.length +
+    extraRunningOps.length;
   if (totalCount === 0) return null;
 
   const hasAgentWork =
@@ -90,6 +126,7 @@ export function buildSidebarBackgroundJobsView(
   const allWaiting =
     derivativesCount === 0 &&
     extraAgentActivities.length === 0 &&
+    extraRunningOps.length === 0 &&
     sortedCompute.length > 0 &&
     sortedCompute.every((job) => isWaiting(job.phase));
 
@@ -137,6 +174,10 @@ export function buildSidebarBackgroundJobsView(
           })
         : t("status_bar.agent_running", { count: extraAgentActivities.length });
     subtitleTone = "agent";
+  } else if (extraRunningOps.length > 0) {
+    const newest = extraRunningOps[extraRunningOps.length - 1]!;
+    subtitle = renderLogMessage(newest, t);
+    subtitleTone = "muted";
   } else {
     subtitle = t("project.derivatives_pending", { count: derivativesCount });
     subtitleTone = "muted";
@@ -164,6 +205,9 @@ export function buildSidebarBackgroundJobsView(
   for (const activity of extraAgentActivities) {
     tooltipLines.push(formatAgentActivityLine(t, activity));
   }
+  for (const op of extraRunningOps) {
+    tooltipLines.push(renderLogMessage(op, t));
+  }
   if (derivativesCount > 0) {
     const budgetBlocked = sortedCompute.some(
       (job) => job.phase.kind === "queued" && job.phase.reason === "budget",
@@ -188,6 +232,7 @@ export function buildSidebarBackgroundJobsView(
     derivativesCount,
     computeCount: sortedCompute.length,
     agentActivityCount: extraAgentActivities.length,
+    runningOpsCount: extraRunningOps.length,
     state,
     hasAgentWork,
     destination,

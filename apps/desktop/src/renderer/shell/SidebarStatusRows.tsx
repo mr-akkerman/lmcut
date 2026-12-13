@@ -115,7 +115,8 @@ function SidebarErrorsButton({
 
   const handleClick = () => {
     if (onOpenLogs) onOpenLogs();
-    else void getCommand("toggleLog")?.run();
+    else if (!useLogStore.getState().consoleOpen) void getCommand("toggleLog")?.run();
+    else useLogStore.getState().setConsoleOpen(true);
   };
 
   return (

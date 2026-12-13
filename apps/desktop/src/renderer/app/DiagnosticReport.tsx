@@ -45,8 +45,14 @@ export function DiagnosticReport({ onClose, initialSummary }: {
   }
   const close = () => {
     void run(async () => {
-      if (summary?.previousSession) await window.api.diagnostics.dismissPrevious()
-      onClose()
+      try {
+        if (summary?.previousSession) await window.api.diagnostics.dismissPrevious()
+      } catch {
+        // Best-effort: failing to clear the previous-session marker must never
+        // trap the user inside the modal dialog.
+      } finally {
+        onClose()
+      }
     })
   }
   return (

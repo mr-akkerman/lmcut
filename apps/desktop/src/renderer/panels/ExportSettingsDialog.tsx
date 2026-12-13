@@ -496,7 +496,6 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     : undefined;
 
   return (
-    <>
     <AppDialog
       title={t("export_dialog.title")}
       onClose={onCancel}
@@ -1469,41 +1468,40 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
           {t("export_dialog.export")}
         </Button>
       </div>
+      {confirmExperimental && (
+        <AppDialog
+          title={t("export_dialog.experimental_title")}
+          onClose={() => setConfirmExperimental(false)}
+          panelClassName="settings-panel export-experimental-confirm"
+        >
+          <div className="settings-body export-experimental-body">
+            <CardGroup>
+              <div className="settings-card-body">
+                <p className="settings-blurb">
+                  {t("export_dialog.experimental_body")}
+                </p>
+                <ul className="export-experimental-points">
+                  <li>{t("export_dialog.experimental_point_preview")}</li>
+                  <li>{t("export_dialog.experimental_point_slow")}</li>
+                  <li>{t("export_dialog.experimental_point_reliability")}</li>
+                </ul>
+              </div>
+            </CardGroup>
+          </div>
+          <div className="export-footer">
+            <Button variant="secondary" size="lg" onClick={() => setConfirmExperimental(false)}>
+              {t("export_dialog.cancel")}
+            </Button>
+            <Button
+              variant="default"
+              size="lg"
+              onClick={() => void doExport()}
+            >
+              {t("export_dialog.experimental_proceed")}
+            </Button>
+          </div>
+        </AppDialog>
+      )}
     </AppDialog>
-    {confirmExperimental && (
-      <AppDialog
-        title={t("export_dialog.experimental_title")}
-        onClose={() => setConfirmExperimental(false)}
-        panelClassName="settings-panel export-experimental-confirm"
-      >
-        <div className="settings-body export-experimental-body">
-          <CardGroup>
-            <div className="settings-card-body">
-              <p className="settings-blurb">
-                {t("export_dialog.experimental_body")}
-              </p>
-              <ul className="export-experimental-points">
-                <li>{t("export_dialog.experimental_point_preview")}</li>
-                <li>{t("export_dialog.experimental_point_slow")}</li>
-                <li>{t("export_dialog.experimental_point_reliability")}</li>
-              </ul>
-            </div>
-          </CardGroup>
-        </div>
-        <div className="export-footer">
-          <Button variant="secondary" size="lg" onClick={() => setConfirmExperimental(false)}>
-            {t("export_dialog.cancel")}
-          </Button>
-          <Button
-            variant="default"
-            size="lg"
-            onClick={() => void doExport()}
-          >
-            {t("export_dialog.experimental_proceed")}
-          </Button>
-        </div>
-      </AppDialog>
-    )}
-    </>
   );
 }

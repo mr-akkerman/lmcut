@@ -295,6 +295,29 @@ describe("SegmentedControl", () => {
     expect(onValueChange).toHaveBeenCalledWith("blade");
   });
 
+  it("keeps pointer focus on the clicked segment inside modal dialogs instead of blurring to body", () => {
+    const onValueChange = vi.fn();
+    render(
+      <div role="dialog" aria-label="Settings">
+        <SegmentedControl
+          value="standard"
+          onValueChange={onValueChange}
+          ariaLabel="Density"
+          options={[
+            { value: "standard", label: "Standard" },
+            { value: "wide", label: "Relaxed" },
+          ]}
+        />
+      </div>,
+    );
+
+    const relaxed = screen.getByRole("radio", { name: "Relaxed" });
+    relaxed.focus();
+    clickWithDetail(relaxed, 1);
+    expect(document.activeElement).toBe(relaxed);
+    expect(onValueChange).toHaveBeenCalledWith("wide");
+  });
+
   it("supports icon-only segments with ariaLabel, title, keyShortcuts, and testId", () => {
     render(
       <SegmentedControl

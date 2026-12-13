@@ -14,6 +14,7 @@ import { getCommand } from "../commands/registry";
 import { useComputeJobsStore } from "../compute/computeJobsStore";
 import { useReturnFocusOnUnmount } from "../focus/useReturnFocusOnUnmount";
 import { useNowWhen } from "../hooks/useNow";
+import { useLogStore } from "../logs/store";
 import {
   useDerivativeJobsConsumer,
   usePendingDerivativesCount,
@@ -47,6 +48,7 @@ export function SidebarBackgroundJobs({
   const pendingDerivatives = usePendingDerivativesCount();
   const computeJobsById = useComputeJobsStore((s) => s.jobs);
   const activities = useAgentActivity((s) => s.snapshot?.activities);
+  const runningOpEntries = useLogStore((s) => s.runningOpEntries);
   const layers = useProjectStore((s) => s.layerById);
 
   const computeJobs = useMemo(
@@ -56,6 +58,10 @@ export function SidebarBackgroundJobs({
   const runningAgentActivities = useMemo(
     () => (activities ?? EMPTY_ACTIVITIES).filter((a) => a.state === "running"),
     [activities],
+  );
+  const runningOps = useMemo(
+    () => Object.values(runningOpEntries),
+    [runningOpEntries],
   );
 
   // Only tick the shared 1 s clock while at least one compute job is running
@@ -68,10 +74,11 @@ export function SidebarBackgroundJobs({
         pendingDerivatives,
         computeJobs,
         agentActivities: runningAgentActivities,
+        runningOps,
         layers,
         now,
       }),
-    [t, pendingDerivatives, computeJobs, runningAgentActivities, layers, now],
+    [t, pendingDerivatives, computeJobs, runningAgentActivities, runningOps, layers, now],
   );
 
   if (view === null) return null;
@@ -107,7 +114,8 @@ function SidebarBackgroundJobsRow({
       return;
     }
     if (onOpenLogs) onOpenLogs();
-    else void getCommand("toggleLog")?.run();
+    else if (!useLogStore.getState().consoleOpen) void getCommand("toggleLog")?.run();
+    else useLogStore.getState().setConsoleOpen(true);
   };
 
   return (

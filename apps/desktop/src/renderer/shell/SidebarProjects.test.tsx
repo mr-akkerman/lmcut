@@ -679,7 +679,39 @@ describe("SidebarProjects", () => {
     expect(shellCss).toContain(".shell-sidebar-projects--collapsed");
     expect(appTsx).toContain("<SidebarProjects");
     expect(appTsx).toContain("refreshKey={projectsRefreshKey}");
+    expect(appTsx).toContain("switchDisabledReason={");
     expect(componentTsx).not.toContain("FOCUS_REGION_ATTR");
     expect(componentTsx).not.toContain("data-focus-region");
+  });
+
+  it("explains why project rows and the New project button are disabled via title and aria-describedby", async () => {
+    const reason =
+      "Finish or discard the active export before switching or creating a project.";
+    render(
+      <ShellHarness
+        currentProjectId="proj-harbour"
+        currentProjectName="Harbour cut"
+        onSelectProject={vi.fn()}
+        onNewProject={vi.fn()}
+        switchDisabled
+        switchDisabledReason={reason}
+      />,
+    );
+
+    const projects = await screen.findByTestId("shell-sidebar-projects");
+    const addButton = within(projects).getByTestId("shell-sidebar-new-project");
+    const rows = within(projects).getAllByTestId("shell-sidebar-project");
+    const otherRow = rows[1]!;
+
+    expect(addButton.hasAttribute("disabled")).toBe(true);
+    expect(addButton.getAttribute("title")).toBe(reason);
+    const addDescId = addButton.getAttribute("aria-describedby");
+    expect(addDescId).toBeTruthy();
+    expect(document.getElementById(addDescId!)?.textContent).toBe(reason);
+
+    expect(otherRow.hasAttribute("disabled")).toBe(true);
+    expect(otherRow.getAttribute("title")).toBe(reason);
+    const rowDescId = otherRow.getAttribute("aria-describedby");
+    expect(rowDescId).toBe(addDescId);
   });
 });

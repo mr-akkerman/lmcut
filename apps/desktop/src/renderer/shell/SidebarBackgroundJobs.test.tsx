@@ -26,6 +26,7 @@ import {
   type ComputePhase,
   type MediaJobEvent,
 } from "../ipc";
+import { useLogStore } from "../logs/store";
 import { resetDerivativeJobs } from "../state/derivativeJobsStore";
 import { useProjectStore } from "../state/projectStore";
 import { ShellFrame } from "./ShellFrame";
@@ -167,6 +168,7 @@ beforeEach(async () => {
   mocks.handlers.clear();
   resetDerivativeJobs();
   publishCompute([]);
+  useLogStore.getState().reset();
   useAgentActivity.setState({ snapshot: null, ready: false, tab: "activity" });
   useProjectStore.getState().apply(null);
 });
@@ -176,6 +178,7 @@ afterEach(() => {
   cleanup();
   resetDerivativeJobs();
   publishCompute([]);
+  useLogStore.getState().reset();
   useAgentActivity.setState({ snapshot: null, ready: false, tab: "activity" });
   useProjectStore.getState().apply(null);
   mocks.handlers.clear();
@@ -354,5 +357,42 @@ describe("SidebarBackgroundJobs", () => {
     expect(appTsx).toContain("<SidebarBackgroundJobs");
     expect(appTsx).toContain("sidebarFooter={");
     expect(shellCss).toContain(".shell-sidebar-footer:empty");
+  });
+
+  it("surfaces active log runningOps (model downloads) and never closes an already-open log console on click", async () => {
+    const toggleLog = vi.fn();
+    cleanups.push(
+      registerCommandProvider(() => [{ id: "toggleLog", run: toggleLog } as never]),
+    );
+
+    renderInShell();
+    await act(async () => {});
+
+    act(() => {
+      useLogStore.getState().append({
+        id: "dl-1",
+        ts: "2026-12-13T12:00:00.000Z",
+        level: "info",
+        category: { kind: "Job" },
+        source: { kind: "User" },
+        message: "Downloading whisper-base 55%",
+        op_id: "op-dl-1",
+        op_state: { state: "Progress", progress: 0.55 },
+      });
+    });
+
+    const row = screen.getByTestId("shell-sidebar-background-jobs");
+    expect(row.getAttribute("data-count")).toBe("1");
+    expect(row.querySelector(".app-sidebar-row-subtitle")?.textContent).toBe(
+      "Downloading whisper-base 55%",
+    );
+
+    // When the console is already open, clicking the fallback path keeps it open.
+    act(() => {
+      useLogStore.getState().setConsoleOpen(true);
+    });
+    fireEvent.click(row);
+    expect(toggleLog).not.toHaveBeenCalled();
+    expect(useLogStore.getState().consoleOpen).toBe(true);
   });
 });

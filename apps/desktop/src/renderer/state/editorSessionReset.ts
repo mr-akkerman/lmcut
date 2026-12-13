@@ -41,7 +41,7 @@ export function resetEditorSession(): void {
   setTool("select");
   resetPreviewView();
   setLinkOverride(false);
-  useLogStore.getState().setConsoleOpen(false);
+  useLogStore.getState().reset();
   restoreMaximizedZone();
   clearAudioFx();
   resetDerivativeJobs();

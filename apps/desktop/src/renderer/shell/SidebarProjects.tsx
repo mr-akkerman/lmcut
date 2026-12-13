@@ -3,6 +3,7 @@
 // on the current project's second line with a matching status dot.
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -48,6 +49,9 @@ export interface SidebarProjectsProps {
   /** Disables project-switching and new-project actions while a transition or
    *  blocking operation is in progress. */
   switchDisabled?: boolean | undefined;
+  /** Localized explanation surfaced on disabled project rows and the "+" button
+   *  (e.g. while an export or clip-compute job blocks switching). */
+  switchDisabledReason?: string | undefined;
   /** Monotonic counter bumped after workspace-relocating actions that keep the
    *  same project id and name (e.g. Save As) so recents and `workspaceDir`
    *  re-fetch without remounting the sidebar. */
@@ -83,9 +87,11 @@ export function SidebarProjects({
   onSelectProject,
   onNewProject,
   switchDisabled = false,
+  switchDisabledReason,
   refreshKey = 0,
 }: SidebarProjectsProps = {}) {
   const { t } = useTranslation();
+  const disabledReasonId = useId();
   const [recents, setRecents] = useState<RecentEntry[]>([]);
   const [workspaceState, setWorkspaceState] = useState<{
     path: string | null;
@@ -155,6 +161,10 @@ export function SidebarProjects({
 
   const sectionLabel = t("shell.sidebar.projects");
   const newProjectLabel = t("startup.new_project");
+  const activeDisabledReason =
+    switchDisabled && switchDisabledReason?.trim()
+      ? switchDisabledReason.trim()
+      : undefined;
 
   return (
     <nav
@@ -165,6 +175,11 @@ export function SidebarProjects({
       aria-label={sectionLabel}
       data-testid="shell-sidebar-projects"
     >
+      {activeDisabledReason && (
+        <span id={disabledReasonId} hidden>
+          {activeDisabledReason}
+        </span>
+      )}
       <div className="shell-sidebar-section-header">
         <span className="shell-sidebar-section-title" aria-hidden="true">
           {sectionLabel}
@@ -173,6 +188,8 @@ export function SidebarProjects({
           <NewProjectHeaderButton
             label={newProjectLabel}
             disabled={switchDisabled}
+            disabledReason={activeDisabledReason}
+            disabledReasonId={activeDisabledReason ? disabledReasonId : undefined}
             onClick={onNewProject}
           />
         )}
@@ -219,6 +236,8 @@ export function SidebarProjects({
                   icon={icon}
                   collapsed={collapsed}
                   disabled={switchDisabled}
+                  disabledReason={activeDisabledReason}
+                  disabledReasonId={activeDisabledReason ? disabledReasonId : undefined}
                   onSelect={onSelectProject}
                 />
               </li>
@@ -257,6 +276,8 @@ function SidebarProjectButtonRow({
   icon,
   collapsed,
   disabled,
+  disabledReason,
+  disabledReasonId,
   onSelect,
 }: {
   item: SidebarProjectItem;
@@ -264,9 +285,13 @@ function SidebarProjectButtonRow({
   icon: ReactNode;
   collapsed: boolean;
   disabled: boolean;
+  disabledReason?: string | undefined;
+  disabledReasonId?: string | undefined;
   onSelect: (entry: RecentEntry) => void;
 }) {
   const ref = useReturnFocusOnUnmount<HTMLButtonElement>();
+  const tooltip =
+    disabled && disabledReason ? disabledReason : sidebarProjectTooltip(item);
 
   return (
     <SidebarRow
@@ -276,7 +301,8 @@ function SidebarProjectButtonRow({
       label={item.name}
       collapsed={collapsed}
       disabled={disabled}
-      title={sidebarProjectTooltip(item)}
+      title={tooltip}
+      {...(disabled && disabledReasonId ? { "aria-describedby": disabledReasonId } : {})}
       data-testid="shell-sidebar-project"
       onClick={() => onSelect(entry)}
     />
@@ -286,10 +312,14 @@ function SidebarProjectButtonRow({
 function NewProjectHeaderButton({
   label,
   disabled,
+  disabledReason,
+  disabledReasonId,
   onClick,
 }: {
   label: string;
   disabled: boolean;
+  disabledReason?: string | undefined;
+  disabledReasonId?: string | undefined;
   onClick: () => void;
 }) {
   const ref = useReturnFocusOnUnmount<HTMLButtonElement>();
@@ -307,7 +337,8 @@ function NewProjectHeaderButton({
       type="button"
       className="shell-sidebar-section-action"
       aria-label={label}
-      title={label}
+      title={disabled && disabledReason ? disabledReason : label}
+      {...(disabled && disabledReasonId ? { "aria-describedby": disabledReasonId } : {})}
       disabled={disabled}
       data-testid="shell-sidebar-new-project"
       onClick={handleClick}

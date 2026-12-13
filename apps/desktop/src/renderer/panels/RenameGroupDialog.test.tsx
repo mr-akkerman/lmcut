@@ -168,4 +168,24 @@ describe("RenameGroupDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(input.value).toBe("B-Roll");
   });
+
+  it("ignores Enter while IME composition is active", () => {
+    const onClose = vi.fn();
+    render(
+      <RenameGroupDialog
+        compositionId="comp-1"
+        displayName="Group 1"
+        storedLabel={null}
+        onClose={onClose}
+        onMutated={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    const input = screen.getByLabelText("Group name");
+    fireEvent.change(input, { target: { value: "Intro" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+    expect(mocks.groupsRename).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

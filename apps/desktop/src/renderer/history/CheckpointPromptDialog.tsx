@@ -92,7 +92,7 @@ export function CheckpointPromptDialog() {
                 disabled={saving}
                 onValueChange={setLabel}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && canConfirm) {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && canConfirm) {
                     e.preventDefault();
                     void submit();
                   }

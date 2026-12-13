@@ -1,5 +1,5 @@
 import { ModelSection } from "./ModelSection";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { settingsGetVlmBackends, settingsSetVlmDescribe, type VlmDescribeFocus } from "../ipc";
 import { VLM_DESCRIBE_FPS_MAX, VLM_DESCRIBE_FPS_MIN, VLM_DESCRIBE_FPS_STEP } from "../../shared/vlm-config";
@@ -17,16 +17,31 @@ function DescribeSettings({ onError }: { onError(msg: string): void }) {
   const [fps, setFps] = useState<number | null>(null);
   const [focus, setFocus] = useState<VlmDescribeFocus>("general");
   const [busy, setBusy] = useState(false);
+  const confirmedRef = useRef<{ fps: number | null; focus: VlmDescribeFocus }>({
+    fps: null,
+    focus: "general",
+  });
   const refresh = async () => {
     const view = await settingsGetVlmBackends();
-    setFps(view.describe_fps); setFocus(view.describe_focus);
+    confirmedRef.current = { fps: view.describe_fps, focus: view.describe_focus };
+    setFps(view.describe_fps);
+    setFocus(view.describe_focus);
   };
   useEffect(() => { void refresh().catch(e => onError(String(e))); }, []);
   const save = async (patch: { fps?: number; focus?: VlmDescribeFocus }) => {
     setBusy(true);
-    try { await settingsSetVlmDescribe(patch); await refresh(); onDescribeViewChanged(); }
-    catch (e) { onError(String(e)); }
-    finally { setBusy(false); }
+    onError("");
+    try {
+      await settingsSetVlmDescribe(patch);
+      await refresh();
+      onDescribeViewChanged();
+    } catch (e) {
+      setFps(confirmedRef.current.fps);
+      setFocus(confirmedRef.current.focus);
+      onError(String(e));
+    } finally {
+      setBusy(false);
+    }
   };
   return <CardGroup title={t("models.analysis_options")} className="settings-section settings-analysis-options">
     {/* Narrowed from the field's default full-row width so the unit lands next

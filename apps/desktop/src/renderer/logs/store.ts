@@ -24,9 +24,14 @@ export const ERROR_STICKY_MS = 10_000;
 export interface LogStoreState {
   entries: LogEntry[];
   errorCount: number;
+  warnCount: number;
   /// op_id → latest OpState. A non-terminal entry (`Started`/`Progress`)
   /// adds; `Ok`/`Err` removes.
   runningOps: Record<string, "Started" | "Progress">;
+  /// op_id → latest non-terminal LogEntry, so background-job surfaces can
+  /// render the live label/progress (e.g. model downloads) without scanning
+  /// the whole ring.
+  runningOpEntries: Record<string, LogEntry>;
   /// Most recent user-visible (`Info+`) entry. May lag `entries[0]` while an
   /// error is sticky.
   latest: LogEntry | null;
@@ -43,6 +48,7 @@ interface LogStoreActions {
   append: (e: LogEntry) => void;
   seed: (initial: LogEntry[]) => void;
   clear: () => void;
+  reset: () => void;
   acknowledgeErrorSticky: () => void;
   setConsoleOpen: (open: boolean) => void;
   toggleConsole: () => void;
@@ -52,7 +58,9 @@ export const useLogStore = create<LogStoreState & LogStoreActions>(
   (set, get) => ({
     entries: [],
     errorCount: 0,
+    warnCount: 0,
     runningOps: {},
+    runningOpEntries: {},
     latest: null,
     latestStickyUntil: 0,
     ready: false,
@@ -64,18 +72,22 @@ export const useLogStore = create<LogStoreState & LogStoreActions>(
         if (next.length > RING_CAP) next.length = RING_CAP;
 
         const runningOps = { ...s.runningOps };
+        const runningOpEntries = { ...s.runningOpEntries };
         if (e.op_id && e.op_state) {
           const key = e.op_id;
           if (e.op_state.state === "Started" || e.op_state.state === "Progress") {
             runningOps[key] = e.op_state.state;
+            runningOpEntries[key] = e;
           } else if (e.op_state.state === "Ok" || e.op_state.state === "Err") {
             delete runningOps[key];
+            delete runningOpEntries[key];
           }
         }
 
         const now = Date.now();
         const errorIncoming = e.level === "error";
         const errorCount = s.errorCount + (errorIncoming ? 1 : 0);
+        const warnCount = s.warnCount + (e.level === "warn" ? 1 : 0);
 
         // Latest-slot policy: errors always win; otherwise yield only when
         // the prior sticky window has expired. Trace/debug never replace a
@@ -90,37 +102,75 @@ export const useLogStore = create<LogStoreState & LogStoreActions>(
           latest = e;
         }
 
-        return { entries: next, errorCount, runningOps, latest, latestStickyUntil };
+        return {
+          entries: next,
+          errorCount,
+          warnCount,
+          runningOps,
+          runningOpEntries,
+          latest,
+          latestStickyUntil,
+        };
       }),
 
     seed: (initial) => {
-      // initial is in backend order (oldest first in the ring). Reverse so
-      // entries[0] is newest, matching `append`'s prepend pattern.
-      const reversed = [...initial].reverse();
-      const errorCount = reversed.filter((e) => e.level === "error").length;
+      // `initial` arrives in backend chronological order (oldest first). Replay
+      // runningOps in that chronological order so terminal Ok/Err rows close
+      // their earlier Started/Progress rows rather than resurrecting them, then
+      // reverse for `entries` so entries[0] is newest (matching `append`).
       const runningOps: Record<string, "Started" | "Progress"> = {};
-      for (const e of reversed) {
+      const runningOpEntries: Record<string, LogEntry> = {};
+      for (const e of initial) {
         if (!e.op_id || !e.op_state) continue;
         const opState = e.op_state.state;
         if (opState === "Started" || opState === "Progress") {
           runningOps[e.op_id] = opState;
+          runningOpEntries[e.op_id] = e;
         } else {
           delete runningOps[e.op_id];
+          delete runningOpEntries[e.op_id];
         }
       }
+      const reversed = [...initial].reverse();
+      const errorCount = reversed.filter((e) => e.level === "error").length;
+      const warnCount = reversed.filter((e) => e.level === "warn").length;
       const latest = reversed.find(
         (e) => e.level !== "trace" && e.level !== "debug",
       ) ?? null;
-      set({ entries: reversed, errorCount, runningOps, latest, ready: true });
+      set({
+        entries: reversed,
+        errorCount,
+        warnCount,
+        runningOps,
+        runningOpEntries,
+        latest,
+        latestStickyUntil: 0,
+        ready: true,
+      });
     },
 
     clear: () =>
       set({
         entries: [],
         errorCount: 0,
+        warnCount: 0,
         runningOps: {},
+        runningOpEntries: {},
         latest: null,
         latestStickyUntil: 0,
+      }),
+
+    reset: () =>
+      set({
+        entries: [],
+        errorCount: 0,
+        warnCount: 0,
+        runningOps: {},
+        runningOpEntries: {},
+        latest: null,
+        latestStickyUntil: 0,
+        ready: false,
+        consoleOpen: false,
       }),
 
     acknowledgeErrorSticky: () => {

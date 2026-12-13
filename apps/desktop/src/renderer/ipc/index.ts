@@ -1307,6 +1307,10 @@ export interface MediaJobEvent {
   kind: string;
 }
 
+export async function derivativeJobsSnapshot(): Promise<MediaJobEvent[]> {
+  return invoke<MediaJobEvent[]>("derivative_jobs_snapshot");
+}
+
 export async function importQueueList(): Promise<ImportEntry[]> {
   return invoke<ImportEntry[]>("import_queue_list");
 }

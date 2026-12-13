@@ -9,7 +9,11 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { listen, type UnlistenFn } from "@/bridge/events";
-import { MEDIA_JOB_EVENTS, type MediaJobEvent } from "../ipc";
+import {
+  derivativeJobsSnapshot,
+  MEDIA_JOB_EVENTS,
+  type MediaJobEvent,
+} from "../ipc";
 
 export interface DerivativeJobsState {
   /// Active `${media_id}:${kind}` keys currently running in the background.
@@ -41,8 +45,11 @@ export function applyDerivativeJobEvent(
   });
 }
 
+let resetGeneration = 0;
+
 /** Clear all tracked derivative jobs (used on project switch/close and tests). */
 export function resetDerivativeJobs(): void {
+  resetGeneration += 1;
   useDerivativeJobsStore.setState((state) =>
     state.jobs.size === 0 ? state : { jobs: EMPTY_JOBS },
   );
@@ -53,17 +60,28 @@ let teardown: (() => void) | null = null;
 
 function wire(): () => void {
   let disposed = false;
+  const generation = resetGeneration;
   const unlisteners: UnlistenFn[] = [];
+  // Keys that finished while the initial snapshot request is in flight must not
+  // be resurrected when the older snapshot resolves.
+  const settledDuringSnapshot = new Set<string>();
+  let snapshotPending = true;
 
-  void Promise.allSettled([
+  const listenReady = Promise.allSettled([
     listen<MediaJobEvent>(MEDIA_JOB_EVENTS.started, (e) => {
-      if (!disposed) applyDerivativeJobEvent(e.payload, true);
+      if (disposed) return;
+      if (snapshotPending) settledDuringSnapshot.delete(derivativeJobKey(e.payload));
+      applyDerivativeJobEvent(e.payload, true);
     }),
     listen<MediaJobEvent>(MEDIA_JOB_EVENTS.complete, (e) => {
-      if (!disposed) applyDerivativeJobEvent(e.payload, false);
+      if (disposed) return;
+      if (snapshotPending) settledDuringSnapshot.add(derivativeJobKey(e.payload));
+      applyDerivativeJobEvent(e.payload, false);
     }),
     listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
-      if (!disposed) applyDerivativeJobEvent(e.payload, false);
+      if (disposed) return;
+      if (snapshotPending) settledDuringSnapshot.add(derivativeJobKey(e.payload));
+      applyDerivativeJobEvent(e.payload, false);
     }),
   ]).then((results) => {
     for (const res of results) {
@@ -73,8 +91,47 @@ function wire(): () => void {
     }
   });
 
+  // Subscribe before requesting the snapshot so no event falls in the gap,
+  // matching `computeJobsStore.ts`.
+  void listenReady.then(async () => {
+    if (disposed || generation !== resetGeneration) {
+      snapshotPending = false;
+      return;
+    }
+    try {
+      const snapshot = await derivativeJobsSnapshot();
+      if (disposed || generation !== resetGeneration || !Array.isArray(snapshot)) {
+        return;
+      }
+      const missing: string[] = [];
+      for (const job of snapshot) {
+        const key = derivativeJobKey(job);
+        if (!settledDuringSnapshot.has(key)) missing.push(key);
+      }
+      if (missing.length > 0) {
+        useDerivativeJobsStore.setState((state) => {
+          let next: Set<string> | null = null;
+          for (const key of missing) {
+            if (!state.jobs.has(key)) {
+              next ??= new Set(state.jobs);
+              next.add(key);
+            }
+          }
+          return next ? { jobs: next } : state;
+        });
+      }
+    } catch {
+      /* live events still keep the mirror current */
+    } finally {
+      snapshotPending = false;
+      settledDuringSnapshot.clear();
+    }
+  });
+
   return () => {
     disposed = true;
+    snapshotPending = false;
+    settledDuringSnapshot.clear();
     for (const u of unlisteners) u();
     unlisteners.length = 0;
   };

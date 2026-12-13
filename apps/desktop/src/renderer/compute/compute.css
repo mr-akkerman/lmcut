@@ -86,11 +86,33 @@
 }
 .compute-notice-icon { flex: none; margin-top: calc(2 * var(--ui-px)); color: var(--muted-foreground); }
 .compute-notice.outcome-ok .compute-notice-icon { color: var(--success); }
+.compute-notice.outcome-warn .compute-notice-icon { color: var(--warning); }
+.compute-notice.outcome-info .compute-notice-icon { color: var(--brand-ink); }
 .compute-notice.outcome-error .compute-notice-icon { color: var(--destructive); }
 .compute-notice-copy { flex: 1; min-width: 0; }
 .compute-notice-copy strong { font-size: var(--font-size-label); }
 .compute-notice-copy p { margin: calc(4 * var(--ui-px)) 0 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.compute-notice-extra { font-size: var(--font-size-caption); }
 .compute-notice-dismiss { flex: none; display: inline-flex; padding: calc(2 * var(--ui-px)); color: var(--muted-foreground); }
+
+/* Non-modal corner notice stack in App overlays: keeps simultaneous notices
+   (project switch, clip-compute completion, log feedback) separated vertically
+   without stealing pointer events from empty space. */
+.editor-notice-stack {
+  position: fixed;
+  right: calc(20 * var(--ui-px));
+  bottom: calc(16 * var(--ui-px));
+  z-index: var(--layer-status-panel);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(8 * var(--ui-px));
+  pointer-events: none;
+}
+.editor-notice-stack > .compute-notice {
+  position: static;
+  pointer-events: auto;
+}
 
 /* A resource refusal: the summary on the surface's own error line, then the
    way to Settings and the native sentence folded away (ComputeRefusal). */

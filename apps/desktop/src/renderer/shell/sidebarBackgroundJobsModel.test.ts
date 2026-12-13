@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { AgentActivity } from "../../shared/agent-activity";
 import { STALL_AFTER_MS } from "../compute/computeJobView";
 import i18n from "../i18n";
-import type { ComputeJob, ComputeOrigin, ComputePhase, LayerSummary } from "../ipc";
+import type { ComputeJob, ComputeOrigin, ComputePhase, LayerSummary, LogEntry } from "../ipc";
 import { buildSidebarBackgroundJobsView } from "./sidebarBackgroundJobsModel";
 
 const NOW = Date.parse("2026-12-12T12:05:00.000Z");
@@ -322,5 +322,79 @@ describe("buildSidebarBackgroundJobsView", () => {
     expect(mixedRu?.label).toBe("2 фоновые задачи");
     expect(mixedRu?.subtitle).toBe("Расшифровка 64%");
     expect(mixedRu?.title).toContain("Нажмите, чтобы открыть журнал действий");
+  });
+
+  it("includes active runningOps such as model downloads while deduplicating Export, Mcp, and active compute ops", () => {
+    const downloadOp: LogEntry = {
+      id: "log-dl",
+      ts: "2026-12-12T12:04:50.000Z",
+      level: "info",
+      category: { kind: "Job" },
+      source: { kind: "User" },
+      message: "Downloading whisper-base 42%",
+      op_id: "op-dl",
+      op_state: { state: "Progress", progress: 0.42 },
+    };
+    const exportOp: LogEntry = {
+      id: "log-exp",
+      ts: "2026-12-12T12:04:51.000Z",
+      level: "info",
+      category: { kind: "Export" },
+      source: { kind: "User" },
+      message: "Exporting out.mp4",
+      op_id: "op-exp",
+      op_state: { state: "Started" },
+    };
+    const mcpOp: LogEntry = {
+      id: "log-mcp",
+      ts: "2026-12-12T12:04:52.000Z",
+      level: "info",
+      category: { kind: "Mcp" },
+      source: { kind: "Agent", client: "Test agent" },
+      message: "MCP: split_layer",
+      op_id: "op-mcp",
+      op_state: { state: "Started" },
+    };
+    const transcribeOp: LogEntry = {
+      id: "log-tr",
+      ts: "2026-12-12T12:04:53.000Z",
+      level: "info",
+      category: { kind: "Project" },
+      source: { kind: "User" },
+      message: "Transcribing clip",
+      i18n_key: "log.auto_caption_started",
+      i18n_args: { clip: "Interview" },
+      op_id: "op-tr",
+      op_state: { state: "Started" },
+    };
+
+    const dlOnly = buildSidebarBackgroundJobsView(i18n.t, {
+      pendingDerivatives: 0,
+      computeJobs: [],
+      agentActivities: [],
+      runningOps: [downloadOp, exportOp, mcpOp],
+      layers: EMPTY_LAYERS,
+      now: NOW,
+    });
+    expect(dlOnly?.totalCount).toBe(1);
+    expect(dlOnly?.runningOpsCount).toBe(1);
+    expect(dlOnly?.destination).toBe("logs");
+    expect(dlOnly?.subtitle).toBe("Downloading whisper-base 42%");
+    expect(dlOnly?.title).toContain("Downloading whisper-base 42%");
+    expect(dlOnly?.title).not.toContain("Exporting out.mp4");
+
+    // When a transcribe compute job is active, the matching Started log op is deduplicated.
+    const withCompute = buildSidebarBackgroundJobsView(i18n.t, {
+      pendingDerivatives: 0,
+      computeJobs: [makeComputeJob("j1", { kind: "inferring", done: 30, total: 100 })],
+      agentActivities: [],
+      runningOps: [downloadOp, transcribeOp],
+      layers: EMPTY_LAYERS,
+      now: NOW,
+    });
+    expect(withCompute?.totalCount).toBe(2);
+    expect(withCompute?.computeCount).toBe(1);
+    expect(withCompute?.runningOpsCount).toBe(1);
+    expect(withCompute?.title).toContain("Downloading whisper-base 42%");
   });
 });
