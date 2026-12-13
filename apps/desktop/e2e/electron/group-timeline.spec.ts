@@ -105,9 +105,7 @@ const timelineTabIds = (page: Page): Promise<string[]> =>
 /// One composition's tab. The root's prints the panel kind's own title, because
 /// the root has no name of its own; the tooltip carries the route to it.
 const timelineTab = (page: Page, compositionId: string): Locator =>
-  page.locator(
-    `.editing-composition-tab[data-composition-id="${compositionId}"] .editing-composition-tab-name`,
-  );
+  page.locator(`.editing-composition-tabs [role="tab"][data-value="${compositionId}"]`);
 
 // Raw pointer at the centre rather than `locator.click()`: that scrolls the
 // target into view first, and a clip at t = 0 sits at the scroll origin, where

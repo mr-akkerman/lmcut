@@ -5,7 +5,17 @@
 // were dispatched.
 import { expect, test, type Page } from '@playwright/test'
 
-import { invokeCmd, launchApp, newProject, rootSummary, tmpDir, waitForHook } from './helpers/driver'
+import {
+  commandState,
+  invokeCmd,
+  launchApp,
+  nativeMenuItemState,
+  newProject,
+  rootSummary,
+  runCommand,
+  tmpDir,
+  waitForHook,
+} from './helpers/driver'
 
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
 const RED = { r: 200, g: 40, b: 40, a: 255 }
@@ -73,17 +83,16 @@ test('Screening greys and refuses edits from the palette, the menu and the keys;
     await page.keyboard.press('Escape')
     await expect(page.locator('.search-palette')).toHaveCount(0)
 
-    // The Edit menu greys it too.
-    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
-    await expect(page.getByRole('menuitem', { name: 'Split at playhead' })).toHaveAttribute('aria-disabled', 'true')
-    await page.keyboard.press('Escape')
-    // Off the menu bar, whose trigger would take the arrow key below. The menu
-    // hands focus back to its trigger after it closes, so blur only once the
-    // trigger holds it; an earlier blur is undone by that hand-back.
-    const editTrigger = page.getByRole('menuitem', { name: 'Edit', exact: true })
-    await expect(page.getByRole('menu')).toHaveCount(0)
-    await expect(editTrigger).toBeFocused()
-    await editTrigger.evaluate((el) => (el as HTMLElement).blur())
+    // The command registry (and on macOS the native Edit menu) greys and refuses it too.
+    await expect
+      .poll(() => commandState(page, 'splitAtPlayhead'))
+      .toMatchObject({ registered: true, available: false })
+    expect(await runCommand(page, 'splitAtPlayhead', { allowRefusal: true })).toBe(false)
+    if (process.platform === 'darwin') {
+      await expect
+        .poll(async () => (await nativeMenuItemState(app, 'Edit', 'Split at playhead'))?.enabled)
+        .toBe(false)
+    }
 
     // Its key stands down. The frame step after it is the witness that it was
     // dispatched: keys are handled in order, and a split sends its command in

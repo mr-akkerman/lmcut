@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { LAYOUT_THEME_IDS, layoutThemeArgument, readLayoutThemeArgument, recommendLayoutTheme } from './layout-theme';
+import {
+  LAYOUT_THEME_DENSITIES,
+  LAYOUT_THEME_IDS,
+  LAYOUT_THEME_SIZES,
+  composeLayoutTheme,
+  layoutThemeArgument,
+  readLayoutThemeArgument,
+  recommendLayoutTheme,
+  splitLayoutTheme,
+} from './layout-theme';
 
 /** Work area leaves room for a typical taskbar / menu bar. */
 const display = (width: number, height: number) =>
@@ -45,5 +54,23 @@ describe('layout theme launch argument', () => {
   it('ignores a missing or unknown preset', () => {
     expect(readLayoutThemeArgument(['electron', '--type=renderer'])).toBeNull();
     expect(readLayoutThemeArgument(['--lmcut-layout-theme=8k-standard'])).toBeNull();
+  });
+});
+
+describe('layout theme size and density decomposition', () => {
+  it('round-trips every persisted preset id through splitLayoutTheme and composeLayoutTheme', () => {
+    for (const id of LAYOUT_THEME_IDS) {
+      const { size, density } = splitLayoutTheme(id);
+      expect(LAYOUT_THEME_SIZES).toContain(size);
+      expect(LAYOUT_THEME_DENSITIES).toContain(density);
+      expect(composeLayoutTheme(size, density)).toBe(id);
+    }
+  });
+
+  it('covers the full size × density grid without missing or extra persisted ids', () => {
+    const composed = LAYOUT_THEME_SIZES.flatMap(size =>
+      LAYOUT_THEME_DENSITIES.map(density => composeLayoutTheme(size, density)),
+    );
+    expect(composed).toEqual(LAYOUT_THEME_IDS);
   });
 });

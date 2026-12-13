@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { invokeCmd, launchApp, newProject, tmpDir, viewMenuRow } from './helpers/driver'
+import { invokeCmd, launchApp, newProject, runCommand, tmpDir, viewMenuRow } from './helpers/driver'
 import type { AgentActivitySnapshot } from '../../src/shared/agent-activity'
 
 /// The Agent panel: Screening's Activity tab.
@@ -17,12 +17,8 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     await newProject(page, { parentFolder: tmpDir('lmcut-agent-panel-'), name: 'agent-panel', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
     await expect(page.locator('.splash-screen')).toHaveCount(0, { timeout: 15_000 })
     const snapshot = () => invokeCmd<AgentActivitySnapshot>(page, 'agent_activity_snapshot', {})
-    const menu = async (label: RegExp) => {
-      await page.locator('.menu-trigger').nth(2).click()
-      await page.locator('.app-menu-item').filter({ hasText: label }).click()
-    }
     // Going to watch the agent is a view change only: no session, no checkpoint.
-    await menu(/^Directing/)
+    await runCommand(page, 'goToScreening')
     await expect(page.locator('.screening-shell')).toBeVisible()
     expect((await snapshot()).session).toBeNull()
     expect((await snapshot()).checkpoints).toHaveLength(0)
@@ -45,17 +41,24 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     // A session leaves the user where they are.
     await expect(page.locator('.editing-shell')).toBeVisible()
     await expect(page.locator('.screening-shell')).toHaveCount(0)
-    // One status row: the session's reason is its live state, End beside it.
-    // Its text is the renderer having heard of the session.
+    // Session status, End work session and Unlock undo live in the header's
+    // agent pill popover (ADR 0170), while Directing's Activity tab holds the
+    // activity stream without duplicating connection chrome.
     await toScreening(page)
     await page.locator('#screening-tab-activity').click()
     await expect(agentPanel(page)).toHaveCount(1)
-    const statusRow = page.locator('.agent-status-row')
-    await expect(statusRow.getByRole('status')).toHaveText('Interview rough cut')
-    await expect(statusRow.getByRole('button', { name: 'End work session', exact: true })).toBeVisible()
+    await expect(page.locator('.agent-status-row')).toHaveCount(0)
+    const pill = page.getByTestId('agent-pill')
+    await pill.click()
+    const popover = page.getByTestId('agent-pill-popover')
+    await expect(popover).toBeVisible()
+    await expect(popover.getByTestId('agent-popover-session')).toContainText('Interview rough cut')
+    await expect(popover.getByRole('button', { name: 'End work session', exact: true })).toBeVisible()
     const first = (await snapshot()).session!
-    // The session took the undo lock with its reason; the panel offers Unlock.
-    await expect(page.locator('.agent-history-lock').getByRole('button', { name: 'Unlock undo', exact: true })).toBeVisible()
+    // The session took the undo lock with its reason; the popover offers Unlock.
+    await expect(popover.getByTestId('agent-popover-lock').getByRole('button', { name: 'Unlock undo', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
     expect((await snapshot()).session?.id).toBe(first.id)
     expect((await snapshot()).lock_reason).toBe('Interview rough cut')
     // Switching the shell mode mid-session neither ends the session nor
@@ -83,8 +86,12 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     await invokeCmd(page, 'log_clear', {})
     expect((await snapshot()).activities.length).toBe(count)
     await page.screenshot({ path: testInfo.outputPath('agent-panel-editor.png') })
-    await page.getByRole('button', { name: 'End work session', exact: true }).click()
+    await pill.click()
+    await expect(popover).toBeVisible()
+    await popover.getByRole('button', { name: 'End work session', exact: true }).click()
     await expect.poll(async () => (await snapshot()).session).toBeNull()
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
     await expect(agentPanel(page)).toHaveCount(1)
     await call('add_layers', { layers: [{ track_id: trackId, t_start_us: 0, t_end_us: 1_000_000, content: { kind: 'color', color: { r: 51, g: 102, b: 153, a: 255 } } }] })
     expect((await snapshot()).activities.at(-1)?.session_id).toBeNull()
@@ -101,9 +108,13 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
     await call('begin_agent_session', { reason: 'Final review' })
     await expect.poll(async () => (await snapshot()).session?.reason).toBe('Final review')
     await expect(page.locator('.screening-shell')).toBeVisible()
-    await page.getByRole('button', { name: 'MCP service ready' }).click()
-    await expect(page.locator('.agent-connection-details')).toContainText('Panel test agent')
+    await pill.click()
+    await expect(popover).toBeVisible()
+    await expect(popover.getByTestId('agent-popover-service')).toContainText('MCP service ready')
+    await expect(popover.getByTestId('agent-popover-clients')).toContainText('Panel test agent')
     await page.screenshot({ path: testInfo.outputPath('agent-panel-view.png') })
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
     await transport.terminateSession()
     await expect.poll(async () => (await snapshot()).session).toBeNull()
     expect((await snapshot()).lock_reason).toBeNull()
@@ -219,11 +230,12 @@ test('changes: an agent edit is listed, highlighted and counted until reverted o
     await page.getByRole('button', { name: 'Editing', exact: true }).click()
     await expect(page.locator('.screening-shell')).toHaveCount(0)
 
-    // Editor: the clip carries the added mark, and the status bar counts it.
+    // Editor: the clip carries the added mark, and the agent pill counts it.
     await expect(page.locator('[data-testid="review-clip-mark"][data-review-mark="added"]')).toHaveCount(1)
-    const status = page.getByTestId('status-bar-review')
-    await expect(status).toHaveText('1 to review')
-    await status.click()
+    const reviewBadge = page.getByTestId('agent-pill-review')
+    await expect(reviewBadge).toHaveText('1 to review')
+    await page.getByTestId('agent-pill').click()
+    await page.getByTestId('agent-popover-review-button').click()
     await expect(agentPanel(page)).toHaveCount(1)
     await expect(page.getByRole('tab', { name: /Changes/ })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('tab', { name: /Changes/ })).toHaveText('Changes1')
@@ -245,7 +257,7 @@ test('changes: an agent edit is listed, highlighted and counted until reverted o
     await toScreening(page)
     await page.getByRole('button', { name: 'Revert all' }).click()
     await expect(page.locator('.agent-change')).toHaveCount(0)
-    await expect(page.getByTestId('status-bar-review')).toHaveCount(0)
+    await expect(page.getByTestId('agent-pill-review')).toHaveCount(0)
     await toEditing(page)
     await expect(page.getByTestId('review-clip-mark')).toHaveCount(0)
     // Undo brings the clip back, unreviewed as before.
@@ -259,7 +271,7 @@ test('changes: an agent edit is listed, highlighted and counted until reverted o
     await expect(page.locator('.agent-change')).toHaveCount(0)
     await toEditing(page)
     await expect(page.getByTestId('review-clip-mark')).toHaveCount(0)
-    await expect(page.getByTestId('status-bar-review')).toHaveCount(0)
+    await expect(page.getByTestId('agent-pill-review')).toHaveCount(0)
   } finally {
     await client?.close()
     await app.close()

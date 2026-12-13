@@ -61,9 +61,10 @@
     /* Match the legacy stack in styles.css :root — LMCut deliberately uses
        the system font; swapping fonts is a separate design decision. */
     --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    /* Display face for panel titles, tabs and buttons: the condensed grotesque
-       each OS already ships, so no font file is bundled. Always set uppercase
-       with tracking; body copy, labels and file names stay on --font-sans. */
+    /* Display face for the LMCut wordmark only: the condensed grotesque each
+       OS already ships, so no font file is bundled. Set uppercase with
+       --display-tracking on the wordmark; headings, tabs, menus, buttons,
+       body copy, labels and file names stay on --font-sans in normal case. */
     --font-display: "DIN Condensed", "Bahnschrift SemiCondensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", var(--font-sans);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
@@ -107,25 +108,22 @@
 
 :root {
     /* Window-chrome band — ONE height for every caption bar the app shows: the
-       editor header (.app-header) and the startup strip (.startup-titlebar).
-       Shared so the bar never changes height as the app moves between those
-       surfaces; sized to a bar's own fallback, each one drifts independently.
-       42.5px is .app-header's content-driven height (8px + the 25.5px search
-       box + 8px + the 1px rule) — it stays that header's floor, and the
-       startup strip, with no content tall enough to size to, takes it
-       outright. The max() keeps every bar tall enough to CONTAIN the macOS traffic lights,
-       which the OS draws over it; env() is unset on Win/Linux and in macOS
-       fullscreen, so the literal rules there.
-       LANDMINE: src/main/index.ts derives trafficLightPosition.y from this same
-       number ((H - 14) / 2). Change one, recompute the other — the e2e
-       window-chrome spec fails if they drift apart. */
-    --app-chrome-height: max(42.5px, env(titlebar-area-height, 0px)); /* fixed-px: window chrome */
+       editor content header (.app-header), the startup header (.startup-header),
+       the splash header (.splash-header), and the floating sidebar's top
+       alignment (9px outer gutter + border + 39px topbar = 48px, ADR 0170). Shared so the bar never
+       jumps across surfaces or fullscreen transitions; max() keeps every bar
+       tall enough to contain the macOS traffic lights while env() is unset off
+       macOS and in native fullscreen.
+       LANDMINE: MAIN_TRAFFIC_LIGHT_POSITION.y in src/main/windowConfig.ts is
+       derived from this same number ((H - 14) / 2 = 17). Change one, recompute
+       the other — windowConfig.test.ts and e2e window-chrome fail if they drift. */
+    --app-chrome-height: max(48px, env(titlebar-area-height, 0px)); /* fixed-px: window chrome */
 
-    /* Spacing between the items a caption bar carries (search box, locale
-       toggle). The caption buttons add 4px of their own
+    /* Spacing between the items a caption bar carries (agent pill, action
+       buttons). The caption buttons add 4px of their own
        breathing room on top — .window-controls in startup.css keeps a 4px left
-       margin on every bar — so the last pill always clears the buttons by 16px,
-       whichever surface it is on. Horizontal counterpart to
+       margin on every bar — so the last control always clears the buttons by
+       16px, whichever surface it is on. Horizontal counterpart to
        --app-chrome-height: the bars share the rhythm, not just the height. */
     --app-chrome-gap: 12px; /* fixed-px: window chrome */
 
@@ -161,8 +159,8 @@
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    /* 6px base → sm/md/lg = 3.6/4.8/6px, matching the 3/4/6px clusters in
-       styles.css (45×4px, 40×3px, 17×6px). */
+    /* Base for shadcn's --radius-sm/md/lg ramp (kept separate from the app's
+       --radius-control / -card / -panel roles in .dark below). */
     --radius: 0.375rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
@@ -331,14 +329,13 @@
     --transition-fast: 90ms ease-out;
     --transition-base: 150ms ease-out;
 
-    /* Radius roles — zero-drift against the dominant legacy values (control
-       inputs/buttons/badges were 4px, cards/thumbs 6px, panels 8px). Only the
-       stray 3px controls shift (+1px) to end the 3px/4px wobble. Pills stay a
-       literal 999px. Kept separate from shadcn's sm/md/lg ramp so consuming a
-       token never silently rescales a control. */
-    --radius-control: 4px;
-    --radius-card: 6px;
-    --radius-panel: 8px;
+    /* Radius roles — 8px for controls (inputs, buttons, badges), 12px for
+       cards and thumbnails, 14px for panels and dialogs. Pills stay a literal
+       999px. Kept separate from shadcn's sm/md/lg ramp so consuming a token
+       never silently rescales a control. */
+    --radius-control: 8px;
+    --radius-card: 12px;
+    --radius-panel: 14px;
 }
 
 @layer base {

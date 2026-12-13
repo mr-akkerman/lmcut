@@ -36,7 +36,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { AudioLines, Film, Flag, Link2Icon, ListTodo, Minus, PencilLine, Plus, PlusIcon, RefreshCw, Sparkles, StickyNote, TriangleAlert, type LucideIcon } from "lucide-react";
+import { AudioLines, Film, Flag, Link2Icon, ListTodo, Minus, PencilLine, Plus, RefreshCw, Sparkles, StickyNote, TriangleAlert, type LucideIcon } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
 
@@ -58,9 +58,10 @@ import { usePointerGesture } from "../hooks/usePointerGesture";
 import type { CompositionSummary } from "../ipc";
 import { scrollIntoViewWithin } from "../lib/scrollIntoViewWithin";
 import { truncateBriefText } from "../preview/briefFrameMarks";
-import { useUiScale } from "../settings/layoutTheme";
-import { useEffectiveBindings } from "../shortcuts/bindings-context";
-import { isEditableTarget, isInTransientWidget, resolveAccelerator } from "../shortcuts/match";
+import { uiPixels, useUiScale } from "../settings/layoutTheme";
+import { UI_METRICS } from "../settings/uiMetrics";
+import { isEditableTarget, isInTransientWidget } from "../shortcuts/match";
+import { useBriefAnchor } from "../state/briefAnchorStore";
 import { openBriefComposer } from "../state/briefComposerStore";
 import { hoverBrief, revealBrief, unhoverBrief, useIsBriefHovered, useIsBriefSelected } from "../state/briefSelectionStore";
 import { useBriefs, useBriefsConsumer } from "../state/briefsStore";
@@ -84,12 +85,11 @@ import {
   laneTacks,
   laneTimeAt,
 } from "./screeningLaneModel";
-import { BRIEF_COMPOSER_ANCHOR_ATTR } from "./BriefComposer";
 import { LaneContextMenu, type LaneMenuAt } from "./LaneContextMenu";
 import { AudioRow, FilmRow } from "./LaneMediaRows";
 import { canCopyPointer, copyPointerLine, rangePointerTarget } from "../commands/pointerCommands";
 import { transportPause } from "../state/playbackStore";
-import { SCREENING_TABPANEL_ID, setScreeningTab, useShell } from "./shellStore";
+import { openScreeningPanel, SCREENING_TABPANEL_ID, useShell } from "./shellStore";
 
 /// Marks a press on a lane's own control, which the strip's gesture leaves alone.
 const MARK_ATTR = "data-lane-mark";
@@ -228,15 +228,16 @@ function useMarkHover(item: LaneItem, place: string) {
  *  every other kind's row in Activity's Tacks tab (`selectTack` opens it). */
 function selectLaneTack(id: string, kind: TackKind): void {
   selectTack(id);
-  if (kind !== "question") setScreeningTab("activity");
-  else if (useShell.getState().screeningTab !== "activity") setScreeningTab("briefs");
+  openScreeningPanel(
+    kind !== "question" || useShell.getState().screeningTab === "activity" ? "activity" : "briefs",
+  );
 }
 
 /** Select a change from its bar and open its row in Activity's Changes tab:
  *  the Review view's change, whatever call the Activity tab has selected. */
 function selectLaneChange(id: string): void {
   selectReviewChange(id);
-  setScreeningTab("activity");
+  openScreeningPanel("activity");
 }
 
 const pct = (f: number): string => `${f * 100}%`;
@@ -295,6 +296,9 @@ function Lanes({ root }: { root: CompositionSummary }) {
 
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const widthPx = useWidth(bodyRef);
+  useUiScale();
+  const pointMarkHalfPx = uiPixels(UI_METRICS.screening.pointMarkHalfWidth);
+  const markerFlagPx = uiPixels(UI_METRICS.screening.markerFlagWidth);
   const beginGesture = usePointerGesture();
   const seek = (tUs: number) => seekToClamped(laneSeekUs(tUs, root));
   // A drag in progress owns Esc: it cancels back to the range it started from.
@@ -304,13 +308,15 @@ function Lanes({ root }: { root: CompositionSummary }) {
   const draggedFromBar = useRef(false);
 
   // Esc drops a finished range, when nothing nearer owns the key: a text
-  // field, a dialog or menu, a handler that already took it. One Esc, one
-  // level. Mounted for the strip's life, so it runs before a drag's own Esc
-  // listener, which registers later.
+  // field, a dialog or menu, an armed point pick on the player, or a handler
+  // that already took it. One Esc, one level. Mounted for the strip's life, so
+  // it runs before a drag's own Esc listener and before BriefMarks's dynamic
+  // anchor listener, which register later.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || e.defaultPrevented || dragging.current) return;
       if (isEditableTarget(e.target) || isInTransientWidget(e.target)) return;
+      if (useBriefAnchor.getState().armed) return;
       if (screeningRange() === null) return;
       e.preventDefault();
       setScreeningRange(null);
@@ -399,7 +405,8 @@ function Lanes({ root }: { root: CompositionSummary }) {
   return (
     <div className="screening-lane-strip">
       <div className="screening-lane-heads">
-        <NewBriefButton />
+        {/* Keeps the 6-row grid aligned with the ruler row in `.screening-lane-body`. */}
+        <span className="screening-lane-ruler-head" aria-hidden="true" />
         <LaneHead icon={Flag} label={t("shell.lanes.markers")} />
         <LaneHead icon={ListTodo} label={t("shell.lanes.briefs")} />
         <LaneHead icon={Film} label={t("shell.lanes.edit")} />
@@ -421,6 +428,9 @@ function Lanes({ root }: { root: CompositionSummary }) {
             const label = endUs === null
               ? t("shell.lanes.marker", { at: tc(startUs), name })
               : t("shell.lanes.marker_span", { start: tc(startUs), end: tc(endUs), name });
+            const edge = endUs === null
+              ? laneEndEdge(laneFraction(startUs, extentUs), widthPx, markerFlagPx)
+              : undefined;
             return (
               <button
                 key={marker.id}
@@ -428,6 +438,7 @@ function Lanes({ root }: { root: CompositionSummary }) {
                 {...markProps}
                 data-testid="lane-marker"
                 data-marker-id={marker.id}
+                data-edge={edge}
                 className={endUs === null ? "screening-lane-marker is-mark" : "screening-lane-marker is-span"}
                 aria-label={label}
                 title={label}
@@ -447,6 +458,9 @@ function Lanes({ root }: { root: CompositionSummary }) {
         <div className="screening-lane-row" role="group" aria-label={t("shell.lanes.briefs")}>
           {marks.map(({ brief, n, startUs, endUs, instance }, i) => {
             const text = truncateBriefText(brief.text);
+            const edge = endUs === null
+              ? laneEdge(laneFraction(startUs, extentUs), widthPx, pointMarkHalfPx, POINT_MARK_EDGE_FALLBACK)
+              : undefined;
             return (
               <BriefMark
                 key={markKey(brief.id, instance)}
@@ -460,6 +474,7 @@ function Lanes({ root }: { root: CompositionSummary }) {
                   : t("shell.lanes.brief_span", { n, start: tc(startUs), end: tc(endUs), text })}
                 left={at(startUs)}
                 width={endUs === null ? null : width(startUs, endUs)}
+                edge={edge}
                 seekUs={laneSeekUs(startUs, root)}
               />
             );
@@ -474,6 +489,9 @@ function Lanes({ root }: { root: CompositionSummary }) {
               label={t(`shell.lanes.${tack.kind}`, { at: tc(startUs), text: truncateBriefText(tack.label) })}
               left={at(startUs)}
               width={endUs === null ? null : width(startUs, endUs)}
+              edge={endUs === null
+                ? laneEdge(laneFraction(startUs, extentUs), widthPx, pointMarkHalfPx, POINT_MARK_EDGE_FALLBACK)
+                : undefined}
               seekUs={laneSeekUs(startUs, root)}
             />
           ))}
@@ -502,9 +520,9 @@ function Lanes({ root }: { root: CompositionSummary }) {
           <span id={seekHintId} hidden>{t("shell.lanes.change_seek_hint")}</span>
         </div>
         <SelectedRange root={root} at={at} width={width} />
-        <RangeBar root={root} extentUs={extentUs} at={at} width={width} />
-        <AgentPlayhead root={root} at={at} width={width} />
-        <UserPlayhead root={root} extentUs={extentUs} at={at} />
+        <RangeBar root={root} extentUs={extentUs} widthPx={widthPx} at={at} width={width} />
+        <AgentPlayhead root={root} extentUs={extentUs} widthPx={widthPx} at={at} width={width} />
+        <UserPlayhead root={root} extentUs={extentUs} widthPx={widthPx} at={at} />
       </div>
       {menu && <LaneContextMenu at={menu} onClose={() => setMenu(null)} />}
     </div>
@@ -543,17 +561,19 @@ interface MarkProps {
   left: string;
   /** A span's width, a percentage; null for a point mark. */
   width: string | null;
+  /** Edge alignment for point marks near the strip's left or right border. */
+  edge?: "start" | "end" | undefined;
   /** The frame a press seeks to. */
   seekUs: number;
 }
 
 /** A brief's mark or span: a press selects it, brings its card into view and
  *  seeks to it. */
-const BriefMark = memo(function BriefMark({ id, instance, tabStop, n, text, label, left, width, seekUs }: MarkProps & { n: number; text: string }) {
+const BriefMark = memo(function BriefMark({ id, instance, tabStop, n, text, label, left, width, edge, seekUs }: MarkProps & { n: number; text: string }) {
   const selected = useIsBriefSelected(id);
   const hovered = useIsBriefHovered(id);
   const item = useMemo<LaneItem>(() => ({ kind: "brief", id }), [id]);
-  const hover = useMarkHover(item, `${left} ${width}`);
+  const hover = useMarkHover(item, `${left} ${width} ${edge ?? ""}`);
   return (
     <button
       type="button"
@@ -562,6 +582,7 @@ const BriefMark = memo(function BriefMark({ id, instance, tabStop, n, text, labe
       data-testid="lane-brief"
       data-brief-id={id}
       data-instance={instance ?? undefined}
+      data-edge={edge}
       tabIndex={tabStop ? undefined : -1}
       className={width === null ? "screening-lane-brief is-mark" : "screening-lane-brief is-span"}
       aria-label={label}
@@ -590,11 +611,11 @@ const BriefMark = memo(function BriefMark({ id, instance, tabStop, n, text, labe
 
 /** An open tack's mark or span in its kind's look: a press selects it where
  *  the column lists it and seeks to it. */
-const TackMark = memo(function TackMark({ id, instance, tabStop, kind, label, left, width, seekUs }: MarkProps & { kind: TackKind }) {
+const TackMark = memo(function TackMark({ id, instance, tabStop, kind, label, left, width, edge, seekUs }: MarkProps & { kind: TackKind }) {
   const selected = useIsReviewFocused("tack", id);
   const hovered = useIsReviewHovered("tack", id);
   const item = useMemo<LaneItem>(() => ({ kind: "tack", id }), [id]);
-  const hover = useMarkHover(item, `${left} ${width}`);
+  const hover = useMarkHover(item, `${left} ${width} ${edge ?? ""}`);
   return (
     <button
       type="button"
@@ -603,6 +624,7 @@ const TackMark = memo(function TackMark({ id, instance, tabStop, kind, label, le
       data-testid="lane-tack"
       data-tack-id={id}
       data-instance={instance ?? undefined}
+      data-edge={edge}
       tabIndex={tabStop ? undefined : -1}
       data-kind={kind}
       data-selected={selected || undefined}
@@ -682,27 +704,6 @@ const ChangeMark = memo(function ChangeMark({ id, cls, historical, narrow, worde
   );
 });
 
-/** "+ Brief": opens the new-brief popover, which hangs from it. */
-function NewBriefButton() {
-  const { t } = useTranslation();
-  const binding = useEffectiveBindings("newBrief");
-  const key = binding ? resolveAccelerator(binding) : "";
-  const title = t("shell.new_brief.title");
-  return (
-    <button
-      type="button"
-      className="screening-new-brief"
-      {...{ [BRIEF_COMPOSER_ANCHOR_ATTR]: "" }}
-      aria-label={title}
-      title={key ? t("shell.new_brief.button_hint", { key }) : title}
-      onClick={() => openBriefComposer()}
-    >
-      <AppIcon icon={PlusIcon} size="caption" aria-hidden />
-      <span>{t("shell.new_brief.button")}</span>
-    </button>
-  );
-}
-
 /** A row's name with its icon, in the strip's left column. */
 function LaneHead({ icon, label }: { icon: LucideIcon; label: string }) {
   return (
@@ -716,25 +717,51 @@ function LaneHead({ icon, label }: { icon: LucideIcon; label: string }) {
 /** How long the range bar's copy button shows how the copy went. */
 const RANGE_BAR_OUTCOME_MS = 2000;
 
+/** Default edge fraction used before ResizeObserver measures the strip width. */
+const LANE_EDGE_FALLBACK = 0.12;
+/** Default edge fraction for compact point marks before measurement. */
+const POINT_MARK_EDGE_FALLBACK = 0.03;
+
 /** Near the strip's ends a label centred on its place would hang out of the
- *  strip: there it aligns to the place's inner side instead. */
-function laneEdge(fraction: number): "start" | "end" | undefined {
-  if (fraction < 0.12) return "start";
-  if (fraction > 0.88) return "end";
+ *  strip: there it aligns to the place's inner side instead. Uses the
+ *  measured pixel width once available, falling back to a fraction before the
+ *  first layout measurement. */
+function laneEdge(
+  fraction: number,
+  widthPx: number,
+  halfWidthPx: number,
+  fallbackFraction = LANE_EDGE_FALLBACK,
+): "start" | "end" | undefined {
+  const edge = widthPx > 0 ? Math.min(0.5, halfWidthPx / widthPx) : fallbackFraction;
+  if (fraction < edge) return "start";
+  if (fraction > 1 - edge) return "end";
   return undefined;
+}
+
+/** A right-hanging mark (marker flag) only needs flipping near the right edge. */
+function laneEndEdge(
+  fraction: number,
+  widthPx: number,
+  rightExtentPx: number,
+  fallbackFraction = POINT_MARK_EDGE_FALLBACK,
+): "end" | undefined {
+  const edge = widthPx > 0 ? Math.min(1, rightExtentPx / widthPx) : fallbackFraction;
+  return fraction > 1 - edge ? "end" : undefined;
 }
 
 /** Over the dragged range: write a brief for it, or copy it for the agent,
  *  without the right-click menu. Hangs over the ruler at the range's middle. */
 function RangeBar({
-  root, extentUs, at, width,
+  root, extentUs, widthPx, at, width,
 }: {
   root: CompositionSummary;
   extentUs: number;
+  widthPx: number;
   at: (us: number) => string;
   width: (a: number, b: number) => string;
 }) {
   const { t } = useTranslation();
+  useUiScale();
   const range = useScreeningRange((s) => (s.range?.composition_id === root.id ? s.range : null));
   const [outcome, setOutcome] = useState<"copied" | "failed" | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -747,12 +774,38 @@ function RangeBar({
     setOutcome(next);
     timer.current = setTimeout(() => setOutcome(null), RANGE_BAR_OUTCOME_MS);
   };
-  const mid = (laneFraction(range.t_us, extentUs) + laneFraction(range.end_t_us, extentUs)) / 2;
+  const startFrac = laneFraction(range.t_us, extentUs);
+  const endFrac = laneFraction(range.end_t_us, extentUs);
+  const mid = (startFrac + endFrac) / 2;
+  const barWidthPx = uiPixels(UI_METRICS.screening.rangeBarWidth);
+  const edgeInsetPx = uiPixels(UI_METRICS.screening.edgeInset);
+  const halfBarPx = Math.ceil(barWidthPx / 2) + edgeInsetPx;
+  const edge = laneEdge(mid, widthPx, halfBarPx);
+
+  // Keep the bar inside the clipped card even when a narrow strip cannot fit
+  // it hanging off the range's start or end edge.
+  let anchorStyle: { left: string; width: string } = {
+    left: at(range.t_us),
+    width: width(range.t_us, range.end_t_us),
+  };
+  let effectiveEdge = edge;
+  if (widthPx > 0) {
+    if (widthPx <= barWidthPx + edgeInsetPx * 2) {
+      anchorStyle = { left: "0%", width: "100%" };
+      effectiveEdge = undefined;
+    } else if (edge === "start" && startFrac * widthPx + barWidthPx + edgeInsetPx > widthPx) {
+      anchorStyle = { left: "0%", width: "100%" };
+      effectiveEdge = "end";
+    } else if (edge === "end" && endFrac * widthPx - barWidthPx - edgeInsetPx < 0) {
+      anchorStyle = { left: "0%", width: "100%" };
+      effectiveEdge = "start";
+    }
+  }
   return (
     <span
       className="screening-lane-range-bar-anchor"
-      data-edge={laneEdge(mid)}
-      style={{ left: at(range.t_us), width: width(range.t_us, range.end_t_us) }}
+      data-edge={effectiveEdge}
+      style={anchorStyle}
     >
       <span className="screening-lane-range-bar" role="toolbar" aria-label={t("shell.lanes.range_bar.label")} {...markProps}>
         <button type="button" onClick={() => openBriefComposer({ anchor: "range" })}>
@@ -790,11 +843,12 @@ function useWidth(ref: { current: HTMLElement | null }): number {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    setW(Math.round(el.getBoundingClientRect().width));
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) setW(Math.round(e.contentRect.width));
     });
     ro.observe(el);
-    setW(Math.round(el.getBoundingClientRect().width));
     return () => ro.disconnect();
   }, [ref]);
   return w;
@@ -859,9 +913,18 @@ function SelectedRange({
 
 /** The user's playhead with the film's timecode over the ruler: a leaf on
  *  the frame-rate subscription. */
-function UserPlayhead({ root, extentUs, at }: { root: CompositionSummary; extentUs: number; at: (us: number) => string }) {
+function UserPlayhead({
+  root, extentUs, widthPx, at,
+}: {
+  root: CompositionSummary;
+  extentUs: number;
+  widthPx: number;
+  at: (us: number) => string;
+}) {
   const { t } = useTranslation();
+  useUiScale();
   const timeUs = usePlayheadStore((s) => s.timeUs);
+  const halfPx = uiPixels(UI_METRICS.screening.playheadTagHalfWidth);
   return (
     <span
       data-testid="screening-playhead"
@@ -871,7 +934,11 @@ function UserPlayhead({ root, extentUs, at }: { root: CompositionSummary; extent
       role="img"
       style={{ left: at(timeUs) }}
     >
-      <span className="screening-lane-playhead-tc" data-edge={laneEdge(laneFraction(timeUs, extentUs))} aria-hidden="true">
+      <span
+        className="screening-lane-playhead-tc"
+        data-edge={laneEdge(laneFraction(timeUs, extentUs), widthPx, halfPx)}
+        aria-hidden="true"
+      >
         {formatTimecode(timeUs, root.fps_num, root.fps_den)}
       </span>
     </span>
@@ -881,19 +948,23 @@ function UserPlayhead({ root, extentUs, at }: { root: CompositionSummary; extent
 /** The agent's playhead and focus span on the root (ADR 0167): `working`
  *  full, `viewing` dimmed, `idle` not drawn. */
 function AgentPlayhead({
-  root, at, width,
+  root, extentUs, widthPx, at, width,
 }: {
   root: CompositionSummary;
+  extentUs: number;
+  widthPx: number;
   at: (us: number) => string;
   width: (a: number, b: number) => string;
 }) {
   const { t } = useTranslation();
+  useUiScale();
   const presence = useAgentPresence();
   const summary = useProjectStore((s) => s.summary);
   const place = presence?.place ?? null;
   const mark = useMemo(() => presenceMarkOn(summary, root.id, place), [summary, root.id, place]);
   if (presence === null || presence.state === "idle" || mark === null) return null;
   const name = mark.others > 0 ? `${presence.client} +${mark.others}` : presence.client;
+  const halfPx = uiPixels(UI_METRICS.screening.agentTagHalfWidth);
   return (
     <>
       {mark.t_end_us !== undefined && (
@@ -913,7 +984,13 @@ function AgentPlayhead({
         style={{ left: at(mark.t_us) }}
       >
         <span className="agent-playhead-line" />
-        <span className="screening-lane-agent-tag" aria-hidden="true">{name}</span>
+        <span
+          className="screening-lane-agent-tag"
+          data-edge={laneEdge(laneFraction(mark.t_us, extentUs), widthPx, halfPx)}
+          aria-hidden="true"
+        >
+          {name}
+        </span>
       </span>
     </>
   );

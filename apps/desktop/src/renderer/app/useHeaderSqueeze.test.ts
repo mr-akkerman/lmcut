@@ -10,9 +10,14 @@ describe("header squeeze steps", () => {
     }
   });
 
-  it("the project name gives way before the mode labels, and the language toggle last", () => {
+  it("trims agent pill details, then action labels, then tight mode last, with no retired steps", () => {
     const order = [...HEADER_SQUEEZE_STEPS];
-    expect(order.indexOf("name")).toBeLessThan(order.indexOf("modes"));
+    expect(order).not.toContain("modes");
+    expect(order).not.toContain("brand");
+    expect(order).not.toContain("chevrons");
+    expect(order).not.toContain("name");
+    expect(order.indexOf("pill")).toBeLessThan(order.indexOf("labels"));
+    expect(order.indexOf("labels")).toBeLessThan(order.indexOf("tight"));
     expect(order.at(-1)).toBe("tight");
   });
 });

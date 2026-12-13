@@ -1,8 +1,9 @@
-// The new-brief popover (ADR 0165, ADR 0169): N opens it on the frame under
-// the playhead, Place writes the brief there — it shows on the lane strip and
-// on the player, selected — and Esc closes the popover without placing.
-// Choosing Point with none set arms the player: a click on the frame sets it
-// while the popover stays open.
+// Directing's inline brief bar and Editing's brief popover (ADR 0165, ADR 0169,
+// ADR 0170): in Directing, N focuses the persistent bar below the lane strip on
+// the frame under the playhead, Place writes the brief there — it shows on the
+// lane strip and on the player, selected — and Esc leaves the bar without
+// placing. Choosing Point from the place pill arms the player: a click on the
+// frame sets it and focuses the input. In Editing, N opens the floating popover.
 import { expect, test } from '@playwright/test'
 
 import { invokeCmd, launchApp, newProject, rootSummary, tmpDir } from './helpers/driver'
@@ -12,7 +13,7 @@ const RED = { r: 200, g: 40, b: 40, a: 255 }
 
 interface Root { root_id: string; tracks: Array<{ id: string; role?: string | null }> }
 
-test('N places a frame brief that shows on the lanes and the player', async () => {
+test('N focuses Directing inline brief bar and places a frame brief; Editing keeps the popover', async () => {
   const { app, page } = await launchApp()
   try {
     await newProject(page, { parentFolder: tmpDir('lmcut-brief-popover-'), name: 'brief-popover', canvas: CANVAS })
@@ -22,23 +23,26 @@ test('N places a frame brief that shows on the lanes and the player', async () =
 
     await page.getByRole('button', { name: 'Directing', exact: true }).click()
     const lanes = page.getByRole('region', { name: 'Lanes' })
-    await expect(lanes.getByRole('button', { name: 'New brief' })).toBeVisible()
+    const bar = page.getByTestId('screening-brief-bar')
+    const place = bar.getByTestId('screening-brief-place')
+    const input = bar.getByTestId('screening-brief-input')
+    await expect(bar).toBeVisible()
+    await expect(place).toHaveAttribute('data-place-kind', 'frame')
 
-    // Esc closes the popover and places nothing.
+    // N focuses the inline bar without opening Editing's popover; Esc blurs
+    // without placing anything.
     await page.keyboard.press('n')
-    const popover = page.getByTestId('brief-composer')
-    await expect(popover).toBeVisible()
+    await expect(page.getByTestId('brief-composer')).toHaveCount(0)
+    await expect(input).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(popover).toHaveCount(0)
+    await expect(input).not.toBeFocused()
 
     await page.keyboard.press('n')
-    await expect(popover).toBeVisible()
-    await expect(popover.getByRole('radio', { name: /^Frame/ })).toHaveAttribute('aria-checked', 'true')
-    const text = popover.getByRole('textbox', { name: 'Brief text' })
-    await expect(text).toBeFocused()
-    await text.fill('Warm up the colour here')
-    await popover.getByRole('button', { name: 'Place' }).click()
-    await expect(popover).toHaveCount(0)
+    await expect(input).toBeFocused()
+    await input.fill('Warm up the colour here')
+    await bar.getByTestId('screening-brief-submit').click()
+    await expect(input).toHaveValue('')
+    await expect(input).not.toBeFocused()
 
     const mark = lanes.getByRole('group', { name: 'Briefs' }).getByRole('button', { name: /^Brief 1 at .*: Warm up the colour here$/ })
     await expect(mark).toBeVisible()
@@ -51,12 +55,21 @@ test('N places a frame brief that shows on the lanes and the player', async () =
     expect(briefs.map((b) => [b.text, b.place.kind, b.place.composition_id])).toEqual([
       ['Warm up the colour here', 'frame', root.root_id],
     ])
+
+    // Editing keeps the floating popover on N.
+    await page.getByRole('button', { name: 'Editing', exact: true }).click()
+    await expect(page.locator('.editing-shell')).toBeVisible()
+    await page.keyboard.press('n')
+    const popover = page.getByTestId('brief-composer')
+    await expect(popover).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
   } finally {
     await app.close()
   }
 })
 
-test('Point arms the player, and the click on the frame places a point brief', async () => {
+test('Point from the place pill arms the player, and clicking the frame places a point brief', async () => {
   const { app, page } = await launchApp()
   try {
     await newProject(page, { parentFolder: tmpDir('lmcut-brief-point-'), name: 'brief-point', canvas: CANVAS })
@@ -65,26 +78,28 @@ test('Point arms the player, and the click on the frame places a point brief', a
     await invokeCmd(page, 'add_color_layer', { trackId: aRoll.id, tStartUs: 0, durationUs: 2_000_000, color: RED })
 
     await page.getByRole('button', { name: 'Directing', exact: true }).click()
-    await page.getByRole('region', { name: 'Lanes' }).getByRole('button', { name: 'New brief' }).click()
-    const popover = page.getByTestId('brief-composer')
-    await expect(popover).toBeVisible()
-    const point = popover.getByRole('radio', { name: /^Point/ })
-    await point.click()
-    await expect(point).toContainText('Click the frame on the player to set the point.')
-    await expect(popover.getByRole('button', { name: 'Place' })).toBeDisabled()
+    const bar = page.getByTestId('screening-brief-bar')
+    const place = bar.getByTestId('screening-brief-place')
+    const input = bar.getByTestId('screening-brief-input')
+    await expect(bar).toBeVisible()
+
+    await place.click()
+    await page.getByTestId('screening-brief-place-point').click()
+    await expect(bar.getByTestId('screening-brief-picking')).toContainText('Click the frame on the player to set the point.')
+    await expect(bar.getByTestId('screening-brief-submit')).toBeDisabled()
 
     // Inside the frame whatever the letterbox: near the canvas centre.
     const box = (await page.locator('.screening-player canvas').first().boundingBox())!
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-    await expect(popover).toBeVisible()
-    // By test id: the open popover hides the page around it from the
-    // accessibility tree.
     await expect(page.getByTestId('brief-pin-pending')).toBeVisible()
-    await expect(point).not.toContainText('Click the frame')
+    await expect(bar.getByTestId('screening-brief-picking')).toHaveCount(0)
+    await expect(place).toHaveAttribute('data-place-kind', 'point')
+    await expect(input).toBeFocused()
 
-    await popover.getByRole('textbox', { name: 'Brief text' }).fill('Blur this logo')
-    await popover.getByRole('button', { name: 'Place' }).click()
-    await expect(popover).toHaveCount(0)
+    await input.fill('Blur this logo')
+    await bar.getByTestId('screening-brief-submit').click()
+    await expect(input).toHaveValue('')
+
     const pin = page.getByRole('button', { name: 'Brief 1: Blur this logo' })
     await expect(pin).toBeVisible()
     await expect(pin).toHaveAttribute('aria-pressed', 'true')

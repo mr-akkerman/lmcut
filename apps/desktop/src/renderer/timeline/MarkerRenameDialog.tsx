@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { AppDialog } from "../components/AppDialog";
 import { AppInput } from "../components/AppInput";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
 import { tryMutate } from "../errors/tryMutate";
 import { renameMarker } from "../ipc";
 import { currentOpenComposition } from "../state/projectStore";
@@ -24,6 +25,7 @@ import {
 export function MarkerRenameDialog() {
   const { t } = useTranslation();
   const markerId = useMarkerRenamePromptStore((s) => s.markerId);
+  const inputId = useId();
   const [label, setLabel] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -66,38 +68,56 @@ export function MarkerRenameDialog() {
     <AppDialog
       title={t("marker_rename.title")}
       onClose={saving ? undefined : closeMarkerRenamePrompt}
-      panelClassName="new-project-panel"
+      panelClassName="settings-panel settings-panel--dialog marker-rename-dialog"
     >
-      <label className="new-project-row">
-        <span>{t("marker_rename.label")}</span>
-        <AppInput
-          value={label}
-          placeholder={t("marker_rename.placeholder")}
-          ariaLabel={t("marker_rename.label")}
-          onValueChange={setLabel}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && canConfirm) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-          spellCheck={false}
-          autoFocus
-        />
-      </label>
-      <footer className="new-project-actions">
-        <Button size="lg" disabled={saving} onClick={closeMarkerRenamePrompt}>
-          {t("marker_rename.cancel")}
-        </Button>
-        <Button
-          variant="default"
-          size="lg"
-          disabled={!canConfirm}
-          onClick={() => void submit()}
-        >
-          {t("marker_rename.confirm")}
-        </Button>
-      </footer>
+      <form
+        className="dialog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="settings-body dialog-body">
+          <CardGroup>
+            <CardGroupRow
+              stacked
+              label={t("marker_rename.label")}
+              htmlFor={inputId}
+            >
+              <AppInput
+                id={inputId}
+                value={label}
+                placeholder={t("marker_rename.placeholder")}
+                ariaLabel={t("marker_rename.label")}
+                disabled={saving}
+                onValueChange={setLabel}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && canConfirm) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+                spellCheck={false}
+                autoFocus
+              />
+            </CardGroupRow>
+          </CardGroup>
+        </div>
+        <footer className="dialog-footer">
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            disabled={saving}
+            onClick={closeMarkerRenamePrompt}
+          >
+            {t("marker_rename.cancel")}
+          </Button>
+          <Button type="submit" variant="default" size="lg" disabled={!canConfirm}>
+            {t("marker_rename.confirm")}
+          </Button>
+        </footer>
+      </form>
     </AppDialog>
   );
 }

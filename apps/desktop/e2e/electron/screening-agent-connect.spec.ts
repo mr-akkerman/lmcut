@@ -1,7 +1,7 @@
-// With no agent connected, Screening offers connecting one over its Briefs
-// tab and opens the connection settings; Settings lists Agent right after
-// General; the header's "Copy link for the agent" puts the pointer for the
-// place the user is looking at on the OS clipboard.
+// With no agent connected, Screening offers connecting one through the agent
+// pill popover into Settings → Agent; Settings groups pages with Agent first
+// in Capabilities; the header's "Copy link for the agent" puts the pointer for
+// the place the user is looking at on the OS clipboard.
 import { expect, test } from '@playwright/test'
 
 import { parsePointer } from '../../src/shared/pointer'
@@ -12,14 +12,23 @@ const RED = { r: 200, g: 40, b: 40, a: 255 }
 
 interface Root { project_id: string; root_id: string; tracks: Array<{ id: string; role?: string | null }> }
 
-test('Settings lists Agent right after General', async () => {
+test('Settings groups sidebar pages with Agent first in capabilities', async () => {
   const { app, page } = await launchApp()
   try {
     await page.locator('.startup-settings-toggle').click()
-    const tabs = page.locator('.settings-nav-item')
-    await expect(tabs.first()).toBeVisible()
-    const ids = await tabs.evaluateAll(nodes => nodes.map(node => node.id))
-    expect(ids.slice(0, 2)).toEqual(['settings-tab-general', 'settings-tab-agent'])
+    const appTabs = page.locator('.settings-sidebar [data-settings-group="app"] [role="tab"]')
+    const capabilityTabs = page.locator('.settings-sidebar [data-settings-group="capabilities"] [role="tab"]')
+    await expect(appTabs.first()).toBeVisible()
+    expect(await appTabs.evaluateAll(nodes => nodes.map(node => node.id))).toEqual([
+      'settings-tab-general',
+      'settings-tab-keyboard',
+      'settings-tab-performance',
+    ])
+    expect(await capabilityTabs.evaluateAll(nodes => nodes.map(node => node.id))).toEqual([
+      'settings-tab-agent',
+      'settings-tab-speech',
+      'settings-tab-vlm',
+    ])
   } finally {
     await app.close()
   }
@@ -37,14 +46,19 @@ test('Screening offers connecting an agent, and the header copies a link to the 
     })
 
     await page.getByRole('button', { name: 'Directing', exact: true }).click()
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Briefs' }).click()
+    await page.getByRole('tablist', { name: 'Briefs, versions and activity' }).getByRole('tab', { name: 'Briefs' }).click()
 
-    // No client has registered: the column says so above the briefs.
-    const connect = page.getByTestId('screening-agent-connect')
+    // No client has registered: the column omits the old banner and the
+    // header's agent pill popover offers connecting one via Settings → Agent.
+    await expect(page.getByTestId('screening-agent-connect')).toHaveCount(0)
+    await page.getByTestId('agent-pill').click()
+    const connect = page.getByTestId('agent-popover-not-connected')
     await expect(connect).toContainText('No agent connected')
     await connect.getByRole('button', { name: 'Connect an agent…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Agent connection settings' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await expect(dialog).toBeVisible()
+    await expect(dialog.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByTestId('agent-status-section')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
 

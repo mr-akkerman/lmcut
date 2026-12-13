@@ -484,6 +484,9 @@ export interface LmcutApi {
     /** The saved layout preset when main created this window (see
      *  shared/layout-theme.ts); null when main did not pass one. */
     launchLayoutTheme: import('./layout-theme').LayoutTheme | null
+    /** Whether the floating sidebar was collapsed in `shell.json` when main
+     *  created this window (see shared/shell.ts); null when main did not pass it. */
+    launchSidebarCollapsed?: boolean | null
     /** The Motif tuning main resolved for this run (see
      *  shared/motifs/tuning.ts); null when main did not pass it. */
     motifTuning: import('./motifs/tuning').ResolvedMotifTuning | null

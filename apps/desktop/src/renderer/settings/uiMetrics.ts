@@ -110,4 +110,22 @@ export const UI_METRICS = {
     anchorArm: 9,
     anchorHitRadius: 11,
   },
+
+  /** Screening's lane strip overlays and point marks: pixel budgets used to
+   *  flip labels inward before they clip against the clipped card's edges. */
+  screening: {
+    /** Right-edge clearance so ruler overlays clear `--radius-card`. */
+    edgeInset: 5,
+    /** Full width budget for `RangeBar` across locales, before edge clearance. */
+    rangeBarWidth: 248,
+    /** Half-width of the user playhead timecode pill plus edge clearance. */
+    playheadTagHalfWidth: 48,
+    /** Half-width of the capped agent presence tag (`max-width: 160 * --ui-px`)
+     *  plus edge clearance. */
+    agentTagHalfWidth: 85,
+    /** Half-width of a circular brief pin or tack point mark plus ring slack. */
+    pointMarkHalfWidth: 12,
+    /** Width of a point marker's flag extending right of its pole. */
+    markerFlagWidth: 10,
+  },
 } as const;

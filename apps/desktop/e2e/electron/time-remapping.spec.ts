@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
-import { launchApp, newProject, tmpDir, importAndPlaceMedia, invokeCmd, summary, driveExport } from './helpers/driver';
+import { launchApp, newProject, openInspectorTab, tmpDir, importAndPlaceMedia, invokeCmd, summary, driveExport } from './helpers/driver';
 
 const media = path.resolve(process.env.LMCUT_TEST_MEDIA || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/media'), 'test_tones_10s.m4a');
 
@@ -17,6 +17,7 @@ test('time remapping: Timing UI, undo, nested audio preparation and export', asy
     const layer = async () => (await summary(page)).tracks.flatMap(t => t.layers).find(l => l.id === layerId)!;
     const before = await layer();
     await page.evaluate(id => (window as any).__lmcutTest.revealLayer({ layerId: id }), layerId);
+    await openInspectorTab(page, 'Time');
     await page.getByRole('button', { name: 'Speed', exact: true }).click();
     const rate = page.getByRole('textbox', { name: 'Speed', exact: true });
     await expect(rate).toBeVisible();
@@ -69,7 +70,11 @@ test('nested video rates produce the same exported frames as the equivalent flat
     const baseline = path.join(folder, 'flat.mp4');
     const nested = path.join(folder, 'nested.mp4');
     const run = async (outputAbsPath: string) => {
-      const result = await driveExport(page, { outputAbsPath, settings: { includeVideo: true, includeAudio: false } }, { hook: 'exportTimeline' });
+      // LANDMINE: encode both legs in software — macOS VideoToolbox produces
+      // different bitstreams for identical frames while other parallel encode
+      // sessions share the hardware (SSIM 0.92–0.97 vs 1.0 alone), so `auto`
+      // compares encoder load instead of the retimed composite.
+      const result = await driveExport(page, { outputAbsPath, settings: { includeVideo: true, includeAudio: false, hwAccel: 'software' } }, { hook: 'exportTimeline' });
       expect(result.done.ok, JSON.stringify(result)).toBe(true);
     };
     await run(baseline);

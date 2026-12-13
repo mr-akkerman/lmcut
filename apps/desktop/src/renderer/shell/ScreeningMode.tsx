@@ -1,72 +1,102 @@
-// Screening («Режиссура», UI word Directing; ADR 0169): the player, the lane strip under it and a
-// right column with Briefs, Versions and Activity. One fixed layout owned by
-// this file; the App frame around it owns the header, the dialogs and the
-// status bar.
+// Screening («Режиссура», UI word Directing; ADR 0169, ADR 0170): the rounded
+// player with its transport row (`ScreeningTransport`), the single-card lane
+// strip under it (`ScreeningLanes`), the persistent inline brief bar below the
+// strip and the collapsible right panel with Briefs, Versions and Activity pill
+// tabs (`RightPanel`). One fixed layout owned by this file; the App frame
+// around it owns the floating sidebar, the header, the dialogs and the status
+// bar.
 //
 // The player is THE player surface while Screening is up: the Editing preview
 // is unmounted with Editing, so there is still one decode session. It shows
 // the root and the brief marks (`PreviewSurface`'s `screening`), with the
-// film's timecode under it (`ScreeningTimecode`); the lane strip is
-// `ScreeningLanes`, the Briefs tab `BriefColumn`, the Versions tab
-// `VersionsColumn`. With no agent connected, Briefs and Versions open on the
-// way to connect one: a brief waits for an agent that is not there.
-import { forwardRef, useLayoutEffect, useRef, type ForwardedRef, type KeyboardEvent } from 'react'
+// transport row and film timecode under it (`ScreeningTransport`,
+// `ScreeningTimecode`); the lane strip is `ScreeningLanes`, the Briefs tab
+// `BriefColumn`, the Versions tab `VersionsColumn`. MCP connection status,
+// Unlock undo, End session and "Connect an agent" live in the header's agent
+// pill popover and Settings → Agent (ADR 0169, ADR 0170).
+import { forwardRef, useLayoutEffect, useMemo, useRef, type ForwardedRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { PillTabItem } from '../components/PillTabs'
 import { Button } from '../components/ui/button'
 import { PreviewSurface, type PreviewSurfaceHandle } from '../preview/PreviewSurface'
 import { AgentPanel } from '../agent/AgentPanel'
 import { AgentConnectBanner } from '../agent/AgentConnectHint'
+import { useAgentActivity } from '../agent/activityStore'
+import { useUnreviewedCount } from '../agent/reviewStore'
 import { BriefColumn } from './BriefColumn'
+import { RightPanel } from './RightPanel'
+import { ScreeningBriefBar } from './ScreeningBriefBar'
 import { ScreeningLanes } from './ScreeningLanes'
-import { ScreeningTimecode } from './ScreeningTimecode'
+import { ScreeningReviewFooter } from './ScreeningReviewFooter'
+import { ScreeningTransport } from './ScreeningTransport'
 import { VersionsColumn } from './VersionsColumn'
-import { SCREENING_ZONE_BOUNDS, SCREENING_ZONES } from './screeningLayoutModel'
+import { SCREENING_COMPOSER_HEIGHT, SCREENING_ZONE_BOUNDS, SCREENING_ZONES } from './screeningLayoutModel'
 import { SPLITTER_THICKNESS } from './editingLayoutModel'
 import { Splitter, useRoom, useZone } from './ZoneSplitter'
 import { bumpPreviewLayoutEpoch } from '../preview/layoutRectCache'
 import { useUiScale } from '../settings/layoutTheme'
-import { SCREENING_TABPANEL_ID, SCREENING_TABS, setScreeningTab, setShellMode, useShell } from './shellStore'
+import {
+  SCREENING_RIGHT_PANEL_ZONE,
+  SCREENING_TABPANEL_ID,
+  SCREENING_TABS,
+  setRightPanelCollapsed,
+  setScreeningTab,
+  setShellMode,
+  useRightPanelCollapsed,
+  useShell,
+  type ScreeningTab,
+} from './shellStore'
 
 interface ScreeningModeProps {
   hasContent: boolean
   /** The session's decodability verdict, as the Editing preview gets it: the
    *  one player must pick the same source for a clip in either mode. */
   previewDecodableOf?: (mediaId: string) => boolean
+  /** Render MCP status and "Connect an agent" controls inside the column.
+   *  `App` passes `false` because the header's agent pill popover and
+   *  Settings → Agent own them (ADR 0169, ADR 0170). */
+  showAgentConnectionChrome?: boolean
 }
 
 export const ScreeningMode = forwardRef(function ScreeningMode(
-  { hasContent, previewDecodableOf }: ScreeningModeProps,
+  { hasContent, previewDecodableOf, showAgentConnectionChrome = true }: ScreeningModeProps,
   previewRef: ForwardedRef<PreviewSurfaceHandle>,
 ) {
   const { t } = useTranslation()
   const tab = useShell(s => s.screeningTab)
+  const agentTab = useAgentActivity(s => s.tab)
+  const unreviewed = useUnreviewedCount()
+  const columnCollapsed = useRightPanelCollapsed(SCREENING_RIGHT_PANEL_ZONE)
   const scale = useUiScale()
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const composerRef = useRef<HTMLDivElement | null>(null)
   const room = useRoom(rootRef, scale)
-  // The splitter's own row is not room either zone can take.
-  const lanes = useZone(SCREENING_ZONES.lanes, SCREENING_ZONE_BOUNDS.lanes, Math.max(0, room.height - SPLITTER_THICKNESS))
-  // The player's overlays read a cached canvas box; the strip moving is a
-  // relayout no observer on the canvas sees by itself.
+  const composerRoom = useRoom(composerRef, scale)
+  const composerHeight = composerRoom.height > 0 ? composerRoom.height : SCREENING_COMPOSER_HEIGHT
+  // The splitter and the inline brief bar take fixed rows neither the player
+  // nor the lane strip can claim.
+  const lanes = useZone(
+    SCREENING_ZONES.lanes,
+    SCREENING_ZONE_BOUNDS.lanes,
+    Math.max(0, room.height - SPLITTER_THICKNESS - composerHeight),
+  )
+  const tabs = useMemo<readonly PillTabItem<ScreeningTab>[]>(
+    () => SCREENING_TABS.map(id => ({ value: id, label: t(`shell.tab.${id}`) })),
+    [t],
+  )
+  // The player's overlays read a cached canvas box; the strip resizing, the
+  // composer changing height, the right panel collapsing/expanding, the stage
+  // resizing, or the transport row mounting/unmounting is a relayout no canvas
+  // observer catches ahead of the next frame.
   useLayoutEffect(() => {
     bumpPreviewLayoutEpoch()
-  }, [lanes.size, scale])
-  // Arrow keys walk the tabs (WAI-ARIA tabs pattern, automatic activation).
-  // Stopped here so the window's ←/→ frame seek does not also fire.
-  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-    if (step === 0 || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return
-    event.preventDefault()
-    event.stopPropagation()
-    const next = SCREENING_TABS[(SCREENING_TABS.indexOf(tab) + step + SCREENING_TABS.length) % SCREENING_TABS.length]!
-    setScreeningTab(next)
-    document.getElementById(`screening-tab-${next}`)?.focus()
-  }
+  }, [lanes.size, scale, columnCollapsed, composerHeight, room.width, room.height, hasContent])
   return (
     <div
       ref={rootRef}
       className="screening-shell"
       data-shell-mode="screening"
-      style={{ gridTemplateRows: `minmax(0, 1fr) auto ${lanes.size * scale}px` }}
+      style={{ gridTemplateRows: `minmax(0, 1fr) auto ${lanes.size * scale}px auto` }}
     >
       <section className="screening-player" aria-label={t('shell.zone.player')}>
         <div id="video-surface" className="video-surface">
@@ -78,7 +108,7 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
             {...(previewDecodableOf ? { previewDecodableOf } : {})}
           />
         </div>
-        {hasContent && <ScreeningTimecode />}
+        {hasContent && <ScreeningTransport hasContent={hasContent} />}
       </section>
       <div className="screening-lanes-splitter">
         <Splitter zone={lanes} axis="y" label={t('shell.zone.lanes_splitter')} />
@@ -86,41 +116,44 @@ export const ScreeningMode = forwardRef(function ScreeningMode(
       <section className="screening-lanes" aria-label={t('shell.zone.lanes')}>
         <ScreeningLanes />
       </section>
-      <aside className="screening-column" aria-label={t('shell.zone.column')}>
-        <div className="screening-tabs" role="tablist" aria-label={t('shell.zone.column')} onKeyDown={onTabKey}>
-          {SCREENING_TABS.map(id => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`screening-tab-${id}`}
-              className="screening-tab"
-              aria-selected={tab === id}
-              aria-controls={SCREENING_TABPANEL_ID}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => setScreeningTab(id)}
-            >
-              {t(`shell.tab.${id}`)}
-            </button>
-          ))}
-        </div>
-        <div
-          id={SCREENING_TABPANEL_ID}
-          className="screening-tabpanel"
-          role="tabpanel"
-          // A Tab stop of its own (WAI-ARIA tabs): a panel whose first content
-          // is text, or an empty one, is otherwise skipped from the tab list.
-          tabIndex={0}
-          aria-labelledby={`screening-tab-${tab}`}
-        >
-          {/* After the panel's own Tab stop, so Tab still reaches the tabs
-              first; the Activity tab says the same in the agent panel. */}
-          {tab !== 'activity' && <AgentConnectBanner hintKey="shell.connect.hint" className="screening-connect" testId="screening-agent-connect" />}
-          {tab === 'briefs' && <BriefColumn />}
-          {tab === 'versions' && <VersionsColumn />}
-          {tab === 'activity' && <AgentPanel />}
-        </div>
-      </aside>
+      <div ref={composerRef} className="screening-composer-slot">
+        <ScreeningBriefBar hasContent={hasContent} />
+      </div>
+      <RightPanel<ScreeningTab>
+        className="screening-column"
+        data-testid="screening-column"
+        title={t('shell.tab.briefs')}
+        ariaLabel={t('shell.zone.column')}
+        tabs={tabs}
+        activeTab={tab}
+        onTabChange={setScreeningTab}
+        tabsLabel={t('shell.zone.column')}
+        tabsIdPrefix="screening"
+        tabPanelId={SCREENING_TABPANEL_ID}
+        bodyScrolls={false}
+        bodyClassName="screening-tabpanel"
+        footer={
+          unreviewed > 0 ? (
+            <ScreeningReviewFooter
+              showStaleNotice={!(tab === 'activity' && agentTab === 'changes')}
+            />
+          ) : undefined
+        }
+        collapsed={columnCollapsed}
+        onCollapsedChange={next => setRightPanelCollapsed(SCREENING_RIGHT_PANEL_ZONE, next)}
+      >
+        {showAgentConnectionChrome && tab !== 'activity' && (
+          <AgentConnectBanner hintKey="shell.connect.hint" className="screening-connect" testId="screening-agent-connect" />
+        )}
+        {tab === 'briefs' && <BriefColumn />}
+        {tab === 'versions' && <VersionsColumn />}
+        {tab === 'activity' && (
+          <AgentPanel
+            showReviewActions={false}
+            showConnectionChrome={showAgentConnectionChrome}
+          />
+        )}
+      </RightPanel>
     </div>
   )
 })

@@ -1,12 +1,55 @@
-// Pure config for secondary BrowserWindows (Performance Monitor, Render & Play).
-// Kept electron-free (operates on plain options, returns a plain object) so it's
-// unit-testable without launching a BrowserWindow — same rule as metrics.ts.
+// Pure chrome config for Electron BrowserWindows (main window and secondary
+// windows such as Performance Monitor and Render & Play). Kept electron-free
+// (operates on plain options, returns plain objects) so it's unit-testable
+// without launching a BrowserWindow — same rule as metrics.ts.
 //
 // LANDMINE: a secondary window with NO frame and NO custom titlebar has no bar —
-// un-movable and un-closable. So the default here is DECORATED (native OS frame).
-// A window may pass `decorations: false` ONLY if its renderer draws its own
-// titlebar + <WindowControls/> (the Performance Monitor does, matching the MAIN
-// window's frameless self-drawn caption — see index.ts / WindowControls.tsx).
+// un-movable and un-closable. So the default for secondary windows is DECORATED
+// (native OS frame). A secondary window may pass `decorations: false` ONLY if
+// its renderer draws its own titlebar + <WindowControls/> (the Performance
+// Monitor does, matching the MAIN window's frameless self-drawn caption — see
+// index.ts / WindowControls.tsx).
+
+export interface MainWindowChromeConfig {
+  // Windows/Linux: frameless window with self-drawn caption buttons. Omitted on
+  // macOS so the native window frame and traffic lights stay intact.
+  frame?: false
+  // macOS only: hides the native titlebar while keeping traffic lights and
+  // native fullscreen capability (`fullscreenable: true` in index.ts).
+  titleBarStyle?: 'hidden'
+  trafficLightPosition?: { x: number; y: number }
+  // Publishes the traffic-light geometry to CSS as env(titlebar-area-*) so the
+  // floating sidebar top bar, collapsed rail, and startup strip clear the
+  // buttons in lockstep with native fullscreen transitions. macOS only — on
+  // Windows this flag paints OS caption buttons over <WindowControls/>.
+  titleBarOverlay?: true
+}
+
+// Native macOS traffic-light placement inside the floating sidebar's top bar
+// (ADR 0170).
+//   • x = 20: the floating sidebar sits 8px from the window edge with a 1px
+//     border (inner edge at 9px) and 12px corner radius, so x=20 gives clean
+//     clearance inside the card while keeping the ~52px button cluster compact
+//     enough to fit inside the collapsed icon rail.
+//   • y = 17: macOS traffic lights occupy a 14px-tall band starting at y, and
+//     Chromium publishes env(titlebar-area-height) as 2y + 14. Matching
+//     --app-chrome-height (48px in renderer/app.css) yields y = (48 - 14) / 2,
+//     centering the buttons vertically in both the sidebar top bar and the
+//     content header (guarded by windowConfig.test.ts and e2e window-chrome).
+export const MAIN_TRAFFIC_LIGHT_POSITION = { x: 20, y: 17 } as const
+
+export function mainWindowChromeConfig(
+  platform: NodeJS.Platform = process.platform,
+): MainWindowChromeConfig {
+  if (platform === 'darwin') {
+    return {
+      titleBarStyle: 'hidden',
+      trafficLightPosition: { ...MAIN_TRAFFIC_LIGHT_POSITION },
+      titleBarOverlay: true,
+    }
+  }
+  return { frame: false }
+}
 
 // Twin of the secondary-window fields of `WinCreateOpts` in src/shared/ipc.ts.
 // Defined locally because main deliberately does NOT import the DOM-side preload

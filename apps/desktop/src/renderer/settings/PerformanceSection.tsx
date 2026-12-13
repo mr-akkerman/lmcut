@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { CardGroup } from '../components/CardGroup';
 import type { AppSettings, AppSettingsPatch } from '../../shared/app-settings';
 import { MIB } from '../../shared/performance-settings';
 import type { PerformanceResourceInfo } from '../../shared/performance-budgets';
@@ -57,17 +58,15 @@ export function PerformanceSection({ onError, readDecodeDevices = noDecodeDevice
   };
   return <>
     <HardwareSection resources={resources} decodeDevices={decodeDevices} stale={resourceFailed} refresh={refreshHardware} />
-    <section className="settings-section">
-      <h3>{t('performance.budgets_heading')}</h3>
+    <CardGroup title={t('performance.budgets_heading')} className="settings-section">
       <ResourceControls settings={appSettings} disabled={!loaded} save={commit} />
-      <div className="settings-performance-actions">
-        <Button variant="secondary" disabled={!loaded || pending > 0}
+      <div className="settings-card-actions">
+        <Button variant="secondary" size="sm" disabled={!loaded || pending > 0}
           onClick={() => void commit({ resource_policy: null, performance_action: 'restore_defaults' })}>{t('performance.restore_defaults')}</Button>
       </div>
-    </section>
-    <section className="settings-section">
-      <h3>{t('performance.details_heading')}</h3>
-      <div>
+    </CardGroup>
+    <CardGroup title={t('performance.details_heading')} className="settings-section">
+      <div className="settings-card-body">
         <p className="settings-toggle-hint" data-testid="performance-cache-usage">{t('performance.cache_usage', {
           used: (cacheUsage.total / MIB).toFixed(1), limit: (cacheUsage.limit / MIB).toFixed(1),
         })}</p>
@@ -78,6 +77,6 @@ export function PerformanceSection({ onError, readDecodeDevices = noDecodeDevice
         })}</p>}
         <p className="settings-toggle-hint">{t('performance.activation')}</p>
       </div>
-    </section>
+    </CardGroup>
   </>;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, ChevronRight, Lock, User } from "lucide-react";
 
@@ -22,6 +22,7 @@ import {
   type HistoryRowState,
 } from "./historyRows";
 import { AppIcon } from "@/components/AppIcon";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 
 /// The History Panel: the project edit stack as a NAVIGABLE timeline
 /// (PS / Premiere semantics — click row *i*, the cursor moves to *i*).
@@ -38,10 +39,16 @@ import { AppIcon } from "@/components/AppIcon";
 const EMPTY_OPS: HistoryStackEntry[] = [];
 const EMPTY_CHECKPOINTS: HistoryCheckpointSummary[] = [];
 
+type HistoryActorFilter = "all" | "user" | "agent";
+
 export function HistoryPanel() {
   const { t } = useTranslation();
+  const filterIdBase = useId();
+  const filterTabsId = `${filterIdBase}-filter`;
+  const filterPanelId = `${filterIdBase}-panel`;
   const view = useHistoryStore((s) => s.view);
   const ready = useHistoryStore((s) => s.ready);
+  const [actorFilter, setActorFilter] = useState<HistoryActorFilter>("all");
 
   // Mount wiring: seed + `project:changed` subscription, torn down on unmount.
   // The cancelled/async dance mirrors useAppWiring's stream effects — under
@@ -77,6 +84,25 @@ export function HistoryPanel() {
     () => buildHistoryItems(ops, windowStart),
     [ops, windowStart],
   );
+  const actorTabs = useMemo<PillTabItem<HistoryActorFilter>[]>(
+    () => [
+      { value: "all", label: t("history_panel.filter_all") },
+      { value: "user", label: t("history_panel.actor_user") },
+      { value: "agent", label: t("history_panel.filter_agent") },
+    ],
+    [t],
+  );
+  const visibleItems = useMemo(() => {
+    if (actorFilter === "all") return items;
+    if (actorFilter === "user") {
+      return items.filter(
+        (item) => item.kind === "entry" && item.entry.actor.kind === "User",
+      );
+    }
+    return items.filter(
+      (item) => item.kind === "group" || item.entry.actor.kind === "Agent",
+    );
+  }, [items, actorFilter]);
 
   // Expanded agent groups, keyed by the run's first op_id so expansion
   // survives a refetch.
@@ -192,7 +218,7 @@ export function HistoryPanel() {
     else if (bottom > list.scrollTop + list.clientHeight) {
       list.scrollTop = bottom - list.clientHeight;
     }
-  }, [items, cursor, expanded]);
+  }, [visibleItems, cursor, expanded]);
 
   const onScroll = () => {
     const list = listRef.current;
@@ -386,11 +412,25 @@ export function HistoryPanel() {
           </span>
         </div>
       )}
+      <div className="library-filter-bar history-filter-bar">
+        <PillTabs
+          size="compact"
+          idPrefix={filterTabsId}
+          panelId={filterPanelId}
+          value={actorFilter}
+          onValueChange={setActorFilter}
+          ariaLabel={t("history_panel.filter_label")}
+          tabs={actorTabs}
+        />
+      </div>
       <div
         className="history-stack"
         ref={listRef}
         onScroll={onScroll}
         data-testid="history-stack"
+        id={filterPanelId}
+        role="tabpanel"
+        aria-labelledby={pillTabId(filterTabsId, actorFilter)}
       >
         {evicted > 0 && (
           // Non-interactive: `record()`'s shift() does not spare the `Initial`
@@ -401,10 +441,13 @@ export function HistoryPanel() {
             {t("history_panel.evicted", { count: evicted })}
           </div>
         )}
-        {items.map((item) =>
+        {visibleItems.map((item) =>
           item.kind === "group"
             ? renderGroup(item)
             : renderEntryRow(item.index, item.entry, false),
+        )}
+        {ready && items.length > 0 && visibleItems.length === 0 && (
+          <div className="history-empty">{t("history_panel.filter_empty")}</div>
         )}
         {/* There is no empty state to render: the stack always holds at least
             the `Initial` seed, and the read cannot fail (main serves it straight

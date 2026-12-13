@@ -92,12 +92,15 @@ test('I and O mark a range on the lane strip; Esc drops one level at a time', as
     // The out end covers the playhead's frame.
     await expect(range).toHaveAccessibleName('Selected range 00:00:00:00–00:00:01:01')
 
-    // The new brief takes the range; Esc closes the popover and keeps it.
+    // The inline brief bar takes the range; N focuses it, and Esc blurs it
+    // while keeping the range.
     await page.keyboard.press('n')
-    const composer = page.getByTestId('brief-composer')
-    await expect(composer.getByRole('radio', { name: /^Range/ })).toBeChecked()
+    const bar = page.getByTestId('screening-brief-bar')
+    const input = bar.getByTestId('screening-brief-input')
+    await expect(bar.getByTestId('screening-brief-place')).toHaveAttribute('data-place-kind', 'range')
+    await expect(input).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(composer).toHaveCount(0)
+    await expect(input).not.toBeFocused()
     await expect(range).toHaveCount(1)
 
     // The next Esc drops the range.
@@ -152,13 +155,14 @@ test('Tab walks the header, the player and the lanes before the column', async (
     await modeButton.click()
     await expect(page.locator('.screening-shell')).toBeVisible()
 
-    // From the header's mode switch, Tab reaches the lane strip's "+ Brief"
-    // without passing through the column.
+    // From the header's mode switch, Tab reaches the inline brief bar below
+    // the lane strip without passing through the column.
     const zoneOf = () => page.evaluate(() => {
       const el = document.activeElement
       if (!el || el === document.body) return 'none'
       if (el.closest('.screening-column')) return 'column'
-      if (el.closest('.screening-lanes')) return el.classList.contains('screening-new-brief') ? 'new-brief' : 'lanes'
+      if (el.closest('.screening-brief-bar')) return 'composer'
+      if (el.closest('.screening-lanes')) return 'lanes'
       if (el.closest('.screening-player')) return 'player'
       return 'header'
     })
@@ -167,14 +171,18 @@ test('Tab walks the header, the player and the lanes before the column', async (
       await page.keyboard.press('Tab')
       const zone = await zoneOf()
       seen.push(zone)
-      if (zone === 'new-brief') break
+      if (zone === 'composer') break
     }
-    expect(seen).toContain('new-brief')
+    expect(seen).toContain('composer')
     expect(seen).not.toContain('column')
 
-    // Past the lane marks: the selected column tab, then its panel.
+    // Past the inline brief bar: the right panel's collapse toggle, the
+    // selected tab, then its panel.
     for (let i = 0; i < 10 && (await zoneOf()) !== 'column'; i += 1) await page.keyboard.press('Tab')
-    await expect(page.locator('.screening-tabs').getByRole('tab', { selected: true })).toBeFocused()
+    const columnTabs = page.getByRole('tablist', { name: 'Briefs, versions and activity' })
+    await expect(page.locator('.screening-column').getByTestId('right-panel-toggle')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(columnTabs.getByRole('tab', { selected: true })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.locator('#screening-tabpanel')).toBeFocused()
   } finally {
@@ -192,17 +200,22 @@ test('a film with no clip, no brief and no agent says what to do next', async ()
     await expect(empty).toContainText('Nothing to watch yet')
     await expect(page.getByTestId('lane-no-clips')).toHaveText('No clips yet')
 
-    // No client has registered: the Activity tab says how to connect one.
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Activity' }).click()
-    const hint = page.getByTestId('agent-not-connected')
+    // No client has registered: Activity stays free of connection chrome while
+    // the header's agent pill popover says how to connect one via Settings → Agent.
+    const columnTabs = page.getByRole('tablist', { name: 'Briefs, versions and activity' })
+    await columnTabs.getByRole('tab', { name: 'Activity' }).click()
+    await expect(page.getByTestId('agent-not-connected')).toHaveCount(0)
+    await page.getByTestId('agent-pill').click()
+    const hint = page.getByTestId('agent-popover-not-connected')
     await expect(hint).toContainText('No agent connected')
     await hint.getByRole('button', { name: 'Connect an agent…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Agent connection settings' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await expect(dialog).toBeVisible()
+    await expect(dialog.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
 
-    await page.locator('.screening-tabs').getByRole('tab', { name: 'Briefs' }).click()
+    await columnTabs.getByRole('tab', { name: 'Briefs' }).click()
     await expect(page.getByText('No briefs yet')).toBeVisible()
 
     // The way to clips is Editing.

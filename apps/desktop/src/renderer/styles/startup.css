@@ -8,16 +8,15 @@
  * strips override only the three negative values). */
 .window-controls {
   display: flex;
+  flex-shrink: 0;
   align-self: stretch;
   margin: -8px calc(-1 * var(--app-chrome-inset)) -8px 4px; /* fixed-px: window chrome */
 }
 
 /* macOS: WindowControls renders nothing and the traffic lights sit on the
- * LEFT, so the bars that count on the caption buttons to fill their right
- * corner would leave their last item flush against the window edge. Give
- * them the shared inset there instead — the same margin .app-header keeps
- * through its own padding. */
-html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
+ * LEFT, so standalone titlebars that count on caption buttons to fill their
+ * right corner need the shared inset there instead. */
+html.platform-mac .perf-titlebar {
   padding-right: var(--app-chrome-inset);
 }
 
@@ -25,6 +24,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 42px; /* fixed-px: window chrome caption button */
   background: transparent;
   border: none;
@@ -37,36 +37,14 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   color: var(--foreground);
 }
 
+.window-control:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+
 .window-control-close:hover {
   background: #e81123;
   color: #fff;
-}
-
-.locale-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(6 * var(--ui-px));
-  background: var(--secondary);
-  border: 1px solid var(--border);
-  color: var(--color-gray-300);
-  padding: calc(3 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-size: var(--font-size-body);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-
-.locale-toggle:hover {
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-
-.locale-toggle .globe-icon {
-  opacity: 0.85;
-  flex-shrink: 0;
-}
-
-.locale-toggle-label {
-  line-height: 1;
 }
 
 
@@ -80,36 +58,51 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   position: fixed;
   inset: 0;
   z-index: 1000;
+  overflow: hidden;
+  background: var(--background);
+  user-select: none;
+}
+
+.splash-screen-exiting {
+  /* Release pointers as soon as the destination is painted so the 200ms fade
+   * never swallows clicks or drags on the workspace underneath. */
+  pointer-events: none;
+  animation: splash-screen-out 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* Quiet content header on Splash (ADR 0170): shares .startup-header and
+ * .app-header's chrome band height, insets and bottom hairline so the exit
+ * fade hands over with no chrome jump. */
+.splash-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--app-chrome-gap);
+  padding: 8px var(--app-chrome-inset); /* fixed-px: window chrome */
+  min-height: var(--app-chrome-height);
+  background: var(--background);
+  border-bottom: 1px solid var(--border-soft);
+  user-select: none;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.splash-stage {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: calc(24 * var(--ui-px));
+  padding: calc(24 * var(--ui-px));
   overflow: hidden;
-  background: var(--surface-sunken);
-  user-select: none;
-}
-
-/* The shell's header band, empty: the start screen and the shell open under
- * the same band on the same sunken well, so the splash hands over without the
- * chrome jumping in. */
-.splash-screen::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--app-chrome-height);
   background: var(--background);
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.splash-screen-exiting {
-  animation: splash-screen-out 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 .splash-mark {
-  width: min(58vw, calc(440 * var(--ui-px)));
+  width: min(72%, calc(440 * var(--ui-px)));
   aspect-ratio: 1;
   /* The letters stop a quarter short of the mark's frame; pull the copy up
    * into that empty band so mark and wordmark read as one block. */
@@ -190,9 +183,9 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   align-items: center;
   justify-content: center;
   gap: calc(6 * var(--ui-px));
-  min-height: calc(17 * var(--ui-px));
-  max-width: min(76vw, calc(620 * var(--ui-px)));
-  padding: calc(2 * var(--ui-px)) calc(10 * var(--ui-px));
+  min-height: calc(28 * var(--ui-px));
+  max-width: min(100%, calc(620 * var(--ui-px)));
+  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px));
   border: 1px solid var(--border-soft);
   border-radius: 999px;
   background: var(--card);
@@ -296,7 +289,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   gap: calc(6 * var(--ui-px));
   padding: calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   background: rgba(14, 19, 28, 0.92);
   color: var(--muted-foreground);
   font-size: var(--font-size-caption);
@@ -311,228 +304,111 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   background: var(--surface-raised);
 }
 
-/* The start screen in the two-mode shell's look (ADR 0169, styles/shell.css):
- * the header band on top, then the Screening layout's islands on a sunken
- * well — a stage where the player would be, the recents where the column is.
- * Below the breakpoint the islands stack. */
+/* Start screen on the shared floating-sidebar shell (shell/ShellFrame.tsx,
+ * ADR 0170): the floating sidebar holds primary actions, recent project rows
+ * and bottom utility rows; the content column carries a quiet header matching
+ * .app-header's band, followed by the hero, format tiles and recents grid. */
 .startup-screen {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  /* The title strip is fixed; the islands start under it. */
-  padding-top: var(--app-chrome-height);
-  background: var(--surface-sunken);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
-/* Frameless window: the start screen's header band — drag region, the app
- * actions, the brand, the locale toggle and the caption buttons. Same band,
- * hairline and brand as the shell header (.app-header in app.css). */
-.startup-titlebar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  /* The shared chrome band, so the caption bar is the same height here as in
-     the editor — see --app-chrome-height in app.css, which
-     also keeps the strip tall enough to contain the macOS traffic lights. */
-  height: var(--app-chrome-height);
+.startup-sidebar-actions,
+.startup-sidebar-recents,
+.startup-sidebar-recents-list {
   display: flex;
-  align-items: stretch;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+/* Collapsed icon-rail mode: separate actions from Recents with a quiet hairline
+ * and hide the section title (the <nav> keeps the accessible name). */
+.startup-sidebar-recents--collapsed {
+  margin-top: calc(6 * var(--ui-px));
+  padding-top: calc(6 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+.startup-sidebar-recents--collapsed > .shell-sidebar-section-header {
+  display: none;
+}
+
+/* Quiet content header on Startup: shares .app-header's chrome band height,
+ * insets and bottom hairline so entering a project never shifts the top edge. */
+.startup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--app-chrome-gap);
-  /* Keep the settings button clear of the traffic lights. Mirrors .app-header:
-     Chromium's own safe-content edge, which also restores itself as the
-     leave-fullscreen animation starts rather than after it finishes. */
-  padding-left: max(var(--app-chrome-inset), env(titlebar-area-x, var(--app-chrome-inset)));
+  padding: 8px var(--app-chrome-inset); /* fixed-px: window chrome */
+  min-height: var(--app-chrome-height);
   background: var(--background);
   border-bottom: 1px solid var(--border-soft);
   user-select: none;
-  z-index: 10;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 
-/* This strip has no padding for the negative margins to cancel — but keep the
-   4px the shared rule puts before the buttons, so the locale toggle clears
-   them by the same 16px as in the editor header. */
-.startup-titlebar .window-controls {
-  margin: 0 0 0 4px; /* fixed-px: window chrome */
-}
-
-/* Top-left app-level entries (settings, issue report, available update). The titlebar is
- * justify-content: flex-end (the locale toggle + caption buttons cluster
- * right), so margin-right: auto pins the group to the left edge. The icons
- * sit close together as one cluster — the bar's --app-chrome-gap separates
- * groups, not the buttons inside one. */
-.startup-titlebar-actions {
-  display: flex;
+.startup-header-brand {
+  display: inline-flex;
   align-items: center;
-  gap: calc(8 * var(--ui-px));
-  margin-right: auto;
+  gap: 7px; /* fixed-px: window chrome */
+  min-width: 0;
 }
 
-/* Centred, out of the flex flow: the strip's left edge and its gaps belong to
- * the actions, and the brand must not move them. */
-.startup-titlebar-brand {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  gap: 7px; /* fixed-px: window chrome, as .app-brand */
-  pointer-events: none;
-}
-
-.startup-titlebar-wordmark {
+.startup-header-wordmark {
   font-family: var(--font-display);
   text-transform: uppercase;
   letter-spacing: var(--display-tracking);
   font-size: var(--font-size-heading);
   font-weight: 700;
-}
-
-/* Borderless: the icon itself is the button — no pill chrome. */
-.startup-settings-toggle,
-.startup-report-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: calc(4 * var(--ui-px));
-  background: transparent;
-  border: none;
-  color: var(--muted-foreground);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.startup-settings-toggle:hover,
-.startup-report-toggle:hover {
-  background: var(--hover-neutral);
-  color: var(--foreground);
-}
-
-.startup-locale-toggle {
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: calc(6 * var(--ui-px));
-  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
-  background: transparent;
-  border: 1px solid var(--border-soft);
-  color: var(--muted-foreground);
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-body);
-  cursor: pointer;
-  transition: border-color var(--transition-fast), color var(--transition-fast);
-}
-
-.startup-locale-toggle .globe-icon {
-  opacity: 0.85;
-  flex-shrink: 0;
-}
-
-.startup-locale-toggle:hover {
-  border-color: var(--border);
   color: var(--foreground);
 }
 
 /* --------------------------------------------------------------------------
- * Home: hero line with the two actions, the format row, the recent projects.
- * One centred column that scrolls as a whole on a short window.
+ * Home: buttonless hero, format tiles, recent projects grid with search.
+ * One centred column inside the content pane that scrolls as a whole.
  * -------------------------------------------------------------------------- */
 
 .startup-home {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   background: var(--background);
+  container-type: inline-size;
 }
 
 .startup-home-inner {
-  width: min(calc(1120 * var(--ui-px)), 100%);
+  width: min(calc(1040 * var(--ui-px)), 100%);
   margin: 0 auto;
-  padding: calc(44 * var(--ui-px)) calc(40 * var(--ui-px)) calc(28 * var(--ui-px));
+  padding: calc(36 * var(--ui-px)) calc(36 * var(--ui-px)) calc(28 * var(--ui-px));
   display: flex;
   flex-direction: column;
-  gap: calc(36 * var(--ui-px));
+  gap: calc(32 * var(--ui-px));
 }
 
 .startup-hero {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: calc(24 * var(--ui-px));
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
 }
 
 .startup-hero h1 {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: calc(var(--font-size-hero) * 1.25);
+  font-size: calc(var(--font-size-hero) * 1.15);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.1;
   color: var(--foreground);
 }
 
 .startup-subtitle {
-  margin: calc(8 * var(--ui-px)) 0 0;
+  margin: calc(6 * var(--ui-px)) 0 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-label);
-}
-
-.startup-actions {
-  display: flex;
-  gap: calc(10 * var(--ui-px));
-}
-
-.startup-action {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(8 * var(--ui-px));
-  height: calc(36 * var(--ui-px));
-  padding: 0 calc(14 * var(--ui-px));
-  background: var(--secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  color: var(--foreground);
-  cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
-}
-
-.startup-action:hover:not(:disabled) {
-  background: var(--accent);
-}
-
-.startup-action:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.startup-action:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.startup-action.primary {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.startup-action.primary:hover:not(:disabled) {
-  background: var(--brand-bright);
-  border-color: var(--brand-bright);
-}
-
-.startup-action-label {
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-label);
-  font-weight: 700;
 }
 
 .startup-kbd {
@@ -540,7 +416,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   font-size: var(--font-size-micro);
   padding: calc(1 * var(--ui-px)) calc(5 * var(--ui-px));
   border: 1px solid var(--border-on-dark);
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   color: inherit;
   opacity: 0.7;
 }
@@ -557,11 +433,8 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
 
 .startup-section-title {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-title);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--muted-foreground);
 }
 
@@ -577,9 +450,15 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   gap: calc(12 * var(--ui-px));
 }
 
-@media (max-width: 820px) {
+@container (max-width: 46rem) {
   .startup-format-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 28rem) {
+  .startup-format-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -591,7 +470,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   padding: calc(14 * var(--ui-px));
   background: var(--card);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   color: var(--foreground);
   text-align: left;
   cursor: pointer;
@@ -621,7 +500,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   display: block;
   box-sizing: border-box;
   border: 1.5px solid var(--muted-foreground); /* fixed-px: stroke */
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   background: var(--surface-tint);
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
@@ -671,7 +550,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   padding: 0 calc(10 * var(--ui-px));
   background: var(--surface-sunken);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   color: var(--muted-foreground);
 }
 
@@ -720,7 +599,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   gap: calc(10 * var(--ui-px));
   padding: calc(32 * var(--ui-px));
   border: 1px dashed var(--border-soft);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
   text-align: center;
@@ -743,7 +622,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   position: relative;
   background: var(--card);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   overflow: hidden;
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
@@ -782,8 +661,6 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   display: grid;
   place-items: center;
   height: calc(88 * var(--ui-px));
-  font-family: var(--font-display);
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-hero);
   font-weight: 700;
   color: var(--foreground);
@@ -858,7 +735,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
 
 .startup-drop-overlay {
   position: fixed;
-  inset: var(--app-chrome-height) 0 0;
+  inset: 0;
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -870,86 +747,108 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   border-radius: var(--radius-panel);
   background: color-mix(in srgb, var(--background) 85%, transparent);
   color: var(--foreground);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-heading);
   pointer-events: none;
 }
 
-/* A strip this narrow has no room left between the actions and the locale
- * toggle for a centred brand. */
-@media (max-width: 560px) {
-  .startup-titlebar-brand {
-    display: none;
-  }
-}
+/* --- New project: inline in the content pane — form cards left, summary right --- */
 
-/* --- New project: form on the left, the canvas it will make on the right --- */
-
-.project-create-panel {
-  width: min(var(--dialog-width-create), calc(100vw - calc(32 * var(--ui-px))));
-  max-height: calc(100vh - calc(48 * var(--ui-px)));
-  overflow-y: auto;
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-modal);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(300 * var(--ui-px));
-  grid-template-rows: auto 1fr;
-}
-
-/* The title heads the form column; the summary runs the dialog's full height. */
-.project-create-panel > header {
-  grid-column: 1;
-  grid-row: 1;
-  padding: calc(22 * var(--ui-px)) calc(26 * var(--ui-px)) 0;
-}
-
-.project-create-panel h2 {
-  margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-display);
-  font-weight: 700;
-}
-
-.project-create {
-  display: contents;
-}
-
-.project-create-form {
-  grid-column: 1;
-  grid-row: 2;
+.project-create-page {
+  width: min(calc(1040 * var(--ui-px)), 100%);
+  margin: 0 auto;
+  padding: calc(36 * var(--ui-px)) calc(36 * var(--ui-px)) calc(28 * var(--ui-px));
   display: flex;
   flex-direction: column;
-  gap: calc(18 * var(--ui-px));
-  padding: calc(18 * var(--ui-px)) calc(26 * var(--ui-px)) calc(24 * var(--ui-px));
+  gap: calc(20 * var(--ui-px));
   min-width: 0;
 }
 
-.project-create-field {
-  display: flex;
-  flex-direction: column;
-  gap: calc(6 * var(--ui-px));
+.project-create-page > .startup-error {
+  margin: 0;
 }
 
-.project-create-label {
-  font-size: var(--font-size-caption);
-  color: var(--muted-foreground);
-  font-weight: 500;
+.project-create {
+  display: flex;
+  flex-direction: column;
+  gap: calc(20 * var(--ui-px));
+  min-width: 0;
+}
+
+.project-create-header h1 {
+  margin: 0;
+  font-size: var(--font-size-hero);
+  font-weight: 700;
+  line-height: var(--line-height-tight);
+  color: var(--foreground);
+}
+
+.project-create-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(300 * var(--ui-px));
+  gap: calc(20 * var(--ui-px));
+  align-items: stretch;
+  min-width: 0;
+}
+
+.project-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--ui-px));
+  min-width: 0;
+}
+
+.project-create-card .app-input {
+  background: var(--surface-sunken);
+  border-color: var(--border);
+}
+
+.project-create-card .app-input:focus {
+  border-color: var(--ring);
+}
+
+.project-create-card .app-input--invalid {
+  border-color: var(--destructive);
+}
+
+.project-create-name-control {
+  flex: 0 1 calc(320 * var(--ui-px));
+  width: min(calc(320 * var(--ui-px)), 100%);
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(4 * var(--ui-px));
 }
 
 .project-create-name {
-  font-size: var(--font-size-heading);
+  font-size: var(--font-size-label);
+  padding: calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
+}
+
+.project-create-size-control {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(4 * var(--ui-px));
+}
+
+.project-create-location-row .app-card-row-hint {
+  overflow: hidden;
+}
+
+.project-create-folder-path {
+  display: block;
+  min-width: 0;
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .project-create-formats {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: calc(8 * var(--ui-px));
+  width: 100%;
 }
 
 .project-create-format {
@@ -958,7 +857,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   align-items: center;
   gap: calc(6 * var(--ui-px));
   padding: calc(10 * var(--ui-px)) calc(4 * var(--ui-px));
-  background: var(--card);
+  background: var(--surface-raised);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-card);
   color: var(--foreground);
@@ -969,7 +868,7 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
 
 .project-create-format:hover:not(:disabled) {
   border-color: var(--border);
-  background: var(--surface-raised);
+  background: var(--hover-neutral-strong);
 }
 
 .project-create-format:focus-visible {
@@ -994,105 +893,51 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   height: calc(40 * var(--ui-px));
 }
 
-.project-create-seg {
-  display: inline-flex;
-  flex-wrap: wrap;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  overflow: hidden;
-  align-self: flex-start;
-}
-
-.project-create-seg > button {
-  min-width: calc(48 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
-  background: var(--secondary);
-  border: none;
-  border-right: 1px solid var(--border);
-  color: var(--foreground);
-  font-size: var(--font-size-body);
+.project-create-res-seg,
+.project-create-rate-seg {
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.project-create-seg > button:last-child {
-  border-right: none;
-}
-
-.project-create-seg > button:hover:not(:disabled):not(.is-on) {
-  background: var(--accent);
-}
-
-.project-create-seg > button:focus-visible {
-  outline: none;
-  box-shadow: inset var(--focus-ring);
-}
-
-.project-create-seg > button.is-on {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  flex-wrap: wrap;
 }
 
 .project-create-rates {
-  display: flex;
-  align-items: center;
-  gap: calc(10 * var(--ui-px));
   flex-wrap: wrap;
+  gap: calc(8 * var(--ui-px));
 }
 
 .project-create-more {
-  padding: calc(4 * var(--ui-px)) calc(6 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(8 * var(--ui-px));
   background: transparent;
   border: none;
   border-radius: var(--radius-control);
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
   cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.project-create-more:hover {
+.project-create-more:hover:not(:disabled) {
   color: var(--foreground);
   background: var(--hover-neutral);
 }
 
-.project-create-location {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(6 * var(--ui-px)) calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
-  background: var(--card);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
-  color: var(--muted-foreground);
+.project-create-more:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
-.project-create-location .new-project-folder-path {
-  flex: 1;
-  padding: 0;
-  background: none;
-  border: none;
-  font-family: inherit;
-  min-width: 0;
-  color: var(--foreground);
-  font-size: var(--font-size-body);
-  direction: rtl;
-  text-align: left;
-  unicode-bidi: plaintext;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.project-create-more:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .project-create-summary {
-  grid-column: 2;
-  grid-row: 1 / 3;
   display: flex;
   flex-direction: column;
   gap: calc(12 * var(--ui-px));
-  padding: calc(18 * var(--ui-px)) calc(22 * var(--ui-px)) calc(22 * var(--ui-px));
+  padding: calc(18 * var(--ui-px)) calc(20 * var(--ui-px)) calc(20 * var(--ui-px));
   background: var(--card);
-  border-left: 1px solid var(--border-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
   min-width: 0;
 }
 
@@ -1111,8 +956,6 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   box-sizing: border-box;
   border: 1.5px solid var(--ring); /* fixed-px: stroke */
   background: var(--selection-bg);
-  font-family: var(--font-display);
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-title);
   font-weight: 700;
   transition: width var(--transition-base), height var(--transition-base);
@@ -1125,8 +968,6 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
 }
 
 .project-create-dims strong {
-  font-family: var(--font-display);
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-display);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1153,25 +994,91 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   display: flex;
   justify-content: flex-end;
   gap: calc(8 * var(--ui-px));
+  flex-wrap: wrap;
 }
 
-@media (max-width: 760px) {
-  .project-create-panel {
+/* Adapt the inline two-column layout to the content column width (sidebar
+ * expanded/collapsed and scaled themes such as 4K Relaxed in narrow viewports). */
+@container (max-width: 48rem) {
+  .project-create-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
-  }
-
-  .project-create-summary {
-    grid-column: 1;
-    grid-row: 3;
-    border-left: none;
-    border-top: 1px solid var(--border-soft);
   }
 
   .project-create-stage {
     aspect-ratio: auto;
     height: calc(140 * var(--ui-px));
   }
+}
+
+@container (max-width: 36rem) {
+  .project-create-page {
+    padding: calc(24 * var(--ui-px)) calc(20 * var(--ui-px));
+  }
+
+  .project-create-card > .app-card-row:not(.app-card-row--stacked) {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: calc(8 * var(--ui-px));
+    padding: calc(10 * var(--ui-px)) 0;
+  }
+
+  .project-create-card > .app-card-row:not(.app-card-row--stacked) > .app-card-row-copy {
+    flex: 0 0 auto;
+  }
+
+  .project-create-card > .app-card-row:not(.app-card-row--stacked) > .app-card-row-control {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .project-create-name-control {
+    width: 100%;
+  }
+
+  .project-create-size-control {
+    align-items: flex-start;
+  }
+}
+
+@container (max-width: 28rem) {
+  .project-create-formats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Modal sheet hosting the shared NewProjectForm over the editor (ADR 0170).
+ * Uses --background so the nested --card form groups and summary preserve
+ * surface contrast, matching SettingsPanel and the inline startup view. */
+.project-create-dialog {
+  width: min(var(--dialog-width-create), calc(100vw - 32px)); /* fixed-px: viewport gutter */
+  max-height: calc(100vh - 32px); /* fixed-px: viewport gutter */
+  overflow-y: auto;
+  padding: calc(20 * var(--ui-px));
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  gap: calc(16 * var(--ui-px));
+  container-type: inline-size;
+}
+
+.project-create-dialog > header {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--ui-px));
+}
+
+.project-create-dialog > header h2 {
+  margin: 0;
+  font-size: var(--font-size-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: var(--line-height-tight);
+  color: var(--foreground);
 }
 
 
@@ -1199,15 +1106,12 @@ html.platform-mac :is(.startup-titlebar, .perf-titlebar) {
   gap: calc(8 * var(--ui-px));
 }
 
-/* The panel-title slot of the type scale (docs/ui-tokens.md); 16px+ is
- * splash/HUD display type, one step above a dialog heading. */
+/* Dialog heading slot of the type scale (docs/ui-tokens.md). */
 .new-project-panel h2 {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-display);
-  font-weight: 700;
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
   color: var(--foreground);
 }
 

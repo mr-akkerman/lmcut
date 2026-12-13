@@ -34,9 +34,11 @@ declare global {
   }
 }
 
-/// The startup screen's title strip — the surface on show at launch, and one of
-/// the bars that must clear the traffic lights.
-const TITLEBAR = '.startup-titlebar'
+/// The startup screen's content header and floating sidebar top bar — the
+/// chrome surfaces on show at launch (ADR 0170). On macOS the traffic lights
+/// sit inside the sidebar's top bar via env(titlebar-area-x).
+const HEADER = '.startup-header'
+const SIDEBAR_TOPBAR = '.shell-sidebar-topbar'
 
 function setFullScreen(app: ElectronApplication, on: boolean): Promise<void> {
   return app.evaluate(({ BrowserWindow }, value) => {
@@ -55,10 +57,10 @@ test('window appearance is pinned dark, so macOS draws legible traffic lights', 
   await app.close()
 })
 
-test('startup caption keeps its edge inset and groups its actions across layout themes', async () => {
+test('startup sidebar footer and caption chrome hold across layout themes', async () => {
   const { app, page } = await launchApp()
   try {
-    await expect(page.locator('.startup-titlebar-actions')).toBeVisible()
+    await expect(page.locator('.shell-sidebar-footer')).toBeVisible()
     await expect(page.locator('.splash-screen')).toHaveCount(0)
     // E2E is a release-mode build: no notice before a version is known.
     await expect(page.locator('.startup-update-toggle')).toHaveCount(0)
@@ -69,61 +71,59 @@ test('startup caption keeps its edge inset and groups its actions across layout 
       }
     })
     await expect(page.locator('.startup-update-toggle')).toBeVisible()
-    for (const [layout_theme, scale] of [
-      ['1080p-standard', 1], ['1080p-wide', 1.1],
-      ['2k-standard', 1.2], ['2k-wide', 1.32],
-      ['4k-standard', 1.5], ['4k-wide', 1.65],
+    for (const layout_theme of [
+      '1080p-standard', '1080p-wide',
+      '2k-standard', '2k-wide',
+      '4k-standard', '4k-wide',
     ] as const) {
       await invokeCmd(page, 'app_settings_set', { patch: { layout_theme } })
       await expect(page.locator('html')).toHaveAttribute('data-layout-theme', layout_theme)
-      const metrics = await page.locator(TITLEBAR).evaluate(bar => {
-        const rect = bar.getBoundingClientRect()
-        const style = getComputedStyle(bar)
-        const update = bar.querySelector('.startup-update-toggle')!.getBoundingClientRect()
-        const settings = bar.querySelector('.startup-settings-toggle')!.getBoundingClientRect()
-        const report = bar.querySelector('.startup-report-toggle')!.getBoundingClientRect()
-        const last = bar.querySelector('.window-controls') ?? bar.querySelector('.startup-locale-toggle')!
-        // The notice is the solid accent fill; resolve the theme's --primary
-        // the same way so the check follows the palette.
-        const accent = document.createElement('span')
-        accent.style.backgroundColor = 'var(--primary)'
-        bar.append(accent)
-        const accentBackground = getComputedStyle(accent).backgroundColor
-        accent.remove()
+      const metrics = await page.evaluate(() => {
+        const header = document.querySelector('.startup-header')!
+        const topbar = document.querySelector('.shell-sidebar-topbar')!
+        const footer = document.querySelector('.shell-sidebar-footer')!
+        const headerRect = header.getBoundingClientRect()
+        const headerStyle = getComputedStyle(header)
+        const topbarRect = topbar.getBoundingClientRect()
+        const topbarStyle = getComputedStyle(topbar)
+        const update = footer.querySelector('.startup-update-toggle')!
+        const report = footer.querySelector('.startup-report-toggle')!
+        const settings = footer.querySelector('.startup-settings-toggle')!
+        const dot = update.querySelector('.app-sidebar-row-dot--accent')!
+        const controls = header.querySelector('.window-controls')
+        // Resolve --ring the same way so the check follows the palette.
+        const probe = document.createElement('span')
+        probe.style.backgroundColor = 'var(--ring)'
+        footer.append(probe)
+        const ringColor = getComputedStyle(probe).backgroundColor
+        probe.remove()
         return {
-          accentBackground,
-          inset: parseFloat(style.getPropertyValue('--app-chrome-inset')),
-          padLeft: parseFloat(style.paddingLeft),
-          left: settings.left - rect.left,
-          updateGap: update.left - report.right,
-          updateText: bar.querySelector('.startup-update-toggle')!.textContent,
-          updateBackground: getComputedStyle(bar.querySelector('.startup-update-toggle')!).backgroundColor,
-          updateRadius: getComputedStyle(bar.querySelector('.startup-update-toggle')!).borderRadius,
-          updateWidth: update.width,
-          updateHeight: update.height,
-          gap: report.left - settings.right,
-          right: rect.right - last.getBoundingClientRect().right,
+          ringColor,
+          dotColor: getComputedStyle(dot).backgroundColor,
+          inset: parseFloat(headerStyle.getPropertyValue('--app-chrome-inset')),
+          headerPadRight: parseFloat(headerStyle.paddingRight),
+          safeLeft: topbarRect.left + parseFloat(topbarStyle.paddingLeft),
+          controlsRightGap: controls ? headerRect.right - controls.getBoundingClientRect().right : null,
+          footerOverflow: footer.scrollWidth - footer.clientWidth,
+          updateAboveReport: update.getBoundingClientRect().bottom <= report.getBoundingClientRect().top + 1,
+          reportAboveSettings: report.getBoundingClientRect().bottom <= settings.getBoundingClientRect().top + 1,
         }
       })
       expect(metrics.inset).toBe(16)
-      // Chromium can round bounding boxes at fractional display scales.
-      expect(Math.abs(metrics.left - metrics.padLeft)).toBeLessThan(0.5)
-      expect(Math.abs(metrics.updateGap - 8 * scale)).toBeLessThan(0.5)
-      expect(metrics.updateText).toBe('')
-      expect(metrics.accentBackground).not.toBe('rgba(0, 0, 0, 0)')
-      expect(metrics.updateBackground).toBe(metrics.accentBackground)
-      expect(metrics.updateWidth).toBe(metrics.updateHeight)
-      expect(parseFloat(metrics.updateRadius)).toBeGreaterThanOrEqual(metrics.updateWidth / 2)
-      expect(Math.abs(metrics.gap - 8 * scale)).toBeLessThan(0.5)
+      expect(metrics.ringColor).not.toBe('rgba(0, 0, 0, 0)')
+      expect(metrics.dotColor).toBe(metrics.ringColor)
+      expect(metrics.footerOverflow).toBeLessThanOrEqual(1)
+      expect(metrics.updateAboveReport).toBe(true)
+      expect(metrics.reportAboveSettings).toBe(true)
       if (isDarwin) {
-        expect(metrics.padLeft).toBeGreaterThan(60)
-        expect(Math.abs(metrics.right - metrics.inset)).toBeLessThan(0.5)
+        expect(metrics.safeLeft).toBeGreaterThan(60)
+        expect(Math.abs(metrics.headerPadRight - metrics.inset)).toBeLessThan(0.5)
       } else {
-        expect(metrics.padLeft).toBe(metrics.inset)
-        expect(Math.abs(metrics.right)).toBeLessThan(0.5)
+        expect(metrics.controlsRightGap).not.toBeNull()
+        expect(Math.abs(metrics.controlsRightGap!)).toBeLessThan(0.5)
       }
     }
-    await page.locator(TITLEBAR).screenshot({ path: test.info().outputPath('startup-update-titlebar.png') })
+    await page.locator('.shell-sidebar-footer').screenshot({ path: test.info().outputPath('startup-update-sidebar-footer.png') })
     await page.locator('.startup-update-toggle').click()
     await expect(page.getByRole('dialog', { name: 'A new version is available' })).toBeVisible()
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Download and install' })).toBeEnabled()
@@ -137,32 +137,36 @@ test.describe('macOS traffic-light inset @serial', () => {
   // window is fully frameless and the renderer draws its own caption buttons.
   test.skip(!isDarwin, 'macOS-only window chrome')
 
-  test('titlebar clears the buttons, and re-insets as fullscreen exit BEGINS', async () => {
+  test('sidebar topbar clears the buttons, and re-insets as fullscreen exit BEGINS', async () => {
     const { app, page } = await launchApp()
-    await page.waitForSelector(TITLEBAR)
+    await page.waitForSelector(SIDEBAR_TOPBAR)
+    await page.waitForSelector(HEADER)
 
-    const measure = (selector: string) =>
-      page.evaluate((sel) => {
-        const el = document.querySelector(sel)!
-        const cs = getComputedStyle(el)
+    const measure = () =>
+      page.evaluate(() => {
+        const topbar = document.querySelector('.shell-sidebar-topbar')!
+        const header = document.querySelector('.startup-header')!
+        const topbarStyle = getComputedStyle(topbar)
+        const headerStyle = getComputedStyle(header)
         return {
           overlayVisible: navigator.windowControlsOverlay?.visible,
-          padLeft: parseFloat(cs.paddingLeft),
-          padRight: parseFloat(cs.paddingRight),
-          inset: parseFloat(cs.getPropertyValue('--app-chrome-inset')),
-          height: parseFloat(cs.height),
+          padLeft: parseFloat(topbarStyle.paddingLeft),
+          safeLeft: topbar.getBoundingClientRect().left + parseFloat(topbarStyle.paddingLeft),
+          padRight: parseFloat(headerStyle.paddingRight),
+          inset: parseFloat(headerStyle.getPropertyValue('--app-chrome-inset')),
+          height: header.getBoundingClientRect().height,
         }
-      }, selector)
+      })
 
     // Enabled by `titleBarOverlay: true`; without it there are no env vars and
     // every inset below silently collapses to its fallback.
     expect(await page.evaluate(() => !!navigator.windowControlsOverlay)).toBe(true)
 
-    const normal = await measure(TITLEBAR)
+    const normal = await measure()
     expect(normal.overlayVisible).toBe(true)
     // Chromium's own safe-content edge — ~86px for our trafficLightPosition.
     // Asserted as a floor, not a constant: it is the OS's number, not ours.
-    expect(normal.padLeft).toBeGreaterThan(60)
+    expect(normal.safeLeft).toBeGreaterThan(60)
     expect(normal.padRight).toBe(normal.inset)
     // The strip must CONTAIN the button band or the buttons hang onto content.
     expect(normal.height).toBeGreaterThanOrEqual(34)
@@ -179,12 +183,12 @@ test.describe('macOS traffic-light inset @serial', () => {
       BrowserWindow.getAllWindows()[0]!.getWindowButtonPosition(),
     )
 
-    // Fullscreen hides the traffic lights, but keeps the shared caption inset.
+    // Fullscreen hides the traffic lights; sidebar topbar drops back to its baseline pad.
     await setFullScreen(app, true)
     await page.waitForFunction(() => navigator.windowControlsOverlay?.visible === false)
-    const fullscreen = await measure(TITLEBAR)
+    const fullscreen = await measure()
     expect(fullscreen.inset).toBeGreaterThan(0)
-    expect(fullscreen.padLeft).toBe(fullscreen.inset)
+    expect(fullscreen.padLeft).toBeLessThan(20)
     expect(fullscreen.padRight).toBe(fullscreen.inset)
 
     // --- arm the capture BEFORE triggering the exit, so there is no race between
@@ -193,9 +197,9 @@ test.describe('macOS traffic-light inset @serial', () => {
       window.__insetWhenOverlayReturned = null
       navigator.windowControlsOverlay!.addEventListener('geometrychange', (e) => {
         if (!e.visible || window.__insetWhenOverlayReturned != null) return
-        window.__insetWhenOverlayReturned = parseFloat(
-          getComputedStyle(document.querySelector('.startup-titlebar')!).paddingLeft,
-        )
+        const topbar = document.querySelector('.shell-sidebar-topbar')!
+        window.__insetWhenOverlayReturned =
+          topbar.getBoundingClientRect().left + parseFloat(getComputedStyle(topbar).paddingLeft)
       })
     })
 
@@ -206,8 +210,7 @@ test.describe('macOS traffic-light inset @serial', () => {
     // START of the exit animation while 'leave-full-screen' fires only once it
     // has FINISHED, so this value is read the instant the buttons come back —
     // before that event. An IPC-driven inset would still be reporting the
-    // fullscreen value (the shared inset) here, which is exactly the frame
-    // where the title overlaps the buttons.
+    // fullscreen value here, overlapping the traffic lights.
     const insetOnReturn = await page.evaluate(() => window.__insetWhenOverlayReturned)
     expect(insetOnReturn).toBeGreaterThan(60)
 
@@ -223,16 +226,16 @@ test.describe('macOS traffic-light inset @serial', () => {
 
   test('buttons sit vertically centred in every caption bar', async () => {
     const { app, page } = await launchApp()
-    await page.waitForSelector(TITLEBAR)
+    await page.waitForSelector(HEADER)
 
     // The centring invariant. The buttons occupy a 14px band starting at
     // trafficLightPosition.y, and Chromium reports env(titlebar-area-height) as
     // 2y + 14 — so the band's centre is exactly half that env value, and a bar
     // is centred if and only if its own height EQUALS the env value. Bars that
-    // size themselves to env (startup strip, agent row) satisfy it by
-    // construction; .app-header has an intrinsic content-driven height, so
-    // trafficLightPosition.y in src/main/index.ts has to match it. When this
-    // fails, that y is the thing to recompute: y = (barHeight - 14) / 2.
+    // size themselves to env satisfy it by construction; .app-header has an
+    // intrinsic content-driven height, so trafficLightPosition.y in
+    // src/main/windowConfig.ts has to match it. When this fails, that y is the
+    // thing to recompute: y = (barHeight - 14) / 2.
     const centred = (selector: string) =>
       page.evaluate((sel) => {
         const el = document.querySelector(sel)!
@@ -242,10 +245,19 @@ test.describe('macOS traffic-light inset @serial', () => {
         return { barHeight: el.getBoundingClientRect().height, bandHeight: overlay.height }
       }, selector)
 
-    const startup = await centred(TITLEBAR)
+    const startup = await centred(HEADER)
     // Sub-pixel tolerance only: a whole-point y cannot always hit a fractional
     // bar height exactly, but anything past 1px reads as visibly off-centre.
     expect(Math.abs(startup.barHeight - startup.bandHeight)).toBeLessThanOrEqual(1)
+
+    const sidebarBand = await page.evaluate(() => {
+      const topbar = document.querySelector('.shell-sidebar-topbar')!
+      const overlay = (
+        navigator as { windowControlsOverlay?: { getTitlebarAreaRect(): DOMRect } }
+      ).windowControlsOverlay!.getTitlebarAreaRect()
+      return { bottom: topbar.getBoundingClientRect().bottom, bandHeight: overlay.height }
+    })
+    expect(Math.abs(sidebarBand.bottom - sidebarBand.bandHeight)).toBeLessThanOrEqual(1)
 
     await newProject(page, {
       parentFolder: tmpDir('lmcut-caption-'),

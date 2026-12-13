@@ -13,6 +13,14 @@ import { openChangeInEditing } from '../shell/openInEditing'
 import { useAgentActivity } from './activityStore'
 import { releaseReviewHover, setReviewFocus, setReviewHover, useIsReviewFocused, useIsReviewHovered, useReviewFocus, type ReviewItem } from './reviewFocus'
 
+export interface ChangesTabProps {
+  /** Render whole-review Approve all / Revert all buttons in the toolbar.
+   *  `ScreeningMode` passes `false` through `AgentPanel` so its pinned
+   *  right-panel footer is the sole home for whole-review settlement
+   *  (ADR 0170), leaving only the user-changes filter and stale badge here. */
+  showReviewActions?: boolean | undefined
+}
+
 /** The Changes tab of Screening's agent panel (ADR 0115): what differs from
  *  the Review baseline because an agent touched it, grouped by composition and
  *  in timeline order. A row jumps the preview to its change, or opens it in
@@ -41,7 +49,7 @@ import { releaseReviewHover, setReviewFocus, setReviewHover, useIsReviewFocused,
  *
  *  Each row describes one entity and identifies its work session.
  */
-export function ChangesTab() {
+export function ChangesTab({ showReviewActions = true }: ChangesTabProps = {}) {
   const { t } = useTranslation()
   const view = useReviewView()
   const showUser = useReview(s => s.showUser)
@@ -89,16 +97,18 @@ export function ChangesTab() {
   const userCount = view?.user_count ?? 0
   const empty = !view ? 'agent_panel.loading' : !view.has_baseline ? 'changes.no_baseline' : 'changes.empty'
   const canShowUser = userCount > 0
-  const toolbar = canShowUser || stale || unreviewed.length > 0
+  const showButtons = showReviewActions && unreviewed.length > 0
+  const toolbar = canShowUser || stale !== null || showButtons
   return <div className="agent-tacks agent-changes" role="tabpanel" aria-label={t('agent_panel.tab_changes')}>
     {/* The unreviewed count is the tab's badge; the subtitle, its title. The
-        toolbar holds only what can act: Approve all and Revert all while
-        something awaits review, the user's filter while they have changes. */}
+        toolbar holds only what can act: the user's filter while they have
+        changes, any stale-view notice, and (when no host footer owns them)
+        Approve all and Revert all while something awaits review. */}
     {toolbar && <div className="agent-activity-toolbar">
       {canShowUser && <button type="button" aria-pressed={showUser} title={t('changes.show_mine_hint')}
         onClick={() => setShowUser(!showUser)}>{t('changes.show_mine', { count: userCount })}</button>}
       {stale && <span className="agent-changes-stale" role="status" title={t(`changes.${stale}_stale`)}>{t(`changes.${stale}_stale_short`)}</span>}
-      {unreviewed.length > 0 && <>
+      {showButtons && <>
         <button type="button" className="agent-changes-revert-all" disabled={busy || locked}
           title={locked ? t('changes.revert_all_locked') : t('changes.revert_all_hint')}
           onClick={() => void settle(revertAllChanges)}><AppIcon icon={Undo2} size="body" />{t('changes.revert_all')}</button>

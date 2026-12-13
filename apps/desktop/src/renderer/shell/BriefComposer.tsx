@@ -1,14 +1,12 @@
-// The new-brief popover (ADR 0165, ADR 0169 "new brief"): pick the place —
+// Editing's new-brief popover (ADR 0165, ADR 0169, ADR 0170): pick the place —
 // Frame, Point, Range or Clip — write the text, then Place it or copy its
-// `lmcut://` pointer (ADR 0168) without placing anything. Owned by App, so it
-// opens in either mode; it anchors on Screening's "+ Brief" button, else on
-// the preview. Which anchors exist and what each writes is
-// `briefComposerModel.ts`'s.
+// `lmcut://` pointer (ADR 0168) without placing anything. Anchors on the
+// Editing preview (`#video-surface`); Directing uses the persistent inline bar
+// below the lane strip (`ScreeningBriefBar.tsx`) instead. Which anchors exist
+// and what each writes is `briefComposerModel.ts`'s.
 //
-// Choosing Point with no point set arms the player's anchor state
-// (`state/briefAnchorStore.ts`): the next click on the frame sets it while the
-// popover stays open. Esc closes the popover only (one Esc, one level); an
-// outside press closes it only when nothing would be lost.
+// Esc closes the popover only (one Esc, one level); an outside press closes it
+// only when nothing would be lost.
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Radio } from "@base-ui/react/radio";
@@ -18,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { AppPopoverPositioner } from "../components/PopupPositioner";
 import { Button } from "../components/ui/button";
 import { canCopyPointer, copyPointerLine } from "../commands/pointerCommands";
-import { armPointAnchor, clearPendingPoint, pendingPoint, useBriefAnchor } from "../state/briefAnchorStore";
+import { clearPendingPoint, pendingPoint, useBriefAnchor } from "../state/briefAnchorStore";
 import { closeBriefComposer, composerReturnFocus, useBriefComposer } from "../state/briefComposerStore";
 import { selectBrief } from "../state/briefSelectionStore";
 import { briefRefusalText, createBrief } from "../state/briefsStore";
@@ -35,19 +33,14 @@ import {
   type BriefAnchorKind,
   type BriefAnchorSources,
 } from "./briefComposerModel";
-import { useShellMode } from "./shellStore";
-
-/** Marks the element the popover hangs from in Screening. */
-export const BRIEF_COMPOSER_ANCHOR_ATTR = "data-brief-composer-anchor";
 
 function anchorElement(): Element | null {
-  return document.querySelector(`[${BRIEF_COMPOSER_ANCHOR_ATTR}]`) ?? document.getElementById("video-surface");
+  return document.getElementById("video-surface");
 }
 
 export function BriefComposer() {
   const open = useBriefComposer((s) => s.open);
-  // Whether an outside press would throw away the user's work: written text,
-  // or a point the user is about to click on the frame.
+  // Whether an outside press would throw away the user's written text.
   const keep = useRef(false);
   const textRef = useRef<HTMLTextAreaElement | null>(null);
   return (
@@ -57,7 +50,7 @@ export function BriefComposer() {
       onOpenChange={(next, details) => {
         if (next) return;
         const outside = details.reason === "outside-press" || details.reason === "focus-out";
-        if (outside && (keep.current || useBriefAnchor.getState().armed)) return;
+        if (outside && keep.current) return;
         closeBriefComposer();
       }}
     >
@@ -88,12 +81,9 @@ function ComposerBody({
   const { t } = useTranslation();
   const summary = useProjectStore((s) => s.summary);
   const pending = useBriefAnchor((s) => s.pending);
-  const armed = useBriefAnchor((s) => s.armed);
   const range = useScreeningRange((s) => s.range);
   const clipLayerId = usePrimaryLayerId();
   const playheadUs = usePlayheadTimeUsThrottled();
-  // Only Screening's player takes a point click (`preview/BriefMarks.tsx`).
-  const screening = useShellMode() === "screening";
   const sources: BriefAnchorSources = { summary, playheadUs, pending, range, clipLayerId };
 
   const [kind, setKind] = useState<BriefAnchorKind>(() => {
@@ -106,46 +96,24 @@ function ComposerBody({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const armedHere = useRef(false);
   const mounted = useRef(true);
 
   keep.current = text.trim() !== "";
 
-  // Waiting for the click on the frame: the popover folds down to the choice
-  // and Cancel, so it does not cover the picture it asks the user to click in
-  // a small window. The point set, it unfolds onto the text.
-  const picking = armed && kind === "point";
-  // Focus follows the click that set the point, not every way out of
-  // picking: leaving Point by the arrow keys keeps focus on the radios.
-  const hadPoint = useRef(pending !== null);
-  useEffect(() => {
-    if (!hadPoint.current && pending !== null && kind === "point") textRef.current?.focus();
-    hadPoint.current = pending !== null;
-  }, [pending, kind, textRef]);
-
-  // The anchor state this popover raised goes down with it.
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (armedHere.current && useBriefAnchor.getState().armed) armPointAnchor(false);
     };
   }, []);
 
   const placeOf = (k: BriefAnchorKind) => anchorPlace(k, sources);
-  const available = (k: BriefAnchorKind): boolean => placeOf(k) !== null || (k === "point" && screening);
+  const available = (k: BriefAnchorKind): boolean => placeOf(k) !== null;
 
   const choose = (next: BriefAnchorKind) => {
     setKind(next);
     setCopied(false);
     setError(null);
-    if (next === "point" && pending === null && screening) {
-      armedHere.current = true;
-      armPointAnchor(true);
-    } else if (armedHere.current) {
-      armedHere.current = false;
-      armPointAnchor(false);
-    }
   };
 
   const describe = (k: BriefAnchorKind): string => {
@@ -154,7 +122,7 @@ function ComposerBody({
       const target = placePointerTarget(place, summary);
       if (target) return t(target.descriptionKey, target.values);
     }
-    if (k === "point") return t(screening ? (armed ? "shell.new_brief.point_armed" : "shell.new_brief.point_pick") : "shell.new_brief.point_none");
+    if (k === "point") return t("shell.new_brief.point_none");
     if (k === "range") return t("shell.new_brief.range_none");
     if (k === "clip") return t("shell.new_brief.clip_none");
     return "";
@@ -211,7 +179,7 @@ function ComposerBody({
   };
 
   return (
-    <div className="brief-composer-body" data-picking={picking || undefined}>
+    <div className="brief-composer-body">
       <Popover.Title className="brief-composer-title">{t("shell.new_brief.title")}</Popover.Title>
       <RadioGroup
         className="brief-composer-anchors"

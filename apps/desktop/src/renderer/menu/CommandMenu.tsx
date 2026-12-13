@@ -11,19 +11,18 @@ import { useShellMode } from "../shell/shellStore";
 import { Menu, MenuItem, MenuSeparator } from "./Menu";
 import type { MenuSection, MenuSpecEntry } from "./menuSpec";
 
-/// One dropdown rendered from its `menuSpec` section: every entry is looked
-/// up in the command registry, so label, handler, enabled/checked state and
-/// the accelerator hint all come from the same catalog the palette reads.
+/// The registry-driven rows of one `menuSpec` section, shared by the standalone
+/// `CommandMenu` dropdown and the Windows/Linux sidebar menu's submenus
+/// (`shell/SidebarMenuButton.tsx`).
 ///
 /// The registry subscription matters on the first frame: App's provider
 /// registers in a post-paint effect, so this renders once against an empty
 /// registry and again when the catalog arrives.
-export function CommandMenu({ section }: { section: MenuSection }) {
-  const { t } = useTranslation();
+export function CommandMenuItems({ section }: { section: MenuSection }) {
   useSyncExternalStore(subscribeCommandRegistry, commandRegistryVersion);
   const screening = useShellMode() === "screening";
   return (
-    <Menu label={t(section.titleKey)}>
+    <>
       {section.entries.map((entry, i) =>
         entry === "---" ? (
           // Position-keyed: separators have no identity of their own, and the
@@ -37,6 +36,18 @@ export function CommandMenu({ section }: { section: MenuSection }) {
           />
         ),
       )}
+    </>
+  );
+}
+
+/// One dropdown rendered from its `menuSpec` section: every entry is looked
+/// up in the command registry, so label, handler, enabled/checked state and
+/// the accelerator hint all come from the same catalog the palette reads.
+export function CommandMenu({ section }: { section: MenuSection }) {
+  const { t } = useTranslation();
+  return (
+    <Menu label={t(section.titleKey)}>
+      <CommandMenuItems section={section} />
     </Menu>
   );
 }

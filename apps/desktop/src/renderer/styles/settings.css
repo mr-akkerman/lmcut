@@ -29,12 +29,9 @@
 
 .settings-panel header h2 {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-display);
-  font-weight: 700;
-  line-height: 1;
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
   color: var(--foreground);
 }
 
@@ -104,26 +101,6 @@
 
 
 
-.settings-pin-row {
-  display: flex;
-  align-items: center;
-  gap: calc(12 * var(--ui-px));
-  padding: calc(8 * var(--ui-px)) 0 calc(4 * var(--ui-px));
-}
-
-.settings-pin-checkbox {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--ui-px));
-  cursor: pointer;
-  /* Push the timecode input to the right edge of the row. */
-  flex: 1 1 auto;
-}
-
-.settings-pin-checkbox .settings-toggle-label {
-  margin: 0;
-}
-
 .settings-input {
   width: calc(132 * var(--ui-px));
 }
@@ -132,8 +109,7 @@
   width: calc(64 * var(--ui-px));
 }
 
-/* Label on the left, control pushed to the right edge — the same shape as
- * `.settings-pin-row`, for control rows that carry no checkbox. */
+/* Label on the left, control pushed to the right edge. */
 .settings-control-row {
   display: flex;
   align-items: center;
@@ -143,22 +119,6 @@
 
 .settings-control-row > .settings-toggle-label {
   flex: 1 1 auto;
-}
-
-/* Performance uses the same label/hint and compact controls as General. Keep
- * a stable value column without allowing the numeric input to fill the row. */
-.settings-performance-row {
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-
-.settings-performance-copy {
-  flex: 1 1 calc(230 * var(--ui-px));
-  min-width: 0;
-}
-
-.settings-performance-copy .settings-toggle-hint {
-  margin-bottom: 0;
 }
 
 .settings-performance-value {
@@ -238,7 +198,7 @@
 .settings-hardware-probe-meta { display: flex; flex-wrap: wrap; gap: calc(6 * var(--ui-px)) calc(16 * var(--ui-px)); margin-top: calc(12 * var(--ui-px)); padding-top: calc(8 * var(--ui-px)); border-top: 1px solid var(--border-soft); font-size: var(--font-size-caption); color: var(--muted-foreground); }
 .settings-hardware-probe-error { margin: calc(8 * var(--ui-px)) 0 0; font-size: var(--font-size-caption); color: var(--destructive); }
 .settings-hardware-codecs + .settings-hardware-codecs { margin-top: calc(20 * var(--ui-px)); }
-.settings-hardware-codec-group { margin: calc(8 * var(--ui-px)) 0; padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px)); border: 1px solid var(--border-soft); border-radius: calc(6 * var(--ui-px)); }
+.settings-hardware-codec-group { margin: calc(8 * var(--ui-px)) 0; padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px)); border: 1px solid var(--border-soft); border-radius: var(--radius-card); }
 .settings-hardware-codec-group h5 { margin: 0; color: var(--foreground); font-size: var(--font-size-body); font-weight: 500; }
 .settings-hardware-codec-group > .settings-toggle-hint { margin: calc(4 * var(--ui-px)) 0 calc(8 * var(--ui-px)); }
 .settings-hardware-codecs ul { margin: 0; padding: 0; list-style: none; }
@@ -250,7 +210,7 @@
 .settings-hardware-verdict { font-size: var(--font-size-body); }
 .settings-hardware-verdict[data-status="available"] { color: var(--success); }
 .settings-hardware-reason { color: var(--muted-foreground); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
-.settings-hardware-probe-output { max-height: calc(160 * var(--ui-px)); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: calc(8 * var(--ui-px)) 0 0; padding: calc(8 * var(--ui-px)); border-radius: calc(4 * var(--ui-px)); background: var(--background); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-caption); line-height: var(--line-height-body); }
+.settings-hardware-probe-output { max-height: calc(160 * var(--ui-px)); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: calc(8 * var(--ui-px)) 0 0; padding: calc(8 * var(--ui-px)); border-radius: var(--radius-control); background: var(--background); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-caption); line-height: var(--line-height-body); }
 .settings-performance-reset { align-self: flex-start; }
 
 .settings-radio-card[data-disabled] {
@@ -262,22 +222,121 @@
   min-width: calc(168 * var(--ui-px));
 }
 
-/* Layout theme: popup-only tag on the preset suiting the current display. */
+/* Layout theme: three size cards (`1080p` / `2K` / `4K`) plus advisory badge. */
+.layout-theme-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(10 * var(--ui-px));
+  width: 100%;
+}
+
+.layout-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  min-width: 0;
+  padding: calc(8 * var(--ui-px));
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.layout-theme-card:hover:not([data-checked]) {
+  border-color: var(--border);
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.layout-theme-card[data-checked] {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+  background: var(--selection-bg);
+  color: var(--foreground);
+}
+
+.layout-theme-card:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: var(--focus-ring);
+}
+
+.layout-theme-card-preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: calc(56 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-soft);
+  color: var(--muted-foreground);
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.layout-theme-card[data-checked] .layout-theme-card-preview {
+  border-color: var(--selection-border);
+  color: var(--foreground);
+}
+
+.layout-theme-card-sample {
+  font-weight: 500;
+  line-height: 1;
+  user-select: none;
+}
+
+.layout-theme-card[data-size="1080p"] .layout-theme-card-sample {
+  font-size: var(--font-size-body);
+}
+
+.layout-theme-card[data-size="2k"] .layout-theme-card-sample {
+  font-size: calc(var(--font-size-body) * 1.2);
+}
+
+.layout-theme-card[data-size="4k"] .layout-theme-card-sample {
+  font-size: calc(var(--font-size-body) * 1.5);
+}
+
+.layout-theme-card-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(3 * var(--ui-px));
+  min-width: 0;
+  max-width: 100%;
+}
+
+.layout-theme-card-label {
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  line-height: var(--line-height-tight);
+  color: inherit;
+}
+
+.layout-theme-card[data-checked] .layout-theme-card-label {
+  font-weight: 600;
+}
+
 .layout-theme-recommended {
   flex: none;
-  margin-left: calc(12 * var(--ui-px));
-  padding: 0 calc(5 * var(--ui-px));
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 calc(6 * var(--ui-px));
   font-size: var(--font-size-micro);
   line-height: var(--line-height-body);
   color: var(--success);
   border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
   border-radius: 999px;
-}
-
-/* No narrower than the number field and unit beside it; wider when an
- * option needs it (AppSelect `fitOptions`). */
-.settings-performance-processing {
-  min-width: calc(126 * var(--ui-px));
 }
 
 /* width × height + Apply. Wraps as a unit so a narrow panel breaks the group
@@ -334,11 +393,9 @@
 .settings-badge {
   margin-left: auto;
   font-size: var(--font-size-micro);
+  font-weight: 500;
   padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
   border-radius: 999px;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .settings-badge-on {
@@ -361,8 +418,6 @@
   background: rgba(251, 191, 36, 0.12);
   border: 1px solid rgba(251, 191, 36, 0.4);
   line-height: 1.2;
-  text-transform: none;
-  letter-spacing: 0;
 }
 
 /* A second badge on the same row (e.g. the exact-word-timing capability badge
@@ -496,11 +551,11 @@
   margin-bottom: 0;
 }
 
-/* --- Sidebar (nav) variant of the settings dialog -------------------- */
+/* --- Sidebar (nav) variant of settings / export dialogs -------------- */
 /*
- * Only SettingsPanel opts in, via `.settings-panel--nav`. The bare
- * `.settings-panel` chrome (shared with Export / close-guard / progress)
- * keeps its 560px width + single-column body untouched.
+ * SettingsPanel and ExportSettingsDialog opt in via `.settings-panel--nav`
+ * paired with `.settings-panel--prefs`. Bare `.settings-panel` dialogs keep
+ * the single-column body chrome.
  */
 .settings-panel--nav {
   width: min(var(--dialog-width-settings), calc(100vw - calc(32 * var(--ui-px))));
@@ -527,46 +582,6 @@
   border-right: 1px solid var(--border-soft);
 }
 
-.settings-nav-item {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--ui-px));
-  appearance: none;
-  border: none;
-  background: transparent;
-  border-radius: var(--radius-card);
-  padding: calc(7 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-title);
-  font-weight: 500;
-  text-align: left;
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-
-.settings-nav-item:hover {
-  color: var(--foreground);
-}
-
-.settings-nav-item.is-active {
-  background: var(--selection-bg);
-  box-shadow: inset 3px 0 0 var(--primary);
-  color: var(--accent-foreground);
-}
-
-.settings-nav-item:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-
-/* Stream-excluded category (export dialog: Video when audio-only, Audio when
- * video-only) — dimmed but still navigable; its pane shows an "excluded" note. */
-.settings-nav-item.is-dim {
-  opacity: 0.45;
-}
-
 .settings-content {
   flex: 1 1 auto;
   min-width: 0;
@@ -580,27 +595,12 @@
   margin-top: 0;
 }
 
-.settings-pane-title {
-  margin: 0 0 calc(14 * var(--ui-px));
-  padding-bottom: calc(8 * var(--ui-px));
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-heading);
-  font-weight: 700;
-  color: var(--foreground);
-  border-bottom: 1px solid var(--border-soft);
-}
-
 /*
- * One spacing source per section. Each `.settings-section` is a flex
- * column whose single `gap` sets BOTH the heading->content gap and the
- * row->row gap, so they're identical everywhere; each section is a card,
- * and adjacent cards are separated by one even gap. The row elements'
- * own ad-hoc vertical padding/margins are zeroed so they can't
- * reintroduce the old uneven rhythm.
+ * Standalone `.settings-section` cards (used by secondary dialogs such as
+ * HardwareDiagnosticsDialog). Sections built on the shared `CardGroup`
+ * component keep `controls.css`'s `.app-card-group` skin instead.
  */
-.settings-section {
+.settings-section:not(.app-card-group-section):not(.app-card-group) {
   display: flex;
   flex-direction: column;
   gap: calc(10 * var(--ui-px));
@@ -611,27 +611,23 @@
 }
 
 .settings-section + .settings-section {
-  margin-top: calc(12 * var(--ui-px));
+  margin-top: calc(16 * var(--ui-px));
 }
 
-.settings-section > *,
-.settings-section > h3 {
+.settings-section:not(.app-card-group-section):not(.app-card-group) > *,
+.settings-section:not(.app-card-group-section):not(.app-card-group) > h3 {
   margin-top: 0;
   margin-bottom: 0;
 }
 
-.settings-section > h3 {
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-heading);
-  font-weight: 700;
+.settings-section:not(.app-card-group-section):not(.app-card-group) > h3 {
+  font-size: var(--font-size-title);
+  font-weight: 600;
 }
 
-.settings-section > .settings-toggle-row,
-.settings-section > .settings-slider-row,
-.settings-section > .settings-control-row,
-.settings-section > .settings-pin-row {
+.settings-section:not(.app-card-group-section):not(.app-card-group) > .settings-toggle-row,
+.settings-section:not(.app-card-group-section):not(.app-card-group) > .settings-slider-row,
+.settings-section:not(.app-card-group-section):not(.app-card-group) > .settings-control-row {
   padding-top: 0;
   padding-bottom: 0;
 }
@@ -787,47 +783,6 @@
   50% { border-color: var(--brand-ink); }
 }
 
-/* Preview-engine section in the Settings panel. */
-.settings-preview-engine {
-  display: flex;
-  flex-direction: column;
-  gap: calc(12 * var(--ui-px));
-}
-
-.settings-preview-options {
-  display: flex;
-  flex-direction: column;
-  gap: calc(8 * var(--ui-px));
-}
-
-.settings-preview-option {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(8 * var(--ui-px));
-  cursor: pointer;
-  padding: calc(4 * var(--ui-px)) 0;
-}
-
-.settings-preview-option input[type="radio"] {
-  margin-top: calc(2 * var(--ui-px));
-}
-
-.settings-preview-status {
-  background: rgba(0, 0, 0, 0.2);
-  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
-  border-radius: var(--radius-card);
-  display: flex;
-  flex-direction: column;
-  gap: calc(4 * var(--ui-px));
-  font-size: var(--font-size-body);
-}
-
-.settings-preview-status code {
-  background: rgba(0, 0, 0, 0.3);
-  padding: 0 calc(4 * var(--ui-px));
-  border-radius: var(--radius-control);
-  font-family: ui-monospace, Menlo, monospace;
-}
 .field-editor {
   display: flex;
   flex-direction: column;
@@ -857,18 +812,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* --- Preview choice groups (decode engine cards / resolution segments) ---
- * Label + control + hint stack with a tighter rhythm than the section gap
- * the groups sit inside. */
-
-.settings-choice-group {
-  display: flex;
-  flex-direction: column;
-  gap: calc(6 * var(--ui-px));
-}
-
-/* Decode engine radio cards — every option visible with its trade-off
- * inline, instead of a dropdown + hint pair. */
+/* Radio cards — shared by VoiceoverDialog. */
 .settings-radio-cards {
   display: flex;
   flex-direction: column;
@@ -945,79 +889,21 @@
   line-height: 1.4;
 }
 
-/* Playback resolution three-stop slider — smooth (¼) on the left, quality
- * (Full) on the right. Reuses the .app-slider* skin; the rules below add the
- * end captions, the stop dots inside the track, and the tick labels under
- * it. */
-.settings-resolution-slider {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(10 * var(--ui-px));
+.settings-model-picker-control {
+  flex: 0 1 calc(260 * var(--ui-px));
+  width: min(calc(260 * var(--ui-px)), 100%);
 }
-
-.settings-resolution-end {
-  flex-shrink: 0;
-  font-size: var(--font-size-caption);
-  color: var(--color-gray-500);
-  /* Optically center the captions on the 16px slider control row, not on
-   * the control + tick-labels column they flank. */
-  line-height: calc(16 * var(--ui-px));
+.settings-model-picker-control .app-select {
+  width: 100%;
 }
-
-.settings-resolution-track {
-  flex: 1 1 0;
-  min-width: 0;
+.settings-model-body {
   display: flex;
   flex-direction: column;
+  gap: calc(12 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) 0;
+  border-top: 1px solid var(--border-soft);
 }
-
-/* Stop dot on the track — one per fraction. Painted after the indicator so
- * it stays visible on the filled side; the thumb (later in DOM) covers the
- * dot at the current stop. */
-.settings-resolution-stop {
-  position: absolute;
-  top: 50%;
-  width: calc(5 * var(--ui-px));
-  height: calc(5 * var(--ui-px));
-  border-radius: 50%;
-  background: var(--foreground);
-  opacity: 0.35;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
-/* Tick labels under the track: first/last hug their stop, the middle one
- * centers; the label at the current stop highlights. */
-.settings-resolution-ticks {
-  display: flex;
-  justify-content: space-between;
-  margin-top: calc(2 * var(--ui-px));
-  font-size: var(--font-size-caption);
-  color: var(--color-gray-500);
-}
-
-.settings-resolution-ticks > span {
-  flex: 1;
-  text-align: center;
-}
-
-.settings-resolution-ticks > span:first-child {
-  text-align: left;
-}
-
-.settings-resolution-ticks > span:last-child {
-  text-align: right;
-}
-
-.settings-resolution-ticks > span.is-active {
-  color: var(--foreground);
-  font-weight: 500;
-}
-
-.settings-model-section { display: flex; flex-direction: column; gap: calc(12 * var(--ui-px)); }
-.settings-model-selector { display: flex; align-items: center; gap: calc(12 * var(--ui-px)); }
-.settings-model-selector .app-select { flex: 1; min-width: 0; }
-.settings-model-card { border: 1px solid var(--border); border-radius: var(--radius-panel); padding: calc(16 * var(--ui-px)); display: flex; flex-direction: column; gap: calc(12 * var(--ui-px)); }
+.settings-model-card { border: 1px solid var(--border-soft); border-radius: var(--radius-control); padding: calc(14 * var(--ui-px)); background: var(--surface-raised); display: flex; flex-direction: column; gap: calc(10 * var(--ui-px)); }
 .settings-model-card-header { display: flex; align-items: center; flex-wrap: wrap; gap: calc(8 * var(--ui-px)); }
 .settings-model-card-header strong { font-size: var(--font-size-body); margin-right: auto; }
 .settings-model-state { margin: 0; font-size: var(--font-size-caption); color: var(--muted-foreground); }
@@ -1057,42 +943,69 @@
 .settings-model-confirm p { margin: calc(10 * var(--ui-px)) 0; }
 .settings-model-address { margin: 0; font-size: var(--font-size-caption); color: var(--muted-foreground); overflow-wrap: anywhere; }
 .settings-model-summary .settings-toggle-hint { margin: 0; }
-.settings-analysis-options { margin-top: calc(24 * var(--ui-px)); padding-top: calc(20 * var(--ui-px)); border-top: 1px solid var(--border); }
 .settings-model-dialog .settings-test-err { overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .settings-model-inline-editor { border-top: 1px solid var(--border); padding-top: calc(16 * var(--ui-px)); }
 .settings-model-candidate > strong { font-size: var(--font-size-label); }
 .settings-model-swap { display: flex; justify-content: center; color: var(--muted-foreground); }
 
-/* --- Preferences (SettingsPanel): searchable sidebar, page headers, rows --- */
-/*
- * Only SettingsPanel opts in, via `.settings-panel--prefs`. Export reuses the
- * nav dialog chrome above and keeps it.
- */
+/* --- Floating sidebar + CardGroup layout (SettingsPanel & ExportSettingsDialog) --- */
 .settings-panel--prefs {
   width: min(var(--dialog-width-preferences), calc(100vw - calc(32 * var(--ui-px))));
-  background: var(--popover);
+  background: var(--background);
 }
 
 .settings-panel--prefs > header {
   padding: calc(14 * var(--ui-px)) calc(18 * var(--ui-px));
+  background: var(--background);
 }
 
 .settings-sidebar {
   flex: 0 0 var(--settings-sidebar-width);
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: calc(10 * var(--ui-px));
-  padding: calc(12 * var(--ui-px)) calc(10 * var(--ui-px));
+  margin: calc(8 * var(--ui-px)) 0 calc(8 * var(--ui-px)) calc(8 * var(--ui-px));
+  padding: calc(10 * var(--ui-px)) calc(8 * var(--ui-px));
   background: var(--card);
-  border-right: 1px solid var(--border-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
 }
 
 .settings-sidebar .settings-nav {
   flex: 1 1 auto;
-  padding: 0;
+  padding: calc(2 * var(--ui-px)) 0;
+  gap: 0;
   border-right: none;
+}
+
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+}
+
+.settings-nav-group + .settings-nav-group {
+  margin-top: calc(4 * var(--ui-px));
+}
+
+.settings-nav-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: calc(10 * var(--ui-px)) calc(8 * var(--ui-px)) calc(4 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  line-height: var(--line-height-tight);
+  color: var(--muted-foreground);
+}
+
+.settings-sidebar-row.is-dim {
+  opacity: 0.45;
 }
 
 .settings-search {
@@ -1103,7 +1016,7 @@
   padding: 0 calc(10 * var(--ui-px));
   background: var(--surface-sunken);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   color: var(--muted-foreground);
 }
 
@@ -1122,43 +1035,6 @@
   font-size: var(--font-size-body);
 }
 
-.settings-panel--prefs .settings-nav-item {
-  gap: calc(10 * var(--ui-px));
-  padding: calc(7 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-family: var(--font-sans);
-  text-transform: none;
-  letter-spacing: normal;
-  font-size: var(--font-size-label);
-  font-weight: 500;
-  color: var(--color-gray-300);
-  transition: background var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast);
-}
-
-.settings-panel--prefs .settings-nav-item:hover {
-  background: var(--hover-neutral);
-  color: var(--foreground);
-}
-
-.settings-panel--prefs .settings-nav-item.is-active {
-  background: var(--selection-bg);
-  box-shadow: none;
-  color: var(--foreground);
-}
-
-.settings-nav-icon {
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
-
-.settings-nav-item.is-active .settings-nav-icon {
-  color: var(--ring);
-}
-
-.settings-nav-label {
-  flex: 1;
-  min-width: 0;
-}
-
 .settings-nav-count {
   min-width: calc(18 * var(--ui-px));
   padding: 0 calc(5 * var(--ui-px));
@@ -1173,7 +1049,7 @@
 
 .settings-panel--prefs .settings-content {
   padding: calc(24 * var(--ui-px)) calc(28 * var(--ui-px)) calc(28 * var(--ui-px));
-  background: var(--popover);
+  background: var(--background);
 }
 
 /* A search miss (settingsSearch.ts). One page still shows at a time; the
@@ -1211,9 +1087,6 @@
 
 .settings-panel .settings-page-title {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-display);
   font-weight: 700;
   line-height: 1.1;
@@ -1227,56 +1100,215 @@
   max-width: calc(520 * var(--ui-px));
 }
 
-/* Cards: the section is a grouped list. Its heading reads as the group's
- * label; rows inside are split by hairlines. */
-.settings-panel--prefs .settings-section {
-  background: var(--card);
-  border-color: var(--border-soft);
-  border-radius: var(--radius-panel);
-  gap: calc(12 * var(--ui-px));
-  padding: calc(14 * var(--ui-px)) calc(16 * var(--ui-px));
+/* CardGroup rows inside Settings wrap cleanly on narrow viewports (e.g. large
+ * layout themes) so wide controls never force horizontal scroll. */
+.settings-panel--prefs .app-card-row:not(.app-card-row--stacked) {
+  flex-wrap: wrap;
 }
 
-.settings-panel--prefs .settings-section > h3 {
-  font-size: var(--font-size-label);
+.settings-panel--prefs .app-card-row:not(.app-card-row--stacked) > .app-card-row-copy {
+  flex: 1 1 calc(180 * var(--ui-px));
+}
+
+/* Inputs inside --card groups sit recessed on --surface-sunken for contrast. */
+.settings-panel--prefs .app-card-group .app-input,
+.settings-panel--prefs .app-card-group .app-number-step {
+  background: var(--surface-sunken);
+}
+
+.settings-card-note {
+  margin: 0;
+  padding: calc(10 * var(--ui-px)) 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   color: var(--muted-foreground);
 }
 
-/* One row grammar: name and hint on the left, the control on the right. */
-.settings-panel--prefs .settings-toggle-row {
-  flex-direction: row-reverse;
-  align-items: center;
-  gap: calc(24 * var(--ui-px));
+.app-card-group > :not([hidden]) ~ .settings-card-note:not([hidden]),
+.app-card-group > :not([hidden]) ~ .settings-card-actions:not([hidden]) {
+  border-top: 1px solid var(--border-soft);
 }
 
-.settings-panel--prefs .settings-toggle-row > :not(.app-switch):not(input) {
-  flex: 1 1 auto;
+.settings-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) 0;
   min-width: 0;
 }
 
-.settings-panel--prefs .settings-toggle-row > :is(.app-switch, input) {
-  flex: none;
+.settings-card-body > .settings-blurb,
+.settings-card-body > .settings-toggle-hint,
+.settings-card-body > .settings-status {
+  margin: 0;
 }
 
-.settings-panel--prefs .settings-control-row {
-  gap: calc(24 * var(--ui-px));
+.settings-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--ui-px));
+  padding: calc(10 * var(--ui-px)) 0;
 }
 
-.settings-panel--prefs .settings-section > :is(.settings-toggle-row, .settings-control-row, .settings-slider-row, .settings-pin-row)
-  + :is(.settings-toggle-row, .settings-control-row, .settings-slider-row, .settings-pin-row) {
-  padding-top: calc(12 * var(--ui-px));
+.settings-card-error {
+  margin: 0 0 calc(10 * var(--ui-px));
+}
+
+.settings-row-subnote {
+  display: block;
+  margin-top: calc(2 * var(--ui-px));
+}
+
+.settings-read-only-note {
+  margin: 0 0 calc(12 * var(--ui-px));
+}
+
+.settings-font-control,
+.settings-slider-control {
+  flex: 0 1 calc(240 * var(--ui-px));
+  width: min(calc(240 * var(--ui-px)), 100%);
+}
+
+.settings-slider-control .app-slider {
+  flex: 1 1 calc(110 * var(--ui-px));
+  min-width: calc(96 * var(--ui-px));
+}
+
+.settings-data-location-label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(6 * var(--ui-px));
+}
+
+.settings-data-location-hint {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--ui-px));
+}
+
+.settings-data-path-inline {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-caption);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.settings-data-location-actions {
+  flex-wrap: wrap;
+}
+
+.settings-data-location-status {
+  padding: 0 0 calc(12 * var(--ui-px));
+}
+
+.settings-card-dl {
+  margin: 0;
+  gap: 0;
+}
+
+.settings-card-dl > div {
+  padding: calc(10 * var(--ui-px)) 0;
+}
+
+.settings-card-dl > div + div {
+  border-top: 1px solid var(--border-soft);
+}
+
+.settings-vlm-sampling {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+}
+
+.settings-keybindings-section .keybindings {
+  margin: 0;
+  padding: calc(8 * var(--ui-px)) 0 calc(12 * var(--ui-px));
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* --- Compact modal dialogs (checkpoints, renames, About, Updates, Report an Issue) --- */
+/* Shares the `--background` + `CardGroup` + pinned footer shell with Settings
+   and Export. Wider dialogs override width with a compound selector. */
+.settings-panel--dialog {
+  width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));
+  background: var(--background);
+}
+
+.settings-panel--dialog > header {
+  padding: calc(14 * var(--ui-px)) calc(18 * var(--ui-px));
+  background: var(--background);
+}
+
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dialog-body {
+  padding: calc(18 * var(--ui-px)) calc(20 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--ui-px));
+  background: var(--background);
+}
+
+.settings-panel--dialog .app-card-group .app-input,
+.settings-panel--dialog .app-card-group .app-number-step {
+  background: var(--surface-sunken);
+}
+
+.dialog-card-callout {
+  padding: calc(10 * var(--ui-px)) 0;
+}
+
+.app-card-group > :not([hidden]) ~ .dialog-card-callout:not([hidden]) {
+  border-top: 1px solid var(--border-soft);
+}
+
+.dialog-card-callout > .settings-warn,
+.dialog-card-callout > .settings-error,
+.dialog-card-callout > .checkpoint-session-note {
+  margin: 0;
+}
+
+.dialog-card-callout > .settings-warn + .settings-warn,
+.dialog-card-callout > .settings-error + .settings-error {
+  margin-top: calc(8 * var(--ui-px));
+}
+
+.dialog-footer-alert {
+  flex: 0 0 auto;
+  padding: 0 calc(20 * var(--ui-px)) calc(12 * var(--ui-px));
+  background: var(--background);
+}
+
+.dialog-footer-alert > .settings-error,
+.dialog-footer-alert > .settings-warn {
+  margin: 0;
+}
+
+.dialog-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(18 * var(--ui-px));
+  background: var(--background);
   border-top: 1px solid var(--border-soft);
 }
 
 /* --- Report an Issue: two numbered steps, then the privacy note --- */
-.diagnostic-report-panel {
+.settings-panel--dialog.diagnostic-report-panel {
   width: min(var(--dialog-width-status), calc(100vw - calc(32 * var(--ui-px))));
-}
-
-.diagnostic-report {
-  display: flex;
-  flex-direction: column;
-  gap: calc(14 * var(--ui-px));
 }
 
 .diagnostic-report > p {
@@ -1289,16 +1321,16 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(10 * var(--ui-px));
 }
 
 .diagnostic-step {
   display: flex;
   gap: calc(12 * var(--ui-px));
-  padding: calc(12 * var(--ui-px)) calc(14 * var(--ui-px));
-  background: var(--surface-raised);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-panel);
+  padding: calc(14 * var(--ui-px)) 0;
+}
+
+.diagnostic-step + .diagnostic-step {
+  border-top: 1px solid var(--border-soft);
 }
 
 .diagnostic-step-mark {
@@ -1309,7 +1341,7 @@
   height: calc(24 * var(--ui-px));
   border-radius: 999px;
   border: 1px solid var(--border);
-  font-family: var(--font-display);
+  background: var(--surface-sunken);
   font-size: var(--font-size-label);
   font-weight: 700;
   color: var(--foreground);
@@ -1330,10 +1362,15 @@
 .diagnostic-step-body strong {
   font-size: var(--font-size-label);
   font-weight: 600;
+  color: var(--foreground);
 }
 
 .diagnostic-step-body .settings-toggle-hint {
   margin: 0;
+}
+
+.diagnostic-step-body .settings-warn {
+  margin: calc(4 * var(--ui-px)) 0 0;
 }
 
 .diagnostic-step-actions {
@@ -1352,10 +1389,9 @@
 
 .diagnostic-privacy {
   display: flex;
+  align-items: flex-start;
   gap: calc(10 * var(--ui-px));
-  padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px));
-  border-radius: var(--radius-card);
-  background: var(--surface-tint);
+  padding: calc(12 * var(--ui-px)) 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-body);
@@ -1370,13 +1406,12 @@
 }
 
 .diagnostic-env {
+  margin: 0;
+  padding: calc(10 * var(--ui-px)) 0;
+  border-top: 1px solid var(--border-soft);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: var(--font-size-micro);
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
-}
-
-.diagnostic-footer {
-  display: flex;
-  justify-content: flex-end;
+  user-select: text;
 }

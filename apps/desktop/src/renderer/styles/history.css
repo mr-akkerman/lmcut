@@ -23,17 +23,20 @@
   font-size: var(--font-size-body);
 }
 
-/* The checkpoint section (create / restore / delete). Its own block above the
-   stack, separated by a rule: checkpoints are NOT stack rows — restore records
-   a new entry instead of moving the cursor, so a shared list would lie about
-   what a click does (spec decision 9). */
+/* The checkpoint section (create / restore / delete). Its own rounded card
+   above the stack: checkpoints are NOT stack rows — restore records a new
+   entry instead of moving the cursor, so a shared list would lie about what a
+   click does. */
 .history-checkpoints {
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: calc(4 * var(--ui-px));
-  padding: calc(8 * var(--ui-px)) calc(12 * var(--ui-px));
-  border-bottom: 1px solid var(--border-soft);
+  gap: calc(6 * var(--ui-px));
+  margin: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(8 * var(--ui-px));
+  padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
 }
 
 .history-checkpoints-header {
@@ -46,9 +49,6 @@
 .history-checkpoints-title {
   font-size: var(--font-size-caption);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 
@@ -74,25 +74,54 @@
   list-style: none;
 }
 
+/* Two-row grid fits the 240 px default drawer (`EDITING_ZONE_BOUNDS.drawer`):
+   row 1 carries actor, ellipsized label and clock; row 2 right-aligns Restore
+   and Delete so neither button clips past the card edge. */
 .history-checkpoint-row {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: calc(6 * var(--ui-px));
-  padding: calc(2 * var(--ui-px)) 0;
+  column-gap: calc(6 * var(--ui-px));
+  row-gap: calc(4 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(6 * var(--ui-px));
+  border-radius: var(--radius-control);
+  transition: background var(--transition-fast);
+}
+
+.history-checkpoint-row:hover {
+  background: var(--hover-neutral);
+}
+
+.history-checkpoint-row > .history-row-actor {
+  grid-column: 1;
+  grid-row: 1;
 }
 
 .history-checkpoint-label {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Delete confirmation — the `settings-panel` skin MediaPool's remove-media
-   confirmation uses, narrowed: this dialog carries two short lines, not a
-   reference list. */
-.checkpoint-delete-dialog {
-  width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));
+.history-checkpoint-row > .history-row-time {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.history-checkpoint-restore {
+  grid-column: 1 / 3;
+  grid-row: 2;
+  justify-self: end;
+}
+
+.history-checkpoint-delete {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
 }
 
 .history-lock-badge {
@@ -100,9 +129,11 @@
   flex: none;
   align-items: center;
   gap: calc(6 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
+  margin: 0 calc(12 * var(--ui-px)) calc(8 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
   background: #2a1a0a;
-  border-bottom: 1px solid #4a2c10;
+  border: 1px solid #4a2c10;
+  border-radius: var(--radius-control);
   font-size: var(--font-size-caption);
   color: var(--color-amber-400);
 }
@@ -113,6 +144,10 @@
   white-space: nowrap;
 }
 
+.history-filter-bar {
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(6 * var(--ui-px));
+}
+
 .history-stack {
   /* offsetParent for the sticky-follow scroll math in HistoryPanel.tsx —
      row offsetTop must be measured against this scroller, not the page. */
@@ -120,7 +155,10 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: calc(4 * var(--ui-px)) 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(1 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(8 * var(--ui-px)) calc(12 * var(--ui-px));
 }
 
 .history-empty {
@@ -135,13 +173,14 @@
   align-items: center;
   gap: calc(8 * var(--ui-px));
   width: 100%;
-  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px));
-  border: 0;
-  border-left: 2px solid transparent;
+  padding: calc(5 * var(--ui-px)) calc(10 * var(--ui-px));
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--foreground);
   font: inherit;
   text-align: left;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
 button.history-row {
@@ -149,7 +188,7 @@ button.history-row {
 }
 
 button.history-row:hover:not(:disabled) {
-  background: var(--surface-tint);
+  background: var(--hover-neutral);
 }
 
 button.history-row:focus-visible {
@@ -165,12 +204,12 @@ button.history-row:disabled {
 /* The cursor row: where the project actually is right now. */
 .history-row[data-state="current"] {
   background: var(--selection-bg);
-  border-left-color: var(--selection);
+  border-color: var(--selection-border);
   font-weight: 500;
 }
 
 /* Redo tail. Greyed but still clickable — the grey IS the warning; the next
-   edit truncates these silently, with no dialog (spec decision 6). */
+   edit truncates these silently, with no dialog. */
 .history-row[data-state="future"] {
   color: var(--color-gray-500);
 }
@@ -179,11 +218,13 @@ button.history-row:disabled {
    target — those snapshots no longer exist. */
 .history-evicted-row {
   display: block;
-  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
   color: var(--color-gray-500);
   font-size: var(--font-size-caption);
   font-style: italic;
+  border: 0;
   border-bottom: 1px dashed var(--border-soft);
+  border-radius: 0;
 }
 
 .history-row-time {
@@ -272,7 +313,7 @@ button.history-row:disabled {
   margin-left: calc(4 * var(--ui-px));
   padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   background: transparent;
   color: var(--color-gray-500);
   cursor: pointer;

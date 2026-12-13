@@ -423,7 +423,12 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     const manifest = motifCatalog.get(id)
     return manifest?.version === version ? manifest.size : null
   } }
-  const orchestratorDeps = { actor, napi: deps.napi, fs: deps.fs, join: deps.join, idGen, enqueueDerivatives, relink, onRelink, onGridRepair, onSchemaUpgrade, migration, briefs }
+  let activeTransitionOnBeforeCommit: (() => Promise<void>) | null = null
+  const orchestratorDeps = {
+    actor, napi: deps.napi, fs: deps.fs, join: deps.join, idGen, enqueueDerivatives,
+    relink, onRelink, onGridRepair, onSchemaUpgrade, migration, briefs,
+    onBeforeCommit: () => activeTransitionOnBeforeCommit?.(),
+  }
 
   // Hybrid orchestrator deps (native-compute → TS-write). enqueueDerivatives here
   // takes the inserted ITEMS (vs the orchestrator's whole-Project variant) and
@@ -453,6 +458,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     statAsync: (p) => deps.poolFs.statAsync(p),
     hash: (p) => deps.compute.hashMediaSource(p),
     confirmed: (item, mtimeSecs) => {
+      if (workspaceTransitions > 0 || replacing) return
       const now = actor.snapshot().media_pool[item.id]
       if (!now || now.path_abs !== item.path_abs || now.file_hash_blake3 !== item.file_hash_blake3) return
       actor.dispatch('set_media_workspace_paths', { media: item.id, paths: {
@@ -469,33 +475,65 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     return buildProjectSummary(project, history, poolFiles.read(project.media_pool, fresh))
   }
 
+  const COMPUTE_BUSY_MESSAGE = 'A transcription or description job is active; wait for it or cancel it before switching projects'
+  const SWITCHING_MESSAGE = 'Project is changing; retry after it finishes'
+
+  const assertNotSwitching = (): void => {
+    if (workspaceTransitions > 0) reject(SWITCHING_MESSAGE)
+  }
+
+  const assertNoActiveCompute = (): void => {
+    if ((deps.computeJobs?.running() ?? 0) > 0) throw new Error(COMPUTE_BUSY_MESSAGE)
+  }
+
+  const flushCurrentWorkspace = async (): Promise<void> => {
+    try { await autosave.forceFlush() }
+    catch (error) {
+      // External deletion can leave the workspace slot pointing at a missing
+      // directory. Do not let that stale save block
+      // New/Open/Save As/Close. Other save failures must still abort switching;
+      // explicit Save continues to report the missing directory as well.
+      const dir = deps.workspaceDir()
+      if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== 'ENOENT'
+        || dir === null || deps.fs.exists(dir)) throw error
+    }
+  }
+
   // Serialize all cache-root/session changes, including Save As and Close.
   let persistenceTail: Promise<unknown> = Promise.resolve()
-  const replaceWorkspace = <T>(replace: () => Promise<T>, closing = false): Promise<T> => {
+  let settledNeedsNotify = false
+  const replaceWorkspace = <T>(
+    replace: (beforeCommit: () => Promise<void>) => Promise<T>,
+    closing = false,
+  ): Promise<T> => {
+    if (!closing && quitting) return Promise.reject(new Error('LMCut is quitting'))
     deps.exportJobs?.assertWritable()
-    // Invalidate immediately, before a flush or another lifecycle call yields.
-    importGeneration++
+    if (!closing || !quitting) assertNoActiveCompute()
     workspaceTransitions++
-    deps.onWorkspaceChanging?.()
     const next = persistenceTail.then(async () => {
-      importGeneration++
-      deps.onWorkspaceChanging?.()
+      if (!closing && quitting) throw new Error('LMCut is quitting')
+      deps.exportJobs?.assertWritable()
+      if (!closing || !quitting) assertNoActiveCompute()
       replacing = true
       replacementOccurred = false
       deferredChange = null
       let succeeded = false
+      let committedTransition = false
+      const beforeCommit = async (): Promise<void> => {
+        if (committedTransition) return
+        committedTransition = true
+        settledNeedsNotify = true
+        // Invalidate in-flight imports and workspace-scoped services only once
+        // target validation succeeds, so a rejected Open/New leaves the open
+        // workspace's imports, derivatives and bakes intact.
+        importGeneration++
+        deps.onWorkspaceChanging?.()
+        await flushCurrentWorkspace()
+        autosave.suspend()
+      }
+      activeTransitionOnBeforeCommit = beforeCommit
       try {
-        try { await autosave.forceFlush() }
-        catch (error) {
-          // External deletion can leave the workspace slot pointing at a missing
-          // directory. Do not let that stale save block
-          // New/Open/Save As/Close. Other save failures must still abort switching;
-          // explicit Save continues to report the missing directory as well.
-          const dir = deps.workspaceDir()
-          if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== 'ENOENT'
-            || dir === null || deps.fs.exists(dir)) throw error
-        }
-        const value = await replace()
+        const value = await replace(beforeCommit)
         succeeded = true
         return value
       }
@@ -503,16 +541,22 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         // A recent-list or other post-swap failure cannot roll back the actor.
         // Publish that actual replacement; failures before the swap retain the
         // old settled project, including a Close whose flush failed.
-        const dir = replacementOccurred ? deps.workspaceDir() : publishedDir
-        opened = dir === null ? null : { dir }
-        if (opened !== null) workspaceOpened()
+        if (committedTransition || replacementOccurred || closing) {
+          const dir = replacementOccurred ? deps.workspaceDir() : publishedDir
+          opened = quitting || dir === null ? null : { dir }
+          if (opened !== null) workspaceOpened()
+        }
         throw error
       }
       finally {
+        activeTransitionOnBeforeCommit = null
+        autosave.resume()
         replacing = false
         // Another folder's files, or the same files under another Cache/:
         // nothing read before the replacement is known to hold.
-        poolFiles.clear()
+        if (committedTransition || replacementOccurred || succeeded) {
+          poolFiles.clear()
+        }
         const pending = deferredChange as { event: ChangeEvent; traceId?: string } | null
         if (replacementOccurred || pending || (succeeded && (!closing || publishedProject !== null))) {
           publishChange(pending?.event, pending?.traceId,
@@ -523,7 +567,10 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     })
     const settled = next.finally(() => {
       workspaceTransitions--
-      if (workspaceTransitions === 0) deps.exportJobs?.workspaceSettled()
+      if (workspaceTransitions === 0 && settledNeedsNotify) {
+        settledNeedsNotify = false
+        deps.exportJobs?.workspaceSettled()
+      }
     })
     persistenceTail = settled.catch(() => {})
     return settled
@@ -568,8 +615,13 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     // keeps its folder; what stops an agent writing into it is the MCP gate.
     close: async () => {
       deps.exportJobs?.assertWritable()
+      if (!quitting) assertNoActiveCompute()
       opened = null
-      await replaceWorkspace(async () => { opened = null; await deps.napi.endWorkspace?.() }, true)
+      await replaceWorkspace(async (beforeCommit) => {
+        await beforeCommit()
+        opened = null
+        await deps.napi.endWorkspace?.()
+      }, true)
       // The closed project's briefs are its file's, not the start screen's.
       briefs.load(undefined)
       briefsToAgents()
@@ -580,8 +632,30 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
    *  then through the real path (symlinks, and on Windows and macOS the
    *  on-disk case) when the host can read it. */
   const sameFolder = (a: string, b: string): boolean => {
-    const norm = (p: string) => resolvePath(deps.realPath ? deps.realPath(p) : p)
+    const norm = (p: string) => {
+      if (!deps.realPath) return resolvePath(p)
+      try { return resolvePath(deps.realPath(p)) }
+      catch { return resolvePath(p) }
+    }
     return norm(a) === norm(b)
+  }
+  /** Editor-initiated project switch (ADR 0170): atomic `replaceWorkspace`
+   *  when targeting another folder, and a pure no-op when `dir` names the
+   *  already-open project so undo history, checkpoints, tacks, and any active
+   *  agent session survive intact. Serializes behind in-flight transitions
+   *  before deciding so a queued repeat targeting the newly opened folder stays
+   *  a no-op rather than reopening it. */
+  const switchProject = async (dir: string): Promise<{ switched: boolean }> => {
+    if (quitting) throw new Error('LMCut is quitting')
+    if (workspaceTransitions > 0) {
+      await persistenceTail
+      return switchProject(dir)
+    }
+    if (opened !== null && sameFolder(opened.dir, dir)) {
+      return { switched: false }
+    }
+    await persistence.open(dir)
+    return { switched: true }
   }
   const agentProjects: TsActorHost['projects'] = {
     shuttingDown: () => quitting,
@@ -614,7 +688,10 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
   }
 
   function runMotif(name: string, args: Record<string, unknown>): unknown {
-    if (!["list_motifs", "read_motif", "list_motif_proposals", "motif_staleness_report"].includes(name)) deps.exportJobs?.assertWritable()
+    if (!["list_motifs", "read_motif", "list_motif_proposals", "motif_staleness_report"].includes(name)) {
+      deps.exportJobs?.assertWritable()
+      assertNotSwitching()
+    }
     if (!deps.motifStore) throw new Error('motifTool: motifStore not configured')
     const motifToolDeps: MotifToolDeps = {
       store: deps.motifStore,
@@ -840,6 +917,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     const route = routeChannel(channel)
     switch (route.kind) {
       case 'command': {
+        assertNotSwitching()
         // Read BEFORE the command runs: delete destroys the row, so afterwards
         // there is nothing left to name it with.
         const doomedLabel = channel === 'project_delete_checkpoint'
@@ -889,16 +967,20 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
           actor, sessionsServing: (id) => agent.sessionsServing(id),
           hasBrief: (id) => briefs.get(id) !== undefined, reviewVersion: currentReviewVersion,
         }, args)
-        if (channel === BRIEF_REVERT_CHECK_CHANNEL || channel === BRIEF_REVERT_CHANNEL) return runBriefRevertIpc({
-          actor, sessionsServing: (id) => agent.sessionsServing(id), briefRevision: () => agent.briefAttributionRevision(),
-          hasBrief: (id) => briefs.get(id) !== undefined, reviewVersion: currentReviewVersion,
-          workedEarlier: (id) => {
-            const brief = briefs.get(id)
-            return brief !== undefined && workedInEarlierOpening(brief, (session) => agent.briefOf(session) !== undefined)
-          },
-        }, channel, args)
+        if (channel === BRIEF_REVERT_CHECK_CHANNEL || channel === BRIEF_REVERT_CHANNEL) {
+          if (channel === BRIEF_REVERT_CHANNEL) assertNotSwitching()
+          return runBriefRevertIpc({
+            actor, sessionsServing: (id) => agent.sessionsServing(id), briefRevision: () => agent.briefAttributionRevision(),
+            hasBrief: (id) => briefs.get(id) !== undefined, reviewVersion: currentReviewVersion,
+            workedEarlier: (id) => {
+              const brief = briefs.get(id)
+              return brief !== undefined && workedInEarlierOpening(brief, (session) => agent.briefOf(session) !== undefined)
+            },
+          }, channel, args)
+        }
         const includeUser = (args as ReviewViewArgs).include_user === true
         if (channel === 'review_view') return reviewViewSince(includeUser, (args as ReviewViewArgs).held_content)
+        assertNotSwitching()
         // Approve all and revert all apply only to the view the user acted
         // on; a stale one does nothing. Either way it answers with the fresh
         // view: the surface that acted is the one reading it, so the
@@ -912,16 +994,20 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         }
         return { applied, view: reviewView(includeUser) } satisfies ReviewActionResult
       }
-      case 'open': return persistence.open((args as { path: string }).path)
+      case 'open': {
+        const { path, skipIfOpen } = args as { path: string; skipIfOpen?: boolean }
+        return skipIfOpen === true ? switchProject(path) : persistence.open(path)
+      }
       case 'saveAs': return persistence.saveAs((args as { path: string }).path)
       case 'newWorkspace': return persistence.newWorkspace(args as never)
-      case 'save': return persistence.save()
+      case 'save': assertNotSwitching(); return persistence.save()
       case 'close': return persistence.close()
       case 'tacks': return runTackIpc(agent.tacks, channel, args)
       case 'briefs': return runBriefIpc({ store: briefs, operations: briefOperations, project: () => actor.snapshot() }, channel, args)
       case 'agentSessionEnd': agent.end('user'); return null
       case 'hybrid': {
         deps.exportJobs?.assertWritable()
+        assertNotSwitching()
         // The renderer's import answers the media id alone.
         if (route.tool === 'import_media') return (await mediaImporter.ensureImported(args.path as string)).mediaId
         return runHybrid(route.tool, args, hybridDeps)
@@ -952,6 +1038,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         if (!store) return reject('view_state: store not configured')
         const ws = deps.workspaceDir()
         if (channel === 'view_state_get') return ws ? store.load(ws) : viewStateDefaults()
+        assertNotSwitching()
         // view_state_set: pre-workspace (ws null) silently drops — the next
         // debounced write lands after Save As.
         const state = (args as { state?: ViewState }).state
@@ -963,6 +1050,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         if (!store) return reject('export_settings: store not configured')
         const ws = deps.workspaceDir()
         if (channel === 'export_settings_get') return ws ? store.load(ws) : null
+        assertNotSwitching()
         // export_settings_set: pre-workspace (ws null) silently drops — the next
         // write lands after the workspace is open.
         const settings = (args as { settings?: unknown }).settings

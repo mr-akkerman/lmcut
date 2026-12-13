@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AppDialog } from "../components/AppDialog";
 import { AppInput } from "../components/AppInput";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
 import { Button } from "../components/ui/button";
 import { groupsRename } from "../ipc";
 import { tryMutate } from "../errors/tryMutate";
@@ -29,19 +30,31 @@ export function RenameGroupDialog({
   onMutated: () => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const inputId = useId();
   const [name, setName] = useState(storedLabel ?? "");
+  const [saving, setSaving] = useState(false);
 
   const commit = async () => {
+    if (saving) return;
     const next = name.trim();
     // Blank clears the name back to the derived one; unchanged is an actor-level
     // no-op with no history row, so there is nothing to send.
     if (next !== (storedLabel ?? "")) {
+      setSaving(true);
       const ok = await tryMutate(
         () => groupsRename(compositionId, next || null),
         "groups_rename",
       );
-      if (!ok) return;
-      await onMutated();
+      if (!ok) {
+        setSaving(false);
+        return;
+      }
+      try {
+        await onMutated();
+      } catch {
+        setSaving(false);
+        return;
+      }
     }
     onClose();
   };
@@ -49,34 +62,56 @@ export function RenameGroupDialog({
   return (
     <AppDialog
       title={t("media_pool.groups_rename_title")}
-      onClose={onClose}
-      panelClassName="settings-panel"
+      onClose={saving ? undefined : onClose}
+      panelClassName="settings-panel settings-panel--dialog rename-group-dialog"
     >
-      <div className="settings-body">
-        <div className="settings-card">
-          <AppInput
-            autoFocus
-            value={name}
-            placeholder={displayName}
-            ariaLabel={t("media_pool.groups_rename_title")}
-            onValueChange={setName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void commit();
-              }
-            }}
-          />
-          <div className="export-actions">
-            <Button size="lg" onClick={onClose}>
-              {t("media_pool.remove_cancel")}
-            </Button>
-            <Button variant="default" size="lg" onClick={() => void commit()}>
-              {t("media_pool.groups_rename_confirm")}
-            </Button>
-          </div>
+      <form
+        className="dialog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void commit();
+        }}
+      >
+        <div className="settings-body dialog-body">
+          <CardGroup>
+            <CardGroupRow
+              stacked
+              label={t("media_pool.groups_rename_label")}
+              htmlFor={inputId}
+            >
+              <AppInput
+                id={inputId}
+                autoFocus
+                value={name}
+                placeholder={displayName}
+                ariaLabel={t("media_pool.groups_rename_label")}
+                disabled={saving}
+                onValueChange={setName}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && !saving) {
+                    e.preventDefault();
+                    void commit();
+                  }
+                }}
+              />
+            </CardGroupRow>
+          </CardGroup>
         </div>
-      </div>
+        <footer className="dialog-footer">
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            disabled={saving}
+            onClick={onClose}
+          >
+            {t("media_pool.remove_cancel")}
+          </Button>
+          <Button type="submit" variant="default" size="lg" disabled={saving}>
+            {t("media_pool.groups_rename_confirm")}
+          </Button>
+        </footer>
+      </form>
     </AppDialog>
   );
 }

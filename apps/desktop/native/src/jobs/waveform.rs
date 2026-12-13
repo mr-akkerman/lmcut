@@ -374,6 +374,7 @@ pub async fn run_from_input(
         }
     }
     let mut child = cmd
+        .args(crate::ffmpeg::PROBED_AUDIO_MAP)
         .args([
             "-vn",
             "-threads",

@@ -13,8 +13,9 @@ import { launchApp } from './helpers/driver'
 
 const isDarwin = process.platform === 'darwin'
 
-/// The startup screen's title strip — the surface on show at launch.
-const TITLEBAR = '.startup-titlebar'
+/// The startup screen's content header — the surface on show at launch.
+const TITLEBAR = '.startup-header'
+const SIDEBAR_TOPBAR = '.shell-sidebar-topbar'
 
 const isMaximized = (app: ElectronApplication): Promise<boolean> =>
   app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isMaximized())
@@ -56,9 +57,11 @@ test.describe('frameless window chrome (Windows/Linux)', () => {
     try {
       await expect(page.locator(TITLEBAR)).toBeVisible()
       expect(await appRegion(page, TITLEBAR)).toBe('drag')
-      // Any button inside the strip must be clickable, i.e. subtracted from the
-      // drag rect list the browser process hands to the OS.
+      // Any button inside the header or sidebar top bar must be clickable,
+      // i.e. subtracted from the drag rect list the browser process hands to the OS.
       expect(await appRegion(page, `${TITLEBAR} button`)).toBe('no-drag')
+      expect(await appRegion(page, SIDEBAR_TOPBAR)).toBe('drag')
+      expect(await appRegion(page, `${SIDEBAR_TOPBAR} button`)).toBe('no-drag')
     } finally {
       await app.close()
     }

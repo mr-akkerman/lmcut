@@ -91,6 +91,9 @@ interface ProjectStoreActions {
   /// globally selected Layers that no longer exist in the Project.
   /// Idempotent; safe to call from a debounced refresher.
   apply: (summary: ProjectSummary | null) => void;
+  /// Clear the cached snapshot and mark the store unseeded before remounting
+  /// the editor on another workspace (or returning to the startup screen).
+  reset: () => void;
 }
 
 /// Declared HERE, not with the other empty sentinels at the foot of the file:
@@ -200,6 +203,21 @@ export const useProjectStore = create<
     // the Group it created lands here having just cleared the selection, and
     // this is what puts the grouped layers back in it.
     restorePrecomposeSelection(summary);
+  },
+
+  reset: () => {
+    set({
+      summary: null,
+      mediaById: new Map(),
+      layerById: new Map(),
+      trackIdByLayerId: new Map(),
+      compositionIdByLayerId: new Map(),
+      compositionIdByTrackId: new Map(),
+      groupOrdinals: EMPTY_ORDINALS,
+      compositionRefCounts: EMPTY_REF_COUNTS,
+      mediaRefCounts: EMPTY_REF_COUNTS,
+      ready: false,
+    });
   },
 }));
 

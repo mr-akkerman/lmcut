@@ -11,12 +11,15 @@
 // Each caption cue is a first-class Text Layer built by `apply_subtitles` (a
 // pooled subtitle document) or `apply_transcripts` (a transcription).
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { tryMutate } from "../errors/tryMutate";
 import { useOpenComposition } from "../state/projectStore";
 import { AppColorField, hexToRgba, rgbaToHex } from "../components/AppColorField";
+import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
+import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { TextCorrectionDialog } from "../speech/TextCorrectionDialog";
 import { Button } from "../components/ui/button";
 import { useProjectStore } from "../state/projectStore";
@@ -154,17 +157,53 @@ function ApplyingStatus() {
 
 export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: CaptionPanelProps) {
   const { t } = useTranslation();
+  const trackFilterIdBase = useId();
+  const trackTabsId = `${trackFilterIdBase}-tracks`;
+  const trackPanelId = `${trackFilterIdBase}-panel`;
   const comp = useOpenComposition();
   const projectId = useProjectStore(s => s.summary?.project_id);
   const [correctionProject, setCorrectionProject] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [trackFilter, setTrackFilter] = useState<string>("all");
 
   const captionTracks = (comp?.tracks ?? []).filter((tr) => tr.role === "caption");
+  const effectiveTrackFilter =
+    trackFilter !== "all" && captionTracks.some((tr) => tr.id === trackFilter)
+      ? trackFilter
+      : "all";
 
   // Flatten every caption-role track's Text layers in start-time order,
   // carrying the owning track id so activation can reveal the right lane.
   const cues: CaptionCue[] = captionTracks
     .flatMap((tr) => tr.layers.filter((l) => l.params.kind === "Text").map((layer) => ({ layer, trackId: tr.id })))
     .sort((a, b) => a.layer.t_start_us - b.layer.t_start_us);
+
+  const trackTabs = useMemo<PillTabItem<string>[]>(() => {
+    if (captionTracks.length <= 1) return [];
+    return [
+      { value: "all", label: t("captions.filter_all_tracks") },
+      ...captionTracks.map((track, index) => ({
+        value: track.id,
+        label:
+          track.label?.trim() ||
+          `${t("tracks.roles.caption")} ${index + 1}`,
+      })),
+    ];
+  }, [captionTracks, t]);
+
+  const trimmedQuery = query.trim();
+  const visibleCues = useMemo(() => {
+    const needle = trimmedQuery.toLowerCase();
+    return cues.filter((cue) => {
+      if (effectiveTrackFilter !== "all" && cue.trackId !== effectiveTrackFilter) {
+        return false;
+      }
+      if (!needle) return true;
+      const content =
+        cue.layer.params.kind === "Text" ? cue.layer.params.content : "";
+      return content.toLowerCase().includes(needle);
+    });
+  }, [cues, effectiveTrackFilter, trimmedQuery]);
 
   // Seed style controls from the first Text layer on the first caption track.
   const firstTextParams =
@@ -225,11 +264,17 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
       <section className="captions-style-section" aria-label={t("captions.style_heading")}>
         <div className="captions-toolbar-heading">
           <h4>{t("captions.style_heading")}</h4>
-          <Button variant="outline" disabled={!projectId} onClick={() => setCorrectionProject(projectId ?? null)}>{t('text_correction.title')}</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!projectId}
+            onClick={() => setCorrectionProject(projectId ?? null)}
+          >
+            {t("text_correction.title")}
+          </Button>
         </div>
-        <div className="captions-style-fields">
-          <div className="captions-style-control">
-            <span className="captions-style-label">{t("captions.size_label")}</span>
+        <CardGroup density="compact" className="captions-style-card">
+          <CardGroupRow label={t("captions.size_label")} disabled={!cues.length}>
             <AppNumberField
               disabled={!cues.length}
               value={fontSize}
@@ -245,9 +290,8 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
                 )
               }
             />
-          </div>
-          <div className="captions-style-control">
-            <span className="captions-style-label">{t("captions.outline_label")}</span>
+          </CardGroupRow>
+          <CardGroupRow label={t("captions.outline_label")} disabled={!cues.length}>
             <AppNumberField
               disabled={!cues.length}
               value={outlineWidth}
@@ -263,40 +307,93 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
                 )
               }
             />
-          </div>
-          <AppColorField
-            disabled={!cues.length}
-            value={rgbaToHex(color)}
-            ariaLabel={t("property_panel.color")}
-            onValueChange={(hex) => {
-              const next = hexToRgba(hex, color.a);
-              setColor(next);
-              if (colorDebounceRef.current) clearTimeout(colorDebounceRef.current);
-              colorDebounceRef.current = setTimeout(() => {
-                void tryMutate(
-                  () => restyleCaptions({ color: next }).then(onMutated),
-                  "Restyle captions",
-                );
-              }, 250);
+          </CardGroupRow>
+          <CardGroupRow label={t("property_panel.color")} disabled={!cues.length}>
+            <AppColorField
+              disabled={!cues.length}
+              value={rgbaToHex(color)}
+              ariaLabel={t("property_panel.color")}
+              onValueChange={(hex) => {
+                const next = hexToRgba(hex, color.a);
+                setColor(next);
+                if (colorDebounceRef.current) clearTimeout(colorDebounceRef.current);
+                colorDebounceRef.current = setTimeout(() => {
+                  void tryMutate(
+                    () => restyleCaptions({ color: next }).then(onMutated),
+                    "Restyle captions",
+                  );
+                }, 250);
+              }}
+            />
+          </CardGroupRow>
+        </CardGroup>
+      </section>
+      <CaptionsComputeStatus comp={comp} />
+      {cues.length > 0 && (
+        <div className="captions-filters">
+          {trackTabs.length > 0 && (
+            <div className="library-filter-bar captions-track-filter">
+              <PillTabs
+                size="compact"
+                idPrefix={trackTabsId}
+                panelId={trackPanelId}
+                value={effectiveTrackFilter}
+                onValueChange={setTrackFilter}
+                ariaLabel={t("captions.filter_track_label")}
+                tabs={trackTabs}
+              />
+            </div>
+          )}
+          <AppInput
+            type="search"
+            clearable
+            clearAriaLabel={t("captions.clear_search")}
+            placeholder={t("captions.search_placeholder")}
+            ariaLabel={t("captions.search_placeholder")}
+            value={query}
+            onValueChange={setQuery}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query !== "") {
+                e.preventDefault();
+                setQuery("");
+              }
             }}
           />
         </div>
-      </section>
-      <CaptionsComputeStatus comp={comp} />
+      )}
       {cues.length === 0 ? (
         <p className="placeholder">{t("captions.empty")}</p>
       ) : (
-        <ul className="captions-list">
-          {cues.map((cue) => (
-            <CaptionCueRow
-              key={cue.layer.id}
-              cue={cue}
-              selected={cue.layer.id === selectedLayerId}
-              onActivate={activateCue}
-              onCommit={commitText}
-            />
-          ))}
-        </ul>
+        <div
+          className="captions-results"
+          {...(trackTabs.length > 0
+            ? {
+                id: trackPanelId,
+                role: "tabpanel" as const,
+                "aria-labelledby": pillTabId(trackTabsId, effectiveTrackFilter),
+              }
+            : {})}
+        >
+          {visibleCues.length === 0 ? (
+            <p className="placeholder">
+              {trimmedQuery !== ""
+                ? t("captions.no_matches", { query: trimmedQuery })
+                : t("captions.track_empty")}
+            </p>
+          ) : (
+            <ul className="captions-list">
+              {visibleCues.map((cue) => (
+                <CaptionCueRow
+                  key={cue.layer.id}
+                  cue={cue}
+                  selected={cue.layer.id === selectedLayerId}
+                  onActivate={activateCue}
+                  onCommit={commitText}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </section>
   );

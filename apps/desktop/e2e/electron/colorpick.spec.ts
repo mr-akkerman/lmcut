@@ -2,7 +2,7 @@
 // batched write → ONE undo reverts all three. Blue (not green) because the
 // chroma defaults ARE green — a green pick would assert nothing.
 import { test, expect } from '@playwright/test'
-import { launchApp, newProject, invokeCmd, summary, tmpDir, waitForHook, importAndPlaceMedia } from './helpers/driver'
+import { launchApp, newProject, invokeCmd, summary, tmpDir, waitForHook, importAndPlaceMedia, openInspectorTab } from './helpers/driver'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -68,12 +68,13 @@ test('colorpick: chromakey eyedropper picks canvas blue; one undo reverts', asyn
   await invokeCmd<string>(page, 'add_effect', { layerId, kind: 'chromakey' })
   await waitForBlueComposite(page)
 
-  // Select the layer so PropertyPanel mounts the effects section.
+  // Select the layer and switch to the Effects tab so PropertyPanel mounts the effect chain.
   await waitForHook(page, 'revealLayer')
   await page.evaluate(
     (id) => (window as unknown as { __lmcutTest: { revealLayer(a: { layerId: string }): void } }).__lmcutTest.revealLayer({ layerId: id }),
     layerId,
   )
+  await openInspectorTab(page, 'Effects')
   const pickBtn = page.getByTestId('effect-colorpick-0')
   await pickBtn.waitFor({ state: 'visible', timeout: 15_000 })
   await pickBtn.click()
@@ -143,6 +144,7 @@ async function setupDesktopPick() {
   await waitForBlueComposite(page)
   await waitForHook(page, 'revealLayer')
   await page.evaluate(id => (window as any).__lmcutTest.revealLayer({ layerId: id }), layerId)
+  await openInspectorTab(page, 'Effects')
   return { app, page, layerId, button: page.getByTestId('effect-colorpick-0') }
 }
 
@@ -190,6 +192,7 @@ for (const backend of ['auto', 'webgl'] as const) test(`colorpick: samples the a
     }), { timeout: 15_000 }).toEqual([255, 0, 0])
     await waitForHook(page, 'revealLayer')
     await page.evaluate(id => (window as any).__lmcutTest.revealLayer({ layerId: id }), layerId)
+    await openInspectorTab(page, 'Effects')
     const button = page.getByTestId('effect-colorpick-1')
     const targetParams = async () => (await summary(page)).tracks.flatMap(t => t.layers).find(l => l.id === layerId)!.effects.find(e => e.id === key)!.params
     const before = await targetParams()

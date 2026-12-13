@@ -12,15 +12,24 @@
 // composite object.
 
 import { create } from "zustand";
-import type { PanelKind } from "../shell/panelKinds";
+import { isPanelKind, type PanelKind } from "../shell/panelKinds";
+import { SIDEBAR_FOCUS_REGION } from "./focusRegion";
+
+/// Every recognised focus-region kind: Editing's content panels (`PanelKind`)
+/// plus the floating sidebar (ADR 0041, ADR 0170).
+export type FocusRegion = PanelKind | typeof SIDEBAR_FOCUS_REGION;
+
+export function isFocusRegion(value: unknown): value is FocusRegion {
+  return value === SIDEBAR_FOCUS_REGION || isPanelKind(value);
+}
 
 interface State {
-  region: PanelKind | null;
+  region: FocusRegion | null;
 }
 
 export const useFocusRegionStore = create<State>(() => ({ region: null }));
 
-export function setActiveRegion(region: PanelKind | null): void {
+export function setActiveRegion(region: FocusRegion | null): void {
   if (useFocusRegionStore.getState().region !== region) {
     useFocusRegionStore.setState({ region });
   }
@@ -28,9 +37,9 @@ export function setActiveRegion(region: PanelKind | null): void {
 
 /// Imperative read for event-time callers — the shortcut dispatcher's scope
 /// gate runs inside a `keydown` listener and must not subscribe.
-export function activeRegion(): PanelKind | null {
+export function activeRegion(): FocusRegion | null {
   return useFocusRegionStore.getState().region;
 }
 
-export const useActiveRegion = (): PanelKind | null =>
+export const useActiveRegion = (): FocusRegion | null =>
   useFocusRegionStore((s) => s.region);

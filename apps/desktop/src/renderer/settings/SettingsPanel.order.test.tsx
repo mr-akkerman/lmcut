@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The Settings sidebar puts Agent right after General: connecting an agent is
-// the first thing a new user sets up, and Screening waits on one.
+// The Settings sidebar groups pages into App, Project (when a project is open)
+// and Capabilities, with Agent leading Capabilities.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -36,16 +36,41 @@ beforeEach(async () => {
 afterEach(() => cleanup());
 
 describe("Settings sidebar", () => {
-  it("lists Agent second, with or without a project open", () => {
-    expect(renderPanel(false).slice(0, 2)).toEqual(["settings-tab-general", "settings-tab-agent"]);
+  it("lists pages in group order with Agent first in Capabilities, with or without a project open", () => {
+    expect(renderPanel(false)).toEqual([
+      "settings-tab-general",
+      "settings-tab-keyboard",
+      "settings-tab-performance",
+      "settings-tab-agent",
+      "settings-tab-speech",
+      "settings-tab-vlm",
+    ]);
     cleanup();
-    expect(renderPanel(true).slice(0, 2)).toEqual(["settings-tab-general", "settings-tab-agent"]);
+    expect(renderPanel(true)).toEqual([
+      "settings-tab-general",
+      "settings-tab-keyboard",
+      "settings-tab-performance",
+      "settings-tab-project",
+      "settings-tab-agent",
+      "settings-tab-speech",
+      "settings-tab-vlm",
+    ]);
   });
 
-  it("walks to Agent with one ArrowDown from General and shows its pane", () => {
+  it("walks across groups with ArrowDown from General to Agent and shows its pane", () => {
     renderPanel(false);
     const general = screen.getByRole("tab", { name: "General" });
     fireEvent.keyDown(general, { key: "ArrowDown" });
+    const keyboard = screen.getByRole("tab", { name: "Keyboard" });
+    expect(keyboard.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(keyboard);
+
+    fireEvent.keyDown(keyboard, { key: "ArrowDown" });
+    const performance = screen.getByRole("tab", { name: "Performance" });
+    expect(performance.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(performance);
+
+    fireEvent.keyDown(performance, { key: "ArrowDown" });
     const agent = screen.getByRole("tab", { name: "Agent" });
     expect(agent.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(agent);

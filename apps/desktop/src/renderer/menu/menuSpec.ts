@@ -48,6 +48,20 @@ export const FILE_MENU: MenuSection = {
   ],
 };
 
+/// Content-header project name dropdown (ADR 0170): Save, Save As, Export and
+/// Close project, sharing the same registry commands and gates as `FILE_MENU`.
+export const PROJECT_MENU: MenuSection = {
+  titleKey: "shell.project_label",
+  entries: [
+    "save",
+    "saveAs",
+    "---",
+    "export",
+    "---",
+    { id: "closeProject", hintKey: "actions.save_and_close_hint" },
+  ],
+};
+
 export const EDIT_MENU: MenuSection = {
   titleKey: "menu.edit",
   entries: [
@@ -139,9 +153,183 @@ export const INSERT_MENU: MenuSection = {
   ],
 };
 
-/// Every spec-driven section, for tests that sweep the whole book. The bar
-/// itself places these explicitly in `AppMenuBar` — the bespoke menus (View,
-/// Help, Dev) interleave between them.
+/// Which View-menu store backs a setting-driven checkmark (as opposed to a
+/// registry command whose own `checked()` answers it).
+export type ViewCheckedSource =
+  | "abRoll"
+  | "allTracks"
+  | "followPlayhead"
+  | "markersVisible"
+  | "safeAreaGuides"
+  | "reviewOverlay"
+  | "command";
+
+export type ViewMenuSpecEntry =
+  | { kind: "separator" }
+  | { kind: "heading"; labelKey: string; defaultLabel?: string }
+  | {
+      kind: "command";
+      id: string;
+      labelKey: string;
+      /// Alternate label when the sidebar is collapsed (`toggleSidebar`).
+      collapsedLabelKey?: string;
+      defaultLabel?: string;
+      /// Shortcut-catalogue id whose binding is shown as a hint in the in-app
+      /// menu (may differ from `id`, e.g. `showAbRollTracks` displays
+      /// `toggleDisplayMode`'s key). Native macOS menus attach accelerators
+      /// only from the registered command's own `actionId`.
+      actionId?: ActionId;
+      checkedFrom?: ViewCheckedSource;
+      /// Keep the row visible (greyed/no-op when unregistered) rather than
+      /// omitting it when no command provider registers `id`.
+      keepWhenUnregistered?: boolean;
+    };
+
+/// Canonical View menu structure shared by the in-app `ViewMenu` (Windows/Linux)
+/// and the macOS native View menu (`nativeMenu.ts`). Panels have no rows here:
+/// Editing's layout is fixed, and the sidebar's Library section names every
+/// rarer panel (ADR 0169, ADR 0170).
+export const VIEW_MENU_ENTRIES: readonly ViewMenuSpecEntry[] = [
+  { kind: "heading", labelKey: "view.display_mode_heading", defaultLabel: "Track display" },
+  {
+    kind: "command",
+    id: "showAbRollTracks",
+    actionId: "toggleDisplayMode",
+    labelKey: "view.display_ab_roll",
+    defaultLabel: "A/B Roll",
+    checkedFrom: "abRoll",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "showAllTracks",
+    labelKey: "view.display_all_tracks",
+    defaultLabel: "All Tracks",
+    checkedFrom: "allTracks",
+    keepWhenUnregistered: true,
+  },
+  { kind: "separator" },
+  {
+    kind: "command",
+    id: "toggleFollowPlayhead",
+    actionId: "toggleFollowPlayhead",
+    labelKey: "view.follow_playhead",
+    defaultLabel: "Timeline auto-scroll",
+    checkedFrom: "followPlayhead",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "toggleMarkersVisible",
+    labelKey: "view.show_markers",
+    defaultLabel: "Show markers",
+    checkedFrom: "markersVisible",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "toggleSafeAreaGuides",
+    labelKey: "view.show_safe_areas",
+    defaultLabel: "Show safe areas",
+    checkedFrom: "safeAreaGuides",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "toggleReviewOverlay",
+    labelKey: "view.review_overlay",
+    checkedFrom: "reviewOverlay",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "previewZoomFit",
+    actionId: "previewZoomFit",
+    labelKey: "actions.preview_zoom_fit",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "selectHandTool",
+    actionId: "selectHandTool",
+    labelKey: "actions.select_hand_tool",
+    checkedFrom: "command",
+  },
+  { kind: "separator" },
+  {
+    kind: "command",
+    id: "toggleTailSnap",
+    labelKey: "view.clip_snapping",
+    checkedFrom: "command",
+  },
+  {
+    kind: "command",
+    id: "toggleLinkOverride",
+    actionId: "toggleLinkOverride",
+    labelKey: "view.link_override",
+    checkedFrom: "command",
+  },
+  { kind: "separator" },
+  {
+    kind: "command",
+    id: "goToScreening",
+    actionId: "goToScreening",
+    labelKey: "shell.mode.screening",
+    checkedFrom: "command",
+  },
+  {
+    kind: "command",
+    id: "goToEditing",
+    actionId: "goToEditing",
+    labelKey: "shell.mode.editing",
+    checkedFrom: "command",
+  },
+  { kind: "separator" },
+  {
+    kind: "command",
+    id: "toggleSidebar",
+    actionId: "toggleSidebar",
+    labelKey: "shell.sidebar.collapse",
+    collapsedLabelKey: "shell.sidebar.expand",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "toggleLog",
+    actionId: "toggleLog",
+    labelKey: "view.activity_log",
+    defaultLabel: "Activity log",
+    checkedFrom: "command",
+    keepWhenUnregistered: true,
+  },
+  {
+    kind: "command",
+    id: "resetLayout",
+    labelKey: "actions.reset_layout",
+    keepWhenUnregistered: true,
+  },
+];
+
+export type HelpCommandId = "checkForUpdates" | "reportIssue" | "openAbout";
+
+export type HelpMenuSpecEntry =
+  | { kind: "separator" }
+  | { kind: "command"; id: HelpCommandId; labelKey: string };
+
+/// Canonical Help menu structure shared by `HelpMenu` (Windows/Linux) and the
+/// macOS native Help menu (`nativeMenu.ts`).
+export const HELP_MENU_ENTRIES: readonly HelpMenuSpecEntry[] = [
+  { kind: "command", id: "checkForUpdates", labelKey: "help.check_updates" },
+  { kind: "command", id: "reportIssue", labelKey: "help.report_issue" },
+  { kind: "separator" },
+  { kind: "command", id: "openAbout", labelKey: "help.about" },
+];
+
+/// Application-menu spec sections, each owning a disjoint set of commands
+/// (ADR 0169, `menuSpec.composition.test.ts`). The sidebar menu
+/// (`SidebarMenuButton`) and macOS native menu (`nativeMenu`) consume these
+/// sections directly. `PROJECT_MENU` stays outside because it is a header
+/// quick-access subset of `FILE_MENU`, not a peer application menu.
 export const MENU_SPEC: readonly MenuSection[] = [
   FILE_MENU,
   EDIT_MENU,

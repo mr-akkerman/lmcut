@@ -1,8 +1,15 @@
 import { AppMenuPositioner } from "../components/PopupPositioner";
-import { createContext, useContext, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  type ReactNode,
+} from "react";
 import { Menubar } from "@base-ui/react/menubar";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { regionRootOf } from "../focus/focusRegion";
 import {
   resolveAccelerator,
 } from "../shortcuts/match";
@@ -192,6 +199,119 @@ export function contextMenuFinalFocus(): boolean {
   return !handedOff;
 }
 
+const MODAL_DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
+
+/// Classifies a Base UI menu close event as keyboard-driven directly from
+/// `details.reason` and `details.event`.
+///
+/// LANDMINE: Base UI's `FloatingFocusManager` passes `closeType === ""` to
+/// `finalFocus` for `item-press` closes (its item handler emits the React
+/// SyntheticEvent rather than the native DOM event, so `instanceof MouseEvent`
+/// fails in `getEventType`), and passes `"keyboard"` for synthetic
+/// `pointerdown` events with an empty `pointerType`. Reading the close reason
+/// and native event directly avoids both misclassifications.
+function isKeyboardMenuClose(reason: string, event: unknown): boolean {
+  if (reason === "escape-key" || reason === "list-navigation") {
+    return true;
+  }
+  if (!event || typeof event !== "object") return false;
+  const raw =
+    "nativeEvent" in event &&
+    event.nativeEvent &&
+    typeof event.nativeEvent === "object"
+      ? event.nativeEvent
+      : event;
+  const type = "type" in raw && typeof raw.type === "string" ? raw.type : "";
+  if (type === "keydown" || type === "keyup") {
+    return true;
+  }
+  if (type !== "click") {
+    return false;
+  }
+  if (
+    "pointerType" in raw &&
+    typeof raw.pointerType === "string" &&
+    raw.pointerType !== ""
+  ) {
+    return false;
+  }
+  if ("detail" in raw && typeof raw.detail === "number") {
+    return raw.detail === 0;
+  }
+  return false;
+}
+
+/// Focus-release wiring for standalone dropdown triggers (sidebar `≡`, header
+/// project menu, ADR 0041): outside presses and focus-outs stand aside so the
+/// clicked or newly focused control keeps focus; keyboard closes return focus
+/// to the trigger once the commit settles unless a dialog or another control
+/// claimed focus; pointer closes never leave focus parked on the trigger —
+/// instead handing focus to the enclosing focus region (`.shell-sidebar`) or
+/// blurring the chrome trigger once the commit settles, and standing aside on
+/// newly mounted dialogs.
+export function useMenuPointerFocusRelease() {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const closeMetaRef = useRef<{ reason: string; keyboard: boolean } | null>(
+    null,
+  );
+
+  const onOpenChange = useCallback(
+    (open: boolean, details: { reason: string; event?: Event | undefined }) => {
+      closeMetaRef.current = open
+        ? null
+        : {
+            reason: details.reason,
+            keyboard: isKeyboardMenuClose(details.reason, details.event),
+          };
+    },
+    [],
+  );
+
+  const finalFocus = useCallback((closeType: string): boolean => {
+    const meta = closeMetaRef.current;
+    closeMetaRef.current = null;
+    const reason = meta?.reason ?? null;
+    const trigger = triggerRef.current;
+
+    if (reason === "outside-press" || reason === "focus-out") {
+      return false;
+    }
+
+    const isKeyboard =
+      meta !== null ? meta.keyboard : closeType === "keyboard";
+
+    // LANDMINE: always return `false` and apply post-close focus in a
+    // microtask once the popup unmounts and any dialog opened by the activated
+    // item has mounted through Base UI's two-commit `FloatingPortal` (including
+    // its `autoFocus` field). Returning `true` synchronously from a function
+    // `finalFocus` sets `hasExplicitReturnFocus = true` in Base UI's
+    // `FloatingFocusManager`, bypassing `isFocusInsideFloatingTree` and pulling
+    // focus out of an `autoFocus` dialog back onto the trigger. For pointer
+    // closes, returning a `tabIndex={-1}` region root directly also fails
+    // because `FloatingFocusManager` resolves non-tabbable targets via
+    // `getFirstTabbableElement()`, which would refocus the sidebar trigger.
+    queueMicrotask(() => {
+      if (!trigger?.isConnected) return;
+      if (document.querySelector(MODAL_DIALOG_SELECTOR)) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== trigger) return;
+      if (isKeyboard) {
+        trigger.focus({ preventScroll: true });
+        return;
+      }
+      const region = regionRootOf(trigger);
+      if (region?.isConnected) {
+        region.focus({ preventScroll: true });
+      } else if (active === trigger) {
+        trigger.blur();
+      }
+    });
+    return false;
+  }, []);
+
+  return { triggerRef, onOpenChange, finalFocus };
+}
+
 interface SubMenuProps {
   /// Label rendered on the trigger row.
   label: string;
@@ -226,8 +346,28 @@ interface SubMenuProps {
 /// setting the ARMED row, so Enter still acts on the arrow-key row, not the
 /// hovered one. On a menu opened by right-click that is the right trade.
 export function SubMenu({ label, hint, disabled, children }: SubMenuProps) {
+  const closeReasonRef = useRef<string | null>(null);
+  const onOpenChange = useCallback(
+    (open: boolean, details: { reason: string }) => {
+      closeReasonRef.current = open ? null : details.reason;
+    },
+    [],
+  );
+  // LANDMINE: passing a function to `finalFocus` sets `hasExplicitReturnFocus`
+  // in Base UI's `FloatingFocusManager`, bypassing its
+  // `isFocusInsideFloatingTree` guard. Whitelist only explicit keyboard exits
+  // from the submenu (`Escape` / `ArrowLeft`); every other close
+  // (`item-press`, `outside-press`, `focus-out`, `sibling-open`, `cancel-open`,
+  // parent unmount) returns `false` so a closing submenu never steals focus
+  // from a sibling submenu or overrides the root menu's `finalFocus` policy.
+  const finalFocus = useCallback((): boolean => {
+    const reason = closeReasonRef.current;
+    closeReasonRef.current = null;
+    return reason === "escape-key" || reason === "list-navigation";
+  }, []);
+
   return (
-    <MenuPrimitive.SubmenuRoot>
+    <MenuPrimitive.SubmenuRoot onOpenChange={onOpenChange}>
       <MenuPrimitive.SubmenuTrigger
         className="app-menu-item app-submenu-trigger"
         title={hint}
@@ -242,7 +382,10 @@ export function SubMenu({ label, hint, disabled, children }: SubMenuProps) {
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal>
         <AppMenuPositioner className="app-popup-positioner">
-          <MenuPrimitive.Popup className="app-menu-list">
+          <MenuPrimitive.Popup
+            className="app-menu-list"
+            finalFocus={finalFocus}
+          >
             {children}
           </MenuPrimitive.Popup>
         </AppMenuPositioner>

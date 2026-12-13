@@ -4,6 +4,7 @@ import { installMotifFrames } from './motifFrames'
 import { MotifReadBarrier, completeMotifReadOnGpu } from './motifReadBarrier'
 import { readLayoutThemeArgument } from '../shared/layout-theme'
 import { readMotifTuningArgument } from '../shared/motifs/tuning'
+import { readSidebarCollapsedArgument } from '../shared/shell'
 import type {
   LmcutApi,
   AppNotice,
@@ -167,6 +168,7 @@ const api: LmcutApi = {
     notices: (): Promise<AppNotice[]> => ipcRenderer.invoke('app:notices') as Promise<AppNotice[]>,
     versions: (): Promise<AppVersions> => ipcRenderer.invoke('app:versions') as Promise<AppVersions>,
     launchLayoutTheme: readLayoutThemeArgument(process.argv),
+    launchSidebarCollapsed: readSidebarCollapsedArgument(process.argv),
     motifTuning: readMotifTuningArgument(process.argv),
   },
 

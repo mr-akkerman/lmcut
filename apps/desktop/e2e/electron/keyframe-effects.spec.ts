@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import type { AnimTrack, EffectView, LayerSummary, TrackSummary } from '../../src/renderer/ipc'
 import type { PositionAnimation } from '../../src/shared/position'
-import { panelBody, invokeCmd, launchApp, newProject, rootSummary, tmpDir, waitForHook } from './helpers/driver'
+import { panelBody, invokeCmd, launchApp, newProject, openInspectorTab, rootSummary, tmpDir, waitForHook } from './helpers/driver'
 
 async function layerState(page: Page, id: string): Promise<LayerSummary> {
   const s = await rootSummary<{ tracks: TrackSummary[] }>(page)
@@ -48,6 +48,7 @@ test('visual effect keyframes: inspector, timeline editing, navigation, easing, 
     })
     await waitForHook(page, 'revealLayer')
     await page.evaluate(id => (window as any).__lmcutTest.revealLayer({ layerId: id }), id)
+    await openInspectorTab(page, 'Effects')
     const panel = panelBody(page, 'attribute')
     const addBlur = async () => {
       await panel.getByTestId('effect-add').click()
@@ -149,8 +150,9 @@ test('visual effect keyframes: inspector, timeline editing, navigation, easing, 
     expect((await effect(firstId))!.params.strength).toEqual(preserved)
 
     // The effect chain leaving the screen must not register/unregister
-    // timeline channels: collapse the inspector's Effects section.
-    await panel.getByRole('region', { name: 'Effects' }).locator('.prop-section-header').first().click()
+    // timeline channels: switch away from the inspector's Effects tab.
+    await openInspectorTab(page, 'Frame')
+    await expect(panel.getByTestId('inspector-card-effects')).toHaveCount(0)
     await expect(rows).toHaveCount(1)
     await expect(diamond(firstKeyId)).toBeVisible()
     await clickFirst()

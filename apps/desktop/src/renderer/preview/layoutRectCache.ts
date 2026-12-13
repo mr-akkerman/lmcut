@@ -24,13 +24,39 @@ export interface ClientRectCache {
   dispose(): void;
 }
 
+/// Host-level layout updaters (such as PixiPreview refitting the canvas to a
+/// resized preview zone) that must run BEFORE cached overlay rects are
+/// invalidated. Re-entrant bumps from inside a sync skip the sync pass so
+/// `applyPreviewFit` cannot recurse.
+const layoutSyncs = new Set<() => void>();
+let syncingLayout = false;
+
 /// Every live cache's invalidator. A Set so `dispose` is exact and a double
 /// dispose is harmless.
 const epochInvalidators = new Set<() => void>();
 
-/// Something moved the preview surface that no observer on the element itself
-/// can see — a zone relayout above it. Invalidates every live cache.
+/// Subscribe a host-level layout updater to `bumpPreviewLayoutEpoch()`.
+/// Returns an idempotent unsubscribe handle.
+export function onPreviewLayoutEpoch(sync: () => void): () => void {
+  layoutSyncs.add(sync);
+  return () => {
+    layoutSyncs.delete(sync);
+  };
+}
+
+/// Something moved or resized the preview zone that no observer on the canvas
+/// sees before the next animation frame — a zone relayout or inspector open.
+/// Runs registered host-fit updaters first, then invalidates every live rect
+/// cache so the next frame's overlays read the settled canvas box.
 export function bumpPreviewLayoutEpoch(): void {
+  if (!syncingLayout) {
+    syncingLayout = true;
+    try {
+      for (const sync of [...layoutSyncs]) sync();
+    } finally {
+      syncingLayout = false;
+    }
+  }
   for (const invalidate of [...epochInvalidators]) invalidate();
 }
 

@@ -64,6 +64,12 @@ export function copyLayer(layerId: string): void {
   useClipboardStore.setState({ slot: { kind: "layer", layerId } });
 }
 
+export function clearClipboard(): void {
+  if (useClipboardStore.getState().slot !== null) {
+    useClipboardStore.setState({ slot: null });
+  }
+}
+
 const newId = (): string => crypto.randomUUID();
 
 /// The snapshot a keyframe copy stores. Ids are carried so a snapshot is a

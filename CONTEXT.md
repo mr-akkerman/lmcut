@@ -300,10 +300,9 @@ indices. Contract in [data-model.md](docs/data-model.md).
 _Avoid_: raise (spawn-at-top), reorder tracks
 
 **Playhead Panel**:
-The A/B Roll context panel (kind id `playhead`), a tab of Editing's left
-drawer (ADR 0169). *Now playing* is the visual
-stack under the playhead and the only section that restacks; *Nearby* lists
-hidden clips within ±Δ (`delta_window_us`).
+The A/B Roll context panel (kind id `playhead`), a **Library** panel (ADR 0169,
+ADR 0170). *Now playing* is the visual stack under the playhead and the only
+section that restacks; *Nearby* lists hidden clips within ±Δ (`delta_window_us`).
 _Avoid_: Nearby Panel (Nearby is one section), playhead (bare: the transport position)
 
 **Spawn**:
@@ -437,7 +436,7 @@ _Avoid_: caption, subtitle, transcript; scene description in UI copy (`SceneDesc
 
 **Clip summary**:
 Two to four sentences over a whole clip-content run longer than one request;
-leads the Shots tab's (Editing's drawer) clip-content section. Cleared on re-describe. See
+leads the Shots **Library** panel's clip-content section. Cleared on re-describe. See
 [mcp.md](docs/mcp.md#video-understanding-optional-user-supplied).
 _Avoid_: description (the segments), synopsis
 
@@ -746,8 +745,9 @@ _Avoid_: hardware capacity, optimal configuration, certification
 ## Layout themes
 
 **Layout theme**:
-An app-wide preset of UI typography, dialog sizes and initial window size:
-1080p, 2K or 4K, each Standard or Relaxed / свободная. Not the color palette or
+An app-wide preset of UI typography, dialog sizes and initial window size,
+chosen as a size (`1080p`, `2K` or `4K`) plus a **Density** / Плотность
+(`Standard` / Стандартная or `Relaxed` / Свободная). Not the color palette or
 the shell's zones. UI word: Layout theme / Схема интерфейса. See [ui-tokens.md](docs/ui-tokens.md).
 _Avoid_: zoom level, font-size setting, color theme
 
@@ -875,16 +875,16 @@ _Avoid_: transition (joins two clips), animation (keyframes)
 
 ## Briefs and the shell
 
-The user directs their own agent from the app: writes a task at a place in
-the film, the agent answers and edits, the user reviews. See ADR 0165–0169.
+The user directs their own agent from the app: writes a brief at a place in
+the film, the agent answers and edits, the user reviews. See ADR 0165–0170.
 
 **Brief**:
 The user's task for the agent, written at a place in the film. Stored in the
 project file under its own `briefs` key, outside the Project model, history
 and review: undo never touches it. Only the user writes its text and place;
 the agent writes its status and reply (through `update_brief`).
-UI word: Task / Задача. See ADR 0165.
-_Avoid_: task (in code: compute jobs), note, comment,
+UI word: Brief / Задача. See ADR 0165.
+_Avoid_: task (in code: compute jobs; use Brief in en-US UI), note, comment,
 request; tack (the agent's mark to the user), marker (film content)
 
 **Place**:
@@ -909,12 +909,13 @@ _Avoid_: hibernating (a marker's state), orphaned, stale (a reply)
 
 **Brief status**:
 `open`, `taken`, `done`, `closed`. The agent moves open → taken → done,
-open → done when nothing needed doing, and done → taken when it resumes; the user reopens or closes; an agent write on a
-closed brief is refused. UI words: Open / Открыта, Taken / Взята агентом,
-Check it / Проверь, Closed / Закрыта. Settling the work is not a status: see
-**Approve** and **Brief revert**.
-_Avoid_: waiting (a presence state), resolved, completed, accepted, approved
-(as statuses)
+open → done when nothing needed doing, and done → taken when it resumes; the
+user reopens or closes; an agent write on a closed brief is refused. UI words:
+Waiting for agent / Ждёт агента, Agent working / Агент работает, Check it /
+Проверь, Closed / Закрыта. Settling the work is not a status: see **Approve**
+and **Brief revert**.
+_Avoid_: Open / Открыта, Taken / Взята агентом (in UI copy), resolved,
+completed, accepted, approved (as statuses)
 
 **Brief revision**:
 A counter that increases when the user edits a brief's text or place (not its
@@ -964,58 +965,173 @@ _Avoid_: checkpoint (a named snapshot the user or a session made), baseline
 
 **Agent presence**:
 Where the active session's agent is working or looking, derived from its
-activity: a second playhead, outlined layers and the agent pill. Never
-declared by the agent, never stored; gone when the session ends. States:
-working / работает, viewing / смотрит, idle / ждёт. See ADR 0167.
+activity: a second playhead, outlined layers, the **Agent pill** and the
+current project row in **Projects**. Never declared by the agent, never stored;
+gone when the session ends. States: working / работает, viewing / смотрит,
+idle / ждёт. See ADR 0167, ADR 0170.
 _Avoid_: agent cursor, agent focus, review focus
 
 **Agent pill**:
-The header control that names the agent's client, its current step and its
-presence state. Pressing it opens Screening's Activity tab, which holds the
-MCP status, Unlock undo and End session. UI word: none (the client name).
-_Avoid_: agent badge, agent status bar
+The content-header control always shown in both modes: names the active
+session's client, brief, current step and presence state — or connected
+clients, *No agent* / Нет агента, or *MCP offline* / MCP отключён — plus the
+undo-lock icon and unreviewed-changes count (*N to review* / На проверку: N)
+when active. Pressing it opens its popover holding MCP status, connected
+clients, **Unlock undo**, **End work session**, **Review changes** / Проверить,
+**Open Directing** / **Open Activity** and **Connection settings**. UI word:
+none (the client name or status). See ADR 0167, ADR 0170.
+_Avoid_: agent badge, agent status bar, status-bar review badge
 
 **Pointer**:
 A pasteable address of a place by ids, `lmcut://<project_id>/<kind>/...`,
 which the agent resolves with `resolve_pointer`; `project://session` names the
 open project's id to check it against. A time pointer does not follow
 content; a brief does. A pointer clicked outside LMCut opens the app at the
-place, but only in the open or a recent project. UI word: Copy
-for the agent / Скопировать для агента. See ADR 0168.
-_Avoid_: link (a set of layers that move together), ссылка, URL, deep link, ref
+place, but only in the open or a recent project. UI word: Link for agent /
+Ссылка агенту (header), Copy … for the agent / Скопировать … для агента (menus).
+See ADR 0168.
+_Avoid_: link (in code/docs: a set of layers that move together), URL, deep link, ref
+
+**Sidebar**:
+The single floating rounded card (`shell.sidebar`) framing the left of Splash,
+Startup and the editor: holds macOS window traffic lights (or the `≡`
+**Application menu** / Меню приложения button on Windows and Linux), the
+collapse toggle (`Mod+Shift+B`), Search (`Mod+K`), the two mode rows,
+**Library**, **Projects** and conditional footer status rows (hidden when
+idle). Collapses to an icon rail; first keyboard focus region (ADR 0041,
+ADR 0170). UI word: Sidebar / Боковая панель.
+_Avoid_: left rail, icon rail (the collapsed state only), navigation drawer, menu bar
+
+**Content header**:
+The single quiet top bar of the content area: the project name dropdown (Save,
+Save As…, Export…, Save and Close) on the left (wordmark on Startup), and the
+**Agent pill**, **Link for agent** and **Export** on the right (plus window
+buttons on Windows and Linux). Carries no in-window menu bar, mode switch,
+search box or language button: language lives in Settings → General, and menus
+live in the macOS system menu bar or the sidebar `≡` button. See ADR 0170.
+_Avoid_: in-window menu bar, header toolbar, mode switch (in header), search box (in header), language toggle
+
+**Library**:
+The sidebar section listing Editing's eight secondary panels with icons and
+labels (Media Pool, Transitions, Caption, Markers, Role Mixer, Shots, Playhead,
+History). Choosing one opens it as a resizable column beside the sidebar in
+Editing; choosing one from Directing switches to Editing on that panel. UI
+word: Library / Библиотека. See ADR 0170.
+_Avoid_: left drawer (code name `EditingDrawer`), drawer rail, icon rail
+
+**Projects**:
+The editor sidebar section listing the open project first (marked active, with
+live agent presence on a second line) and recent projects below, plus `+` to
+create one in a sheet (on Startup the same form renders inline in the content
+area, never as a modal). Choosing another project swaps workspaces atomically
+and remounts the editor, leaving the open project intact on failure; disabled
+while an export is active. UI word: Projects / Проекты (on Startup: Recent /
+Недавние). See ADR 0170.
+_Avoid_: project switcher, workspace switcher, New project modal (on Startup)
 
 **Screening**:
-The shell mode for watching and reviewing: the player, the lane strip and the
-right column (Briefs, Versions, Activity). Always shows the root composition.
-UI word: Directing / Режиссура (until 2026-12-07 Screening / Просмотр). See ADR 0169.
-_Avoid_: agent mode, review mode, preview (Editing's zone)
+The shell mode for watching and reviewing: the rounded player with transport,
+the lane strip, the **Brief bar** below it, and the collapsible **Right panel**
+(Briefs, Versions, Activity, with the pinned **Approve all** / **Revert all**
+review footer). Always shows the root composition and never edits the project
+(Undo and Redo stay global). UI word: Directing / Режиссура. See ADR 0169, ADR 0170.
+_Avoid_: Screening / Просмотр (in UI copy), agent mode, review mode, preview (Editing's zone)
 
 **Lane strip**:
-Screening's rows under the player: ruler, briefs, a compressed edit row,
-changes, and the two playheads. Not a **Lane** (a track's row), not a scrub
-surface for edits.
+Screening's height-resizable card of six rows under the player: ruler, Markers
+(read-only), Briefs (briefs and all open tacks), Film (video filmstrips), Audio
+(waveforms) and Changes, plus the user's and agent's playheads and a draggable
+range selection. Not a **Lane** (a track's row), not an editing timeline. UI
+word: Lanes / Лента. See ADR 0169, ADR 0170.
 _Avoid_: mini timeline, timeline
 
+**Brief bar**:
+Directing's persistent inline composer pinned below the lane strip: a place
+pill (Frame, Point, Range or Clip), a single-line text field (`N` focuses it)
+and Send. Editing uses the **brief popover** (`BriefComposer`) instead. UI
+word: New brief / Новая задача. See ADR 0170.
+_Avoid_: brief popup / popover (in Directing), prompt bar, chat input
+
+**Right panel**:
+The unified collapsible side-panel frame shared by both modes (title, trailing
+icon actions, **Pill tabs**, body, optional pinned footer; collapses to a
+narrow rail, persisted per mode in `shell.json`). Hosts Briefs / Versions /
+Activity (with the pinned review footer while unreviewed changes exist) in
+Directing, and the **Inspector** in Editing. UI word: Side panel / Правая
+панель. See ADR 0170.
+_Avoid_: right column (the old Screening-only layout), right drawer, Attribute Panel, Effect Panel
+
 **Versions**:
-Screening's tab listing checkpoints, the same list Editing's History tab
-shows. UI word: Versions / Версии.
+Screening's tab listing checkpoints, the same list Editing's History panel
+(Library) shows. UI word: Versions / Версии.
 _Avoid_: history (the undo stack), snapshots
 
 **Editing**:
-The shell mode for editing by hand: preview, inspector, timeline and the left
-drawer, in one fixed layout. UI word: Editing / Монтаж.
+The shell mode for editing by hand: the **Library** column, preview with its
+transport tools, the collapsible right-panel **Inspector** (shown with a
+selection) and the timeline with composition **Pill tabs** and **Selection
+bar**, in one fixed layout. UI word: Editing / Монтаж. See ADR 0169, ADR 0170.
 _Avoid_: editor mode, workspace (for the mode), timeline mode
 
+**Inspector**:
+Editing's **Right panel** (kind id `attribute`), shown while a clip, transition,
+media item or Group is selected. Titles itself with the selected item's name
+and organizes clip controls into four **Pill tabs** (**Frame / Time / Audio /
+Effects** — Кадр / Время / Звук / Эффекты) of **Card groups**. UI word:
+Inspector / Инспектор. See ADR 0170.
+_Avoid_: Attribute Panel (code kind `attribute`), Effect Panel (merged into Effects), Properties panel
+
+**Selection bar**:
+Editing's segmented action strip pinned at the right of the timeline header
+beside the composition **Pill tabs**, shown while clips are selected (Split,
+Ripple delete, Link/Unlink, Group, Transition, Retime, New agent task, with
+overflow in `…`). Never overlaps the ruler or lanes. UI word: Selection actions
+/ Действия с выделением. See ADR 0169, ADR 0170.
+_Avoid_: Quick Actions, floating toolbar, context bar
+
+**Activity log**:
+The on-demand slide-up diagnostic console at the bottom of the content area
+(`` Mod+` ``, **View ▸ Activity log**, command palette, or the sidebar footer's
+errors / background-jobs rows), recording command results, jobs, MCP calls and
+errors. There is no persistent bottom status bar; separate from **Agent
+activity**. UI word: Activity log / Журнал действий. See
+[status-log.md](docs/status-log.md), ADR 0170.
+_Avoid_: status bar, bottom bar, log ticker, Agent activity
+
+**Card group**:
+A rounded `--card` container holding label-left / control-right rows separated
+by inset hairlines (`CardGroup` / `CardGroupRow`), used across Settings,
+Export, the **Inspector**, Startup's inline New project form and secondary
+dialogs. See ADR 0170.
+_Avoid_: radio card, settings box
+
+**Segmented control**:
+A mutual-exclusion choice strip (`SegmentedControl`, `role="radiogroup"`) used
+for short fixed option sets (density, resolution, frame rate, decode engine,
+Editing's transport tools). Distinct from **Pill tabs** (tabbed views) and from
+a keyframe **Segment**. See ADR 0170.
+_Avoid_: segment (a keyframe span), tab bar
+
+**Pill tabs**:
+A rounded pill `tablist` (`PillTabs`, WAI-ARIA tabs) used for switching tabbed
+views (Briefs / Versions / Activity, **Inspector** tabs, **Library** filters,
+Editing's composition tabs). See ADR 0170.
+_Avoid_: underlined tabs, segmented control (a value choice, not tabbed views)
+
 **Shell zone**:
-A fixed region of a mode (player, lanes, preview, timeline, inspector, a
-drawer tab, briefs, activity) that the user can resize or collapse but not
-move; View ▸ Reset layout restores the defaults. Editing's zones are its
-focus regions (ADR 0041); Screening has none.
+A fixed region of the shell (`shell.sidebar`, Screening's `lanes` and right
+panel `column`, Editing's `drawer` Library column, `preview`, `inspector` and
+`timeline`) whose size or collapsed state persists in `shell.json` and cannot
+be rearranged; View ▸ Reset layout restores defaults. The **Sidebar** and
+Editing's workspace zones are keyboard focus regions (ADR 0041, ADR 0170);
+only Editing's workspace zones maximise on `` ` ``.
 _Avoid_: panel (for the zones), pane, dock, workspace (for the layout), layout profile
 
 **Panel kind**:
 What a panel's content is (`media`, `preview`, `timeline`, `attribute`, …),
-the name a menu row, a shortcut scope, a focus region and a "show panel"
-request use. Each kind has at most one home per mode: a drawer tab, a zone,
-or a tab of Screening's column.
-_Avoid_: panel id, dock panel
+the name a shortcut scope, a focus region and a "show panel" request use. Each
+kind has at most one home per mode: a **Library** panel (opened in Editing's
+Library column), a workspace zone (`preview`, `timeline`, `attribute` in the
+**Right panel**), or a tab of Screening's **Right panel** (`agent` → Activity;
+`history` checkpoints → Versions).
+_Avoid_: panel id, dock panel, View ▸ Panels

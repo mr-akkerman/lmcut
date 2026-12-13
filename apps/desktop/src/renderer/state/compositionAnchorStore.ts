@@ -168,6 +168,20 @@ function forgetProjectView(): void {
   focusChosenForProjectId = null;
 }
 
+/// Reset anchors and remembered view state on a workspace swap or close, even
+/// when the incoming project carries the same `project_id` (such as a Save As
+/// copy). Leaves `rootHolds` untouched so mounted players stay balanced.
+export function resetCompositionAnchors(): void {
+  useCompositionAnchorStore.setState({
+    projectId: null,
+    anchors: new Map(),
+    focusedId: null,
+    previewTargetId: null,
+    orphanPlayheads: new Map(),
+  });
+  forgetProjectView();
+}
+
 /// Record that the user has chosen where Editing looks in this project, so the
 /// session's first restore keeps that choice instead of the stored focus. The
 /// opens below call it; Open in Editing (`shell/openInEditing.ts`), whose

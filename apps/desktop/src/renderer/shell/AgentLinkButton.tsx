@@ -1,11 +1,12 @@
 // The header's "Copy link for the agent" (ADR 0168, ADR 0169 header): one
 // press puts the `lmcut://` line for what the user is looking at on the
 // clipboard. Which place that is, is `herePointerTarget`'s.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, Link2Icon } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
+import { blurAfterMouseActivation } from "@/components/blurAfterMouseActivation";
 import { copyHerePointer } from "../commands/pointerCommands";
 import { useProjectStore } from "../state/projectStore";
 
@@ -36,6 +37,11 @@ export function AgentLinkButton() {
     }
   };
 
+  const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    blurAfterMouseActivation(event);
+    void copy();
+  };
+
   const label = t("actions.copy_here_pointer");
   return (
     <>
@@ -45,7 +51,7 @@ export function AgentLinkButton() {
         data-copied={outcome === "copied" || undefined}
         aria-label={label}
         title={outcome === "copied" ? t("shell.briefs.copied") : label}
-        onClick={() => void copy()}
+        onClick={handleClick}
       >
         <AppIcon icon={outcome === "copied" ? CheckIcon : Link2Icon} size="body" aria-hidden />
         <span className="header-agent-link-label" aria-hidden="true">

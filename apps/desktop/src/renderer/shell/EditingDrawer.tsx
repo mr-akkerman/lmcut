@@ -1,12 +1,19 @@
-// Editing's left drawer (ADR 0169): a rail of tabs, one per rarer panel, and
-// the open tab's panel beside it. The rail stays when the drawer collapses, so
-// every panel is one press away. Tab, open state and width persist in
-// shell.json (`drawerModel.ts`); `EditingMode.tsx` places the two parts and
-// the splitter between the panel and the preview.
+// Sidebar Library section and Editing's resizable drawer column (ADR 0169,
+// ADR 0170): `DrawerRail` renders the labeled Library rows inside the floating
+// sidebar; in Editing it controls the open `DrawerPanel` column beside the
+// sidebar (tab, open state and width persist in shell.json via
+// `drawerModel.ts`), and in Directing (Screening) choosing any Library item
+// switches to Editing on that panel.
 //
 // The panel root is the focus region of its kind (ADR 0041), so a shortcut
 // scoped to the Media Pool works while it holds the keyboard.
-import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   Blend,
@@ -23,7 +30,10 @@ import {
 } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
-import { FOCUS_REGION_ATTR } from "../focus/focusRegion";
+import { SidebarRow } from "@/components/SidebarRow";
+import { blurAfterMouseActivation } from "@/components/blurAfterMouseActivation";
+import { cn } from "@/lib/utils";
+import { FOCUS_REGION_ATTR, regionRootOf } from "../focus/focusRegion";
 import {
   CaptionPanelBody,
   HistoryPanelBody,
@@ -38,7 +48,8 @@ import {
 } from "../panels/PanelBodies";
 import { panelTitleKey } from "./panelKinds";
 import { DRAWER_TABS, type DrawerTab } from "./drawerModel";
-import { setDrawer, useDrawer } from "./shellStore";
+import { restoreMaximizedZone, useMaximizedZone } from "./editingZones";
+import { openDrawerInEditing, setDrawer, useDrawer, useShellMode } from "./shellStore";
 
 interface DrawerTabDef {
   icon: LucideIcon;
@@ -61,13 +72,28 @@ const TAB_DEFS: Readonly<Record<DrawerTab, DrawerTabDef>> = {
 const tabId = (tab: DrawerTab) => `editing-drawer-tab-${tab}`;
 const PANEL_ID = "editing-drawer-panel";
 
-/** The rail: the tabs as a vertical tablist, and the collapse toggle. A press
- *  on the open tab collapses the drawer; on any other tab, opens it there. */
-export function DrawerRail() {
+export interface DrawerRailProps {
+  /** Icon-rail mode: collapses the Library rows to centered icons while
+   *  keeping tooltips and accessible names intact. */
+  collapsed?: boolean | undefined;
+}
+
+/** The sidebar's Library section: labeled rows for Editing's drawer panels.
+ *  In Editing, rows act as a vertical tablist controlling `DrawerPanel` (a
+ *  press on the open tab collapses the column; on any other tab, opens it
+ *  there). In Directing (Screening), choosing any row switches to Editing on
+ *  that panel. */
+export function DrawerRail({ collapsed = false }: DrawerRailProps = {}) {
   const { t } = useTranslation();
+  const mode = useShellMode();
   const { tab, open } = useDrawer();
-  // Arrow keys walk the tabs (WAI-ARIA tabs pattern, automatic activation).
-  // Stopped here so the window's arrow seeks do not also fire.
+  const maximized = useMaximizedZone((s) => s.region);
+  const inEditing = mode === "editing";
+  const panelShown = inEditing && open && (maximized === null || maximized === tab);
+  const sectionLabel = t("shell.sidebar.library");
+
+  // Arrow keys walk the tabs in Editing (WAI-ARIA tabs pattern, automatic
+  // activation). Stopped here so the window's arrow seeks do not also fire.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
     const at = DRAWER_TABS.indexOf(tab);
@@ -81,53 +107,136 @@ export function DrawerRail() {
     if (next === undefined) return;
     event.preventDefault();
     event.stopPropagation();
+    if (open && maximized !== null && maximized !== next) restoreMaximizedZone();
     setDrawer({ tab: next });
     document.getElementById(tabId(next))?.focus();
   };
-  const toggleLabel = t(open ? "shell.drawer.collapse" : "shell.drawer.expand");
+
+  const handleSelect = (id: DrawerTab) => {
+    if (!inEditing) {
+      openDrawerInEditing(id);
+      return;
+    }
+    if (maximized !== null && maximized !== id) {
+      restoreMaximizedZone();
+      setDrawer({ tab: id, open: true });
+      return;
+    }
+    setDrawer(open && tab === id ? { open: false } : { tab: id, open: true });
+  };
+
+  const handleToggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (panelShown) {
+      setDrawer({ open: false });
+    } else {
+      if (maximized !== null) restoreMaximizedZone();
+      setDrawer({ open: true });
+    }
+    blurAfterMouseActivation(event);
+  };
+
+  const toggleLabel = t(panelShown ? "shell.drawer.collapse" : "shell.drawer.expand");
+
   return (
-    <nav className="editing-drawer-rail" aria-label={t("shell.drawer.label")}>
+    <nav
+      className={cn(
+        "shell-sidebar-library",
+        // Keeps the `.editing-drawer-rail [data-drawer-tab=...]` selector live.
+        "editing-drawer-rail",
+        collapsed && "shell-sidebar-library--collapsed",
+      )}
+      aria-label={sectionLabel}
+      data-testid="shell-sidebar-library"
+    >
+      <div className="shell-sidebar-section-header">
+        <span className="shell-sidebar-section-title" aria-hidden="true">
+          {sectionLabel}
+        </span>
+        {inEditing && !collapsed && (
+          <DrawerToggleButton
+            panelShown={panelShown}
+            label={toggleLabel}
+            onClick={handleToggle}
+          />
+        )}
+      </div>
       <div
-        role="tablist"
-        aria-orientation="vertical"
-        aria-label={t("shell.drawer.label")}
-        className="editing-drawer-tabs"
-        onKeyDown={onKeyDown}
+        role={inEditing ? "tablist" : "group"}
+        {...(inEditing ? { "aria-orientation": "vertical" as const } : {})}
+        aria-label={sectionLabel}
+        className="shell-sidebar-library-list"
+        {...(inEditing ? { onKeyDown } : {})}
       >
         {DRAWER_TABS.map((id) => {
           const label = t(panelTitleKey(id));
+          const selected = inEditing && tab === id;
+          const active = panelShown && tab === id;
           return (
-            <button
+            <SidebarRow
               key={id}
-              type="button"
-              role="tab"
               id={tabId(id)}
-              className="editing-drawer-tab"
-              aria-label={label}
+              icon={<AppIcon icon={TAB_DEFS[id].icon} size="heading" aria-hidden />}
+              label={label}
+              ariaLabel={label}
               title={label}
-              aria-selected={tab === id}
-              {...(open && tab === id ? { "aria-controls": PANEL_ID } : {})}
-              tabIndex={tab === id ? 0 : -1}
-              data-drawer-tab={id}
-              onClick={() => setDrawer(open && tab === id ? { open: false } : { tab: id, open: true })}
-            >
-              <AppIcon icon={TAB_DEFS[id].icon} size="heading" aria-hidden />
-            </button>
+              active={active}
+              collapsed={collapsed}
+              dataAttributes={{ "data-drawer-tab": id }}
+              {...(inEditing
+                ? {
+                    role: "tab",
+                    "aria-selected": selected,
+                    ...(active ? { "aria-controls": PANEL_ID } : {}),
+                    tabIndex: selected ? 0 : -1,
+                  }
+                : {})}
+              onClick={() => handleSelect(id)}
+            />
           );
         })}
       </div>
-      <button
-        type="button"
-        className="editing-drawer-toggle"
-        aria-label={toggleLabel}
-        title={toggleLabel}
-        aria-expanded={open}
-        {...(open ? { "aria-controls": PANEL_ID } : {})}
-        onClick={() => setDrawer({ open: !open })}
-      >
-        <AppIcon icon={open ? PanelLeftClose : PanelLeftOpen} size="heading" aria-hidden />
-      </button>
     </nav>
+  );
+}
+
+/** Library-column collapse toggle inside the sidebar section header. Hands the
+ *  keyboard back to its enclosing focus region (`.shell-sidebar`) when it
+ *  unmounts while focused — for example on sidebar collapse or mode switch
+ *  (ADR 0041). */
+function DrawerToggleButton({
+  panelShown,
+  label,
+  onClick,
+}: {
+  panelShown: boolean;
+  label: string;
+  onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+}) {
+  const ref = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const region = regionRootOf(el);
+    return () => {
+      if (!el.contains(document.activeElement)) return;
+      const target = regionRootOf(el) ?? region;
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className="shell-sidebar-section-action"
+      aria-label={label}
+      title={label}
+      aria-expanded={panelShown}
+      {...(panelShown ? { "aria-controls": PANEL_ID } : {})}
+      onClick={onClick}
+    >
+      <AppIcon icon={panelShown ? PanelLeftClose : PanelLeftOpen} size="caption" aria-hidden />
+    </button>
   );
 }
 
@@ -148,7 +257,9 @@ export function DrawerPanel({ contracts }: { contracts: PanelContracts }) {
       tabIndex={-1}
       {...{ [FOCUS_REGION_ATTR]: tab }}
     >
-      <h2 className="editing-drawer-title">{t(panelTitleKey(tab))}</h2>
+      <header className="editing-drawer-header">
+        <h2 className="editing-drawer-title">{t(panelTitleKey(tab))}</h2>
+      </header>
       <div className={scrolls ? "editing-drawer-body editing-zone-scroll" : "editing-drawer-body"}>{body}</div>
     </section>
   );

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, AlertCircle, Loader2, ChevronDown, ChevronRight, Lock, Settings, Highlighter, X, Hourglass, Unplug, Ban, ScissorsIcon } from 'lucide-react'
 import { invoke } from '@/bridge/ipc'
@@ -9,7 +9,7 @@ import { activityEditingPlace, openActivityInEditing } from '../shell/openInEdit
 import { useProjectStore } from '../state/projectStore'
 import { formatClock } from '../history/historyRows'
 import { AgentConnectDialog, AgentConnectHint } from './AgentConnectHint'
-import { noAgentConnected, useAgentConnections } from './agentConnections'
+import { AGENT_CONNECTIONS_POLL_MS, noAgentConnected, useAgentConnections } from './agentConnections'
 import { AGENT_PANEL_TABS, useAgentActivity, type AgentPanelTab } from './activityStore'
 import { releaseFocus, useReviewFocus } from './reviewFocus'
 import { TacksTab } from './TacksTab'
@@ -25,10 +25,25 @@ import { isWaiting, type ComputeJobSubject } from '../compute/computeJobView'
 import { useComputeJobsStore } from '../compute/computeJobsStore'
 import { COMPUTE_TOOLS, type ComputeJob, type ComputeTool } from '../../shared/compute-jobs'
 
+export interface AgentPanelProps {
+  /** Render whole-review Approve all / Revert all buttons in ChangesTab's
+   *  toolbar. `ScreeningMode` passes `false` because its pinned right-panel
+   *  footer owns those controls (ADR 0170). */
+  showReviewActions?: boolean | undefined
+  /** Render MCP status, "No agent connected" hint, connection details, undo
+   *  lock bar and inline connection dialog inside the panel. `ScreeningMode`
+   *  passes `false` when the header's agent pill popover and Settings → Agent
+   *  own those controls (ADR 0169, ADR 0170). */
+  showConnectionChrome?: boolean | undefined
+}
+
 /** Screening's Activity tab: the agent's calls, its tacks and its changes. A
  *  call's clip or composition, a tack's place and a change's go to Editing
  *  through Open in Editing (`shell/openInEditing.ts`). */
-export function AgentPanel() {
+export function AgentPanel({
+  showReviewActions = true,
+  showConnectionChrome = true,
+}: AgentPanelProps = {}) {
   const { t } = useTranslation()
   const snapshot = useAgentActivity(s => s.snapshot)
   const ready = useAgentActivity(s => s.ready)
@@ -52,12 +67,18 @@ export function AgentPanel() {
   const actionPending = useRef(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
-  // The poll doubles as the clock the running rows' elapsed times read.
-  const connections = useAgentConnections(() => setNow(Date.now()))
+  // When connection chrome lives in this panel, the poll doubles as the clock
+  // for running rows' elapsed times; otherwise tick only while work runs.
+  const connections = useAgentConnections(() => setNow(Date.now()), showConnectionChrome)
   const sections = useMemo(() => buildActivitySections((snapshot?.activities ?? []).filter(a => filter === 'all' || a.state === 'error')), [snapshot?.activities, filter])
   const session = snapshot?.session
   const running = snapshot?.activities.filter(a => a.state === 'running').length ?? 0
   const locked = snapshot?.lock_reason != null
+  useEffect(() => {
+    if (showConnectionChrome || running === 0) return
+    const timer = setInterval(() => setNow(Date.now()), AGENT_CONNECTIONS_POLL_MS)
+    return () => clearInterval(timer)
+  }, [showConnectionChrome, running])
   useLayoutEffect(() => {
     const el = list.current, state = useAgentActivity.getState()
     if (!el) return
@@ -141,26 +162,28 @@ export function AgentPanel() {
     releaseFocus()
   }
   return <div className="agent-panel agent-activity-panel" onKeyDown={onKeyDown}>
-    {/* One status row: the service (its toggle opens the connection details),
-        then the active work session's reason — or, outside one, what is
-        running — and the session's End beside the settings. */}
-    <header className="agent-status-row">
-      <button type="button" className="agent-connection-toggle" aria-expanded={expanded.connections ?? false} onClick={() => toggle('connections')}>
-        <span className={`agent-service-dot ${connections?.available ? 'available' : ''}`} /><span>{t(connections === null ? 'agent_panel.service_unknown' : connections.available ? 'agent_panel.service_ready' : 'agent_panel.service_offline')}</span>
-        {expanded.connections ? <AppIcon icon={ChevronDown} size="label" /> : <AppIcon icon={ChevronRight} size="label" />}</button>
-      <span className="agent-status-sep" aria-hidden>·</span>
-      <span className={`agent-live-state${session ? ' session' : ''}`} role="status" title={session ? `${session.client} · ${session.reason}` : undefined}>
-        {session ? session.reason : running ? t('agent_panel.running_count', { count: running }) : t('agent_panel.no_running')}</span>
-      {session && <button type="button" className="agent-session-end" disabled={busy !== null} aria-label={t('agent_panel.end_session')} title={t('agent_panel.end_hint')} aria-description={t('agent_panel.end_hint')}
-        onClick={() => void action('agent_session_end', agentSessionEnd)}>{t('agent_panel.end_short')}</button>}
-      <button type="button" aria-label={t('agent_panel.connection_settings')} title={t('agent_panel.connection_settings')} onClick={() => setSettings(true)}><AppIcon icon={Settings} size="title" /></button></header>
-    {/* No client has registered: nothing will ever land below until one is
-        connected, so say how instead of waiting. */}
-    {noAgentConnected(connections, !!session) && <AgentConnectHint hintKey="agent_panel.not_connected_hint" onConnect={() => setSettings(true)} testId="agent-not-connected" />}
-    {expanded.connections && <div className="agent-connection-details"><code>{connections?.url ?? '—'}</code>
-      {connections?.connections.length ? connections.connections.map(c => <div key={c.id}><strong>{c.client} {c.version}</strong><small>{t('agent_panel.last_activity', { time: formatClock(c.last_activity_at) })}</small></div>) : <p>{t('agent_panel.no_connections')}</p>}
-      <small>{t('agent_panel.connection_note')}</small></div>}
-    {locked && <div className="agent-history-lock"><AppIcon icon={Lock} size="label" /><span title={snapshot?.lock_reason || t('agent_panel.locked')}>{snapshot?.lock_reason || t('agent_panel.locked')}</span><button type="button" disabled={busy !== null} onClick={() => void action('agent_unlock_history', () => invoke('agent_unlock_history'))}>{t('agent_panel.unlock')}</button></div>}
+    {showConnectionChrome && <>
+      {/* One status row: the service (its toggle opens the connection details),
+          then the active work session's reason — or, outside one, what is
+          running — and the session's End beside the settings. */}
+      <header className="agent-status-row">
+        <button type="button" className="agent-connection-toggle" aria-expanded={expanded.connections ?? false} onClick={() => toggle('connections')}>
+          <span className={`agent-service-dot ${connections?.available ? 'available' : ''}`} /><span>{t(connections === null ? 'agent_panel.service_unknown' : connections.available ? 'agent_panel.service_ready' : 'agent_panel.service_offline')}</span>
+          {expanded.connections ? <AppIcon icon={ChevronDown} size="label" /> : <AppIcon icon={ChevronRight} size="label" />}</button>
+        <span className="agent-status-sep" aria-hidden>·</span>
+        <span className={`agent-live-state${session ? ' session' : ''}`} role="status" title={session ? `${session.client} · ${session.reason}` : undefined}>
+          {session ? session.reason : running ? t('agent_panel.running_count', { count: running }) : t('agent_panel.no_running')}</span>
+        {session && <button type="button" className="agent-session-end" disabled={busy !== null} aria-label={t('agent_panel.end_session')} title={t('agent_panel.end_hint')} aria-description={t('agent_panel.end_hint')}
+          onClick={() => void action('agent_session_end', agentSessionEnd)}>{t('agent_panel.end_short')}</button>}
+        <button type="button" aria-label={t('agent_panel.connection_settings')} title={t('agent_panel.connection_settings')} onClick={() => setSettings(true)}><AppIcon icon={Settings} size="title" /></button></header>
+      {/* No client has registered: nothing will ever land below until one is
+          connected, so say how instead of waiting. */}
+      {noAgentConnected(connections, !!session) && <AgentConnectHint hintKey="agent_panel.not_connected_hint" onConnect={() => setSettings(true)} testId="agent-not-connected" />}
+      {expanded.connections && <div className="agent-connection-details"><code>{connections?.url ?? '—'}</code>
+        {connections?.connections.length ? connections.connections.map(c => <div key={c.id}><strong>{c.client} {c.version}</strong><small>{t('agent_panel.last_activity', { time: formatClock(c.last_activity_at) })}</small></div>) : <p>{t('agent_panel.no_connections')}</p>}
+        <small>{t('agent_panel.connection_note')}</small></div>}
+      {locked && <div className="agent-history-lock"><AppIcon icon={Lock} size="label" /><span title={snapshot?.lock_reason || t('agent_panel.locked')}>{snapshot?.lock_reason || t('agent_panel.locked')}</span><button type="button" disabled={busy !== null} onClick={() => void action('agent_unlock_history', () => invoke('agent_unlock_history'))}>{t('agent_panel.unlock')}</button></div>}
+    </>}
     {/* One tab per review surface. Content below the bar belongs to the tab;
         the status and lock rows above it hold for every tab. */}
     <div className="agent-panel-tabs" role="tablist" aria-label={t('agent_panel.tabs')}>
@@ -168,7 +191,7 @@ export function AgentPanel() {
         title={id === 'tacks' ? t('tacks.subtitle') : id === 'changes' ? t('changes.subtitle') : undefined}
         onClick={() => useAgentActivity.setState({ tab: id })}>{t(`agent_panel.tab_${id}`)}{badge(id) > 0 && <span className={`agent-panel-tab-count tab-${id}`}>{badge(id)}</span>}</button>)}
     </div>
-    {tab === 'tacks' ? <TacksTab /> : tab === 'changes' ? <ChangesTab /> : <>
+    {tab === 'tacks' ? <TacksTab /> : tab === 'changes' ? <ChangesTab showReviewActions={showReviewActions} /> : <>
     <div className="agent-activity-toolbar" role="group" aria-label={t('agent_panel.filter')}>
       {(['all', 'errors'] as const).map(value => <button type="button" key={value} aria-pressed={filter === value} onClick={() => useAgentActivity.setState({ filter: value })}>{t(`agent_panel.filter_${value}`)}</button>)}
       {!following && <button type="button" onClick={() => useAgentActivity.setState({ following: true, anchor: null })}>{t('agent_panel.latest')}</button>}</div>
@@ -195,7 +218,7 @@ export function AgentPanel() {
           {open && section.rows.map(row)}</section>
       })}
       {sections.length > 0 && <p className="agent-retention-note agent-list-footnote">{t('agent_panel.retention')}</p>}</div></>}
-    {settings && <AgentConnectDialog onClose={() => setSettings(false)} />}
+    {showConnectionChrome && settings && <AgentConnectDialog onClose={() => setSettings(false)} />}
   </div>
 }
 

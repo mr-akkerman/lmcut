@@ -105,10 +105,10 @@ const timelinePanel = (page: Page, compositionId: string): Locator =>
     `.editing-shell [data-focus-region="timeline"][data-focus-region-instance="${compositionId}"]`,
   );
 
-/// One composition's tab.
+/// One composition's pill tab.
 const timelineDvTab = (page: Page, compositionId: string): Locator =>
   page.locator(
-    `.editing-composition-tab[data-composition-id="${compositionId}"] .editing-composition-tab-name`,
+    `.editing-composition-tabs [role="tab"][data-value="${compositionId}"]`,
   );
 
 /// Every open timeline tab, by composition id, sorted. The strip shows only

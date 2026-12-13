@@ -29,12 +29,9 @@
 
 .motif-picker header h2 {
   margin: 0;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
-  font-size: var(--font-size-display);
-  font-weight: 700;
-  line-height: 1;
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
   color: var(--foreground);
 }
 
@@ -86,13 +83,11 @@
 }
 
 /* Muted canvas-size tag next to the "Preview" heading — marks the canvas-mode
-   box as the composition canvas. Undoes the h3's uppercase/bold styling. */
+   box as the composition canvas. Undoes the h3's bold weight. */
 .motif-preview-canvas-size {
   margin-left: calc(8 * var(--ui-px));
   color: var(--muted-foreground);
   font-weight: 400;
-  text-transform: none;
-  letter-spacing: normal;
 }
 
 /* Loading spinner shown in the preview box until the first frame is bound
@@ -229,7 +224,7 @@
 
 /* One-off categorical badge palette — sanctioned literal (docs/ui-tokens.md).
    Also reused by the property panel's motif lifecycle row. */
-.motif-card-status { flex: none; font-size: var(--font-size-micro); padding: calc(1 * var(--ui-px)) calc(6 * var(--ui-px)); border-radius: var(--radius-card); }
+.motif-card-status { flex: none; font-size: var(--font-size-micro); padding: calc(1 * var(--ui-px)) calc(6 * var(--ui-px)); border-radius: 999px; }
 .motif-card-status.status-draft { background: #b8860b; color: #fff; }
 .motif-card-status.status-installed { background: #2a6; color: #fff; }
 .motif-card-status.status-builtin { background: #444; color: #ccc; }
@@ -248,9 +243,6 @@
   font-size: var(--font-size-caption);
   font-weight: 600;
   color: var(--muted-foreground);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .motif-picker-field {
@@ -342,7 +334,7 @@
   gap: calc(6 * var(--ui-px));
   padding: calc(10 * var(--ui-px));
   border: 1px solid var(--border);
-  border-radius: calc(6 * var(--ui-px));
+  border-radius: var(--radius-card);
 }
 .motif-proposal-head {
   display: flex;

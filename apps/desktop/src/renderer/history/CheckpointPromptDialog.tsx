@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { AppDialog } from "../components/AppDialog";
 import { AppInput } from "../components/AppInput";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
 import { tryMutate } from "../errors/tryMutate";
 import { projectCreateCheckpoint } from "../ipc";
 import { refreshHistoryView } from "../state/historyStore";
@@ -24,6 +25,7 @@ import {
 export function CheckpointPromptDialog() {
   const { t } = useTranslation();
   const open = useCheckpointPromptStore((s) => s.open);
+  const inputId = useId();
   const [label, setLabel] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -66,43 +68,63 @@ export function CheckpointPromptDialog() {
     <AppDialog
       title={t("history_panel.checkpoint_create_title")}
       onClose={saving ? undefined : closeCheckpointPrompt}
-      panelClassName="new-project-panel"
+      panelClassName="settings-panel settings-panel--dialog checkpoint-prompt-dialog"
     >
-      <label className="new-project-row">
-        <span>{t("history_panel.checkpoint_label")}</span>
-        <AppInput
-          value={label}
-          placeholder={t("history_panel.checkpoint_label_placeholder")}
-          ariaLabel={t("history_panel.checkpoint_label")}
-          onValueChange={setLabel}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && canConfirm) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-          spellCheck={false}
-          autoFocus
-        />
-      </label>
-      {/* Said here as well as in the Panel section, because the command path
-          can raise this dialog without the Panel ever being visible. */}
-      <p className="checkpoint-session-note">
-        {t("history_panel.checkpoints_note")}
-      </p>
-      <footer className="new-project-actions">
-        <Button size="lg" disabled={saving} onClick={closeCheckpointPrompt}>
-          {t("history_panel.checkpoint_cancel")}
-        </Button>
-        <Button
-          variant="default"
-          size="lg"
-          disabled={!canConfirm}
-          onClick={() => void submit()}
-        >
-          {t("history_panel.checkpoint_create_confirm")}
-        </Button>
-      </footer>
+      <form
+        className="dialog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="settings-body dialog-body">
+          <CardGroup>
+            <CardGroupRow
+              stacked
+              label={t("history_panel.checkpoint_label")}
+              htmlFor={inputId}
+            >
+              <AppInput
+                id={inputId}
+                value={label}
+                placeholder={t("history_panel.checkpoint_label_placeholder")}
+                ariaLabel={t("history_panel.checkpoint_label")}
+                disabled={saving}
+                onValueChange={setLabel}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && canConfirm) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+                spellCheck={false}
+                autoFocus
+              />
+            </CardGroupRow>
+            {/* Said here as well as in the Panel section, because the command path
+                can raise this dialog without the Panel ever being visible. */}
+            <div className="dialog-card-callout">
+              <p className="checkpoint-session-note">
+                {t("history_panel.checkpoints_note")}
+              </p>
+            </div>
+          </CardGroup>
+        </div>
+        <footer className="dialog-footer">
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            disabled={saving}
+            onClick={closeCheckpointPrompt}
+          >
+            {t("history_panel.checkpoint_cancel")}
+          </Button>
+          <Button type="submit" variant="default" size="lg" disabled={!canConfirm}>
+            {t("history_panel.checkpoint_create_confirm")}
+          </Button>
+        </footer>
+      </form>
     </AppDialog>
   );
 }

@@ -59,7 +59,7 @@ import { MotifWorkspace } from './motif/workspace.js'
 import { builtinAssetDir } from './motif/builtinAssets.js'
 import { createSecondary, actOnSecondary, secondaryExists, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
 import { registerScreenPick } from './screenPick.js'
-import type { SecondaryWinOpts } from './windowConfig.js'
+import { mainWindowChromeConfig, type SecondaryWinOpts } from './windowConfig.js'
 import { taskbarProgressArgs } from './taskbarProgress.js'
 import { shouldClearApplicationMenu } from './inputPolicy.js'
 import { windowsAppIdentity } from './appIdentity.js'
@@ -71,7 +71,7 @@ import { createDeferredLog } from './deferredLog.js'
 import { createWorkspaceEventGate } from './workspaceEvents.js'
 import type { McpLogEntryInput } from './mcp/withLog.js'
 import { ImportDiagnostics } from './importDiagnostics'
-import { recordDerivativeJob, resetDerivativeJobs } from './state/derivative-jobs'
+import { recordDerivativeJob, resetDerivativeJobs, runningDerivativeJobs } from './state/derivative-jobs'
 import { IMPORT_DIAGNOSTIC_MILESTONE } from '../shared/import-diagnostics'
 import { listSystemFontFamilies, resolveSystemFont } from './fonts/resolveSystemFont.js'
 import { collectMetrics } from './metrics.js'
@@ -91,6 +91,7 @@ import { openExportSw, decodeRangeExportSw, returnCreditExportSw, closeExportSw,
 import { loadNativeDecode } from './native-decode.js'
 import { mainWindowGeometryDefaults, MAIN_WINDOW_LABEL } from './mainWindowConfig.js'
 import { DEFAULT_LAYOUT_THEME, layoutThemeArgument, readLayoutTheme } from '../shared/layout-theme.js'
+import { isSidebarCollapsed, sidebarCollapsedArgument } from '../shared/shell.js'
 import { openPathRobust, revealPathRobust } from './openPath.js'
 import {
   planMigration, runCopy, verify, rollback,
@@ -251,6 +252,7 @@ function installApplicationMenu(projection: MenuProjection | null): void {
         projection,
         appName: app.getName(),
         dispatch: (actionId) => emitToRenderer('menu:action', { actionId }),
+        dispatchCommand: (commandId) => emitToRenderer('menu:action', { commandId }),
       }),
     ),
   )
@@ -318,7 +320,7 @@ function syncMainWindowMinimumSize(): void {
   })
 }
 
-async function createWindow(): Promise<BrowserWindow> {
+async function createWindow(launchSidebarCollapsed = false): Promise<BrowserWindow> {
   // Last session's position/size, validated against the monitors attached RIGHT
   // NOW (windowGeometry.ts). Spread into the constructor rather than applied
   // after — `show: true` below means a post-construction setBounds() would be a
@@ -366,44 +368,21 @@ async function createWindow(): Promise<BrowserWindow> {
     // set backgroundColor there's no white flash, so show on create. A
     // background E2E run shows it inactive right after (windowRaise.ts).
     show: showOnCreate(),
-    // Titlebar strategy is platform-split so the green stoplight behaves like a
-    // native app on macOS:
-    //   • macOS — `titleBarStyle: 'hidden'` hides the bar but KEEPS the native
-    //     traffic lights (red/amber/green) in the top-left. With `fullscreenable`
-    //     left at its default (true), the green button enters the native
-    //     fullscreen Space ("its own screen") with the system animation, exactly
-    //     like a native app — no custom wiring needed. The renderer suppresses
-    //     its own caption glyphs on macOS (see WindowControls / platform.ts) and
-    //     insets its titlebars to clear the traffic lights.
-    //   • Windows / Linux — a fully frameless window; the renderer draws its own
-    //     titlebar (app-header / startup-titlebar) + caption buttons, since
-    //     those platforms have no traffic-light equivalent.
-    // trafficLightPosition centres the buttons in our slim caption bars instead
-    // of the taller macOS default. The buttons occupy a 14px-tall band whose TOP
-    // is `y` (measured on Electron 42; fractional values round to whole points),
-    // so centring in a bar of height H means y = (H - 14) / 2. H here is the
-    // renderer's shared chrome band, --app-chrome-height in app.css — 42.5px,
-    // .app-header's content-driven height, which the startup strip takes too —
-    // giving y = 14. Chromium then reports
-    // env(titlebar-area-height) as 2y + 14 = 42px, and the band's centre is
-    // always exactly half of that, so the invariant is simply "bar height ==
-    // env(titlebar-area-height)". One number for every bar, so this y has
-    // to match it. The e2e window-chrome spec fails if they drift apart.
-    // titleBarOverlay exposes the button geometry to CSS as
-    // env(titlebar-area-*), which is how the renderer insets its titlebars —
-    // Chromium updates those in lockstep with the native frame, including at the
-    // START of the leave-fullscreen animation (~500ms before Electron's
-    // 'leave-full-screen' fires), so the title never overlaps the reappearing
-    // buttons. macOS ONLY: on Windows the same flag makes the OS draw its own
-    // caption buttons on top of our <WindowControls/>.
-    ...(process.platform === 'darwin'
-      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 13, y: 14 }, titleBarOverlay: true }
-      : { frame: false }),
+    // Platform-split titlebar chrome lives in windowConfig.ts (ADR 0170):
+    // macOS keeps the native frame with hidden titlebar, traffic lights inside
+    // the floating sidebar top bar, and titleBarOverlay so env(titlebar-area-*)
+    // tracks native fullscreen transitions; Windows/Linux are frameless with
+    // renderer-drawn caption buttons (<WindowControls/>).
+    ...mainWindowChromeConfig(),
     backgroundColor: '#0a0a0a',
     webPreferences: {
       preload: path.join(import.meta.dirname, '../preload/index.js'),
-      // Theme the splash's first frame; settings hydration lands after it.
-      additionalArguments: [layoutThemeArgument(layoutTheme), motifTuningArgument(motifTuning)],
+      // Theme and size the splash's first frame; settings and shell hydration land after it.
+      additionalArguments: [
+        layoutThemeArgument(layoutTheme),
+        sidebarCollapsedArgument(launchSidebarCollapsed),
+        motifTuningArgument(motifTuning),
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -1412,7 +1391,9 @@ app.whenReady().then(async () => {
   // never show a stale label or a rebound chord. Payload is renderer-authored,
   // hence sanitised before it reaches Menu.buildFromTemplate.
   ipcMain.handle('menu:sync', (_e, projection: unknown) => {
-    installApplicationMenu(sanitizeMenuProjection(projection))
+    installApplicationMenu(
+      sanitizeMenuProjection(projection, { allowDevMenu: isDev }),
+    )
   })
   // About-dialog identity: app version + runtime tags, pulled by the renderer
   // (Help → About) since the bundle has no package.json access.
@@ -1702,6 +1683,7 @@ app.whenReady().then(async () => {
     if (channel === 'motif_bake_snapshot') return motifBakes!.snapshot()
     if (channel === 'motif_capture_diagnostics') return capturer.diagnostics(args?.reset === true)
     if (channel === 'agent_connections') return mcpHost.connectionSnapshot()
+    if (channel === 'derivative_jobs_snapshot') return runningDerivativeJobs()
     if (channel === COMPUTE_JOBS_SNAPSHOT_CHANNEL) return computeJobs!.snapshot()
     if (channel === COMPUTE_JOB_CANCEL_CHANNEL) return computeJobs!.cancel(String((args as { job_id?: unknown })?.job_id ?? ''))
     if (channel === 'agent_activity_snapshot' || channel === 'agent_session_get' || channel === 'agent_unlock_history') {
@@ -2986,7 +2968,7 @@ app.whenReady().then(async () => {
     })
   })
 
-  const win = await createWindow()
+  const win = await createWindow(isSidebarCollapsed(shellDocument.get()))
   win.webContents.on('render-process-gone', () => { void exportJobs.rendererGone().catch(console.error); });
   win.on('close', event => {
     if (!quitNeedsConfirm()) return;

@@ -25,8 +25,8 @@
   --icon-size-title: calc(14 * var(--ui-px));
   --icon-size-heading: calc(16 * var(--ui-px));
   --icon-size-display: calc(22 * var(--ui-px));
-  /* Tracking for the uppercase display face (--font-display): condensed caps
-   * set tight read as a block, so every display rule opens them by this much. */
+  /* Tracking for the uppercase LMCut wordmark (--font-display): condensed caps
+   * set tight read as a block, so the wordmark opens them by this much. */
   --display-tracking: 0.06em;
   --line-height-tight: 1.2;
   --line-height-body: 1.4;
@@ -49,7 +49,6 @@
   --settings-nav-width: calc(152px * var(--layout-font-scale));
   --settings-sidebar-width: calc(212px * var(--layout-font-scale));
   --picker-list-width: calc(280px * var(--layout-font-scale));
-  --header-search-width: calc(160px * var(--layout-font-scale));
 }
 
 /* Last-resort containment also covers content-sized prompts. Inner scrolling

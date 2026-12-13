@@ -50,10 +50,12 @@ export function MediaFields({
   media,
   fpsNum,
   fpsDen,
+  framed = false,
 }: {
   media: MediaSummary;
   fpsNum: number;
   fpsDen: number;
+  framed?: boolean | undefined;
 }) {
   const { t } = useTranslation();
   const summary = useProjectSummary();
@@ -92,16 +94,22 @@ export function MediaFields({
 
   return (
     <>
-      <div className="prop-identity">
-        <p className="prop-identity-title" title={media.label}>
-          {media.label}
+      {!framed ? (
+        <div className="prop-identity">
+          <p className="prop-identity-title" title={media.label}>
+            {media.label}
+          </p>
+          <p className="prop-identity-meta">
+            {media.available
+              ? kindLabel
+              : `${kindLabel} · ${t("media_pool.missing")}`}
+          </p>
+        </div>
+      ) : !media.available ? (
+        <p className="prop-primary-note">
+          {`${kindLabel} · ${t("media_pool.missing")}`}
         </p>
-        <p className="prop-identity-meta">
-          {media.available
-            ? kindLabel
-            : `${kindLabel} · ${t("media_pool.missing")}`}
-        </p>
-      </div>
+      ) : null}
       <PropSection
         layerKind={SECTION_KIND}
         sectionId="media"

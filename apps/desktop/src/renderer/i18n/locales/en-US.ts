@@ -5,14 +5,14 @@
 const enUS = {
   resources: {
     memory: 'Memory target',
-    memory_hint: 'Controls caches and processing capacity. The app reduces background work when memory is under pressure; brief peaks are possible.',
+    memory_hint: 'Guides caches and processing; brief peaks can exceed it.',
     processing: 'Processing effort',
-    processing_hint: 'Higher settings finish processing sooner but leave less capacity for other apps.',
+    processing_hint: 'Faster processing leaves fewer resources for other apps.',
     low: 'Low resource use', balanced: 'Balanced', high: 'High performance',
     disk: 'Temporary cache space',
-    disk_hint: 'Space for replaceable thumbnails, animation frames, waveforms and audio-effect caches. Original media, models and project files are kept. By default, 10% of the total size of the workspace\'s disk (4–64 GiB).',
+    disk_hint: 'Thumbnails, waveforms, and caches; originals stay intact.',
     background: 'Continue background processing during playback',
-    background_hint: 'When off, new background media tasks wait until playback stops. Tasks already running finish normally.',
+    background_hint: 'When off, new background media tasks wait until pause.',
     constrained: 'Memory is under pressure. New processing waits while existing work finishes.',
     normal: 'Resources available.', usage: 'App memory: about {{used}} GiB.', waiting: '{{count}} tasks waiting.',
   },
@@ -114,7 +114,7 @@ const enUS = {
       "restore_defaults": "Restore defaults",
       "save_failed": "Save failed. This change has not taken effect.",
       "retry_save": "Retry save",
-      "activation": "Caches reclaim gradually; processing changes apply to new tasks and decoder sessions.",
+      "activation": "Caches shrink gradually; effort changes apply to new tasks.",
       "details_heading": "Resource usage details",
       "resources_unavailable": "Resource status is temporarily unavailable.",
       "system_memory": "System memory: {{memory}} GiB",
@@ -181,7 +181,7 @@ const enUS = {
   },
   models: {
     current_label: "Current model", none_selected: "None", none_active: "No model selected",
-    switch_hint: "Select a model to switch automatically. Downloads and first-time setup require an extra step.",
+    switch_hint: "Switches immediately; new models ask first.",
     needs_download: "Download required…", needs_configuration: "Setup required…", setup_model: "Set up {{name}}",
     custom: "Custom", add_model: "Add custom model…", edit_model: "Model settings…",
     custom_type_hint: "Choose the adapter that matches your model or service.",
@@ -191,37 +191,37 @@ const enUS = {
     current: "In use", ready: "Ready", not_verified: "Not verified", not_downloaded: "Not downloaded",
     downloading: "Preparing downloads…", verifying: "Checking model…", error: "Preparation failed",
     needs_components: "A Windows runtime component is required", installing_components: "Installing runtime components…",
-    install_components: "Install runtime components", download_size: "Download: {{size}}", unsupported: "Automatic downloads are unavailable on this platform. Add a custom model with compatible local files.",
-    cpu_state: "Verified on CPU · Processing may be slower", online_notice: "Saving or using sends a small test request that may incur a charge. Processing sends media to this service.",
+    install_components: "Install runtime components", download_size: "Download: {{size}}", unsupported: "Auto-download unavailable here; add a custom local model instead.",
+    cpu_state: "Verified on CPU · Processing may be slower", online_notice: "Saving sends a small test request; processing sends media online.",
     download_use: "Download and use", retry: "Retry", cancel: "Cancel",
     name: "Custom model name",
     device_auto: "Automatic (blank); cpu or a device identifier", restore: "Restore automatic configuration",
-    custom_identity: "Changing a built-in model’s files or endpoint creates a named custom model. The built-in configuration is kept.",
+    custom_identity: "Changing files or URL creates a custom model; built-in stays intact.",
     remove: "Remove custom entry", confirm_remove: "Confirm removal",
-    empty_hint: "Choose a model from the list when you need it. Models are downloaded only after you confirm.",
+    empty_hint: "Pick a model above; downloads start only after you confirm.",
     edit: "Edit",
-    editor_hint: "Configuration is checked before saving. Closing this window keeps any preparation running.",
+    editor_hint: "Verified before saving; closing keeps preparation running.",
     save: "Save settings",
     add_only: "Add without selecting",
     download_save: "Download and save",
     details: "View progress",
     clear_downloads: "Clear downloads",
-    clear_hint: "Remove this model’s app-managed downloads. Shared files needed by other models and files you selected yourself are kept.",
-    remove_hint: "Remove this custom configuration and its saved API key. Local files are kept.",
+    clear_hint: "Removes app downloads. Shared files needed by other models stay.",
+    remove_hint: "Removes this custom entry and saved API key; local files stay.",
     active_remove_hint: "This model is currently selected. After removal, the selection will be None.",
     analysis_options: "Video analysis options",
-    openai_speech_hint: "OpenAI Whisper uses the official OpenAI service and the fixed whisper-1 model. Only an API key is required; custom server addresses are not supported.",
-    vision_local_hint: "Use a compatible llama-mtmd executable, model GGUF and matching mmproj projector. Both model files are required.",
+    openai_speech_hint: "Official OpenAI service (fixed whisper-1 model); API key only.",
+    vision_local_hint: "Requires llama-mtmd, a GGUF model, and its matching mmproj projector.",
     funasr_hint: "Use a sherpa-onnx executable, compatible ONNX model and its tokens file.",
     whisper_hint: "Use a whisper.cpp executable and compatible Whisper model file.",
     key_optional: "Optional for services without authentication",
     model_optional: "Optional — most transcription servers serve one model",
-    speech_endpoint_hint: "Any OpenAI-compatible transcription server. For whisper.cpp, start whisper-server with --inference-path /v1/audio/transcriptions, or enter its /inference URL.",
+    speech_endpoint_hint: "OpenAI-compatible server, or whisper-server via its /inference URL.",
     endpoint_timeout: "Request timeout (s)",
-    endpoint_timeout_hint: "Leave empty for automatic: the wait grows with the size of each request. Raise it for a slow self-hosted server.",
+    endpoint_timeout_hint: "Blank = automatic; raise for a slow self-hosted server.",
     endpoint_frames_per_request: "Frames per request",
     endpoint_concurrency: "Concurrent requests",
-    endpoint_batching_hint: "Leave empty for 16 frames, one request at a time. A long clip is sent as several requests at the sampling rate you chose; a model with a larger context can take more frames each, and a server that batches can take several at once.",
+    endpoint_batching_hint: "Blank = 16 frames, 1 request at a time; tune for your server.",
   },
   motion_path: {
     conversion_calculating:'Calculating preview… You can keep editing or cancel.',
@@ -364,6 +364,7 @@ const enUS = {
   },
   startup: {
     subtitle: "Start a new cut or continue where you left off.",
+    actions_label: "Project actions",
     new_project: "New project",
     open_project: "Open project…",
     open_dialog_title: "Open LMCut project folder",
@@ -484,6 +485,8 @@ const enUS = {
     insert: "Insert",
     view: "View",
     help: "Help",
+    undo_typing: "Undo typing",
+    redo_typing: "Redo typing",
   },
   dev: {
     menu: "Dev",
@@ -503,7 +506,7 @@ const enUS = {
     later: 'Later',
     restarting: 'Saving and restarting…',
     ready_auto: 'Choose Later to keep working. The update will install when you close the app, without reopening it.',
-    ready_manual: 'Choose Later to keep working. You can return to the update from the Help menu, or the update icon on the start screen or in the editor’s status bar.',
+    ready_manual: 'Choose Later to keep working. You can return to the update from the Help menu or the sidebar.',
     'not-ready': 'The update is not ready yet. Please wait for the download to finish.',
     'install-failed': 'macOS could not prepare the update for installation. The app has not restarted. Try again, or download the new version from the releases page.',
     'save-failed': 'Could not save your work state. The app has not restarted. Check disk space and project permissions, then try again.',
@@ -517,6 +520,7 @@ const enUS = {
     skip: 'Skip this version',
     indicator_available: '{{version}} is available',
     indicator_ready: '{{version}} is ready to install',
+    indicator_staged: '{{version}} installs on quit',
     indicator_error: 'Could not download {{version}}',
   },
   diagnostics: {
@@ -560,6 +564,7 @@ const enUS = {
     review_overlay: "Review overlay",
     clip_snapping: "Clip snapping",
     link_override: "Link override",
+    activity_log: "Activity log",
   },
   disabled_reasons: {
     // Disabled-row reasons: name the precondition rather than restate a label
@@ -728,6 +733,12 @@ const enUS = {
     // (`timeline.delete_marker`) and deliberately its own key: the Panel names
     // its own affordances, as `detach` above already does.
     delete: "Delete marker",
+    filter_label: "Filter markers",
+    filter_all: "All",
+    filter_anchored: "Anchored",
+    filter_free: "Free",
+    filter_hibernating: "Hibernating",
+    filter_empty: "No markers match this filter.",
   },
   shots_panel: {
     // State (a): no subject. It names the kind rather than saying "nothing
@@ -856,6 +867,11 @@ const enUS = {
     describe_all_described: "Every shot in this list already has a description",
     describe_running: "A description is already running",
     describe_sweep_running: "A shot-by-shot description pass is already running",
+    filter_label: "Filter shots",
+    filter_all: "All",
+    filter_kept: "Kept",
+    filter_flagged: "Flagged",
+    filter_empty: "No shots match this filter.",
   },
   actions: {
     retime_selected: "Retime the selected clip…",
@@ -893,6 +909,7 @@ const enUS = {
     go_to_screening: "Go to Directing",
     go_to_editing: "Go to Editing",
     toggle_shell_mode: "Switch Directing / Editing",
+    toggle_sidebar: "Toggle sidebar",
     new_brief: "New brief",
     create_checkpoint: "Create Checkpoint…",
     create_checkpoint_hint:
@@ -1025,28 +1042,20 @@ const enUS = {
   // can name just one of the two things the key does, so the hint is where the
   // rule itself is stated.
   hints: {
-    nudge_back:
-      "Moves the selected keyframes one frame earlier; with no keyframes selected, slips the selected audio one sample.",
-    nudge_forward:
-      "Moves the selected keyframes one frame later; with no keyframes selected, slips the selected audio one sample.",
-    nudge_large_back:
-      "Moves the selected keyframes ten frames earlier; with no keyframes selected, slips the selected audio one millisecond.",
-    nudge_large_forward:
-      "Moves the selected keyframes ten frames later; with no keyframes selected, slips the selected audio one millisecond.",
-    delete_selected:
-      "Deletes the selected keyframes when any are selected, else the selected clips. A selected gap closes instead — everything after it moves left.",
+    nudge_back: "Keyframes: −1 frame; otherwise audio: −1 sample.",
+    nudge_forward: "Keyframes: +1 frame; otherwise audio: +1 sample.",
+    nudge_large_back: "Keyframes: −10 frames; otherwise audio: −1 ms.",
+    nudge_large_forward: "Keyframes: +10 frames; otherwise audio: +1 ms.",
+    delete_selected: "Keyframes first, else clips; closes a selected gap.",
     ripple_delete_selected:
-      "Selected keyframes and a selected transition take this key first, as they do for Delete; otherwise the selected clips go and everything after them moves left. A selected gap closes.",
-    copy_selected:
-      "Copies the selected keyframes when any are selected, else the selected clip.",
+      "Keyframes/transition first; else ripples clips or closes gap.",
+    copy_selected: "Copies selected keyframes first, else the selected clip.",
     paste_at_playhead:
-      "Pastes copied keyframes onto the selected clips at the playhead, else pastes the copied clip.",
-    mark_in:
-      "In Editing, marks the timeline's in point. In Directing, starts the lane strip's range for a new brief at the playhead.",
-    mark_out:
-      "In Editing, marks the timeline's out point. In Directing, ends the lane strip's range for a new brief at the playhead.",
+      "Pastes copied keyframes onto selected clips, else the clip.",
+    mark_in: "Timeline in point in Editing; brief range start in Directing.",
+    mark_out: "Timeline out point in Editing; brief range end in Directing.",
     clear_range:
-      "In Editing, clears the timeline's in/out points. In Directing, clears the lane strip's range.",
+      "Clears in/out in Editing; clears brief range in Directing.",
   },
   // The ✕ every AppDialog draws in its own header. One key, not one per
   // feature area: the glyph dismisses the DIALOG, so the wording is the same
@@ -1074,6 +1083,13 @@ const enUS = {
     // Its own dead end, kept apart from `empty` — a pool full of used media
     // must never print "No media imported yet."
     no_unused: "Everything in the pool is used somewhere.",
+    filter_kind_label: "Filter media by kind",
+    filter_all: "All",
+    filter_video: "Video",
+    filter_audio: "Audio",
+    filter_image: "Images",
+    filter_group: "Groups",
+    no_kind_matches: "No items of this kind in the pool.",
     layout_label: "Layout",
     layout_large: "Large cards (one per row)",
     layout_grid: "Grid (fixed-size cards)",
@@ -1149,9 +1165,11 @@ const enUS = {
     groups_delete_in_use:
       "Still shown by a Group clip. Delete those clips, or ungroup them, first.",
     groups_rename_title: "Rename Group",
+    groups_rename_label: "Group name",
     groups_rename_confirm: "Rename",
   },
   preview: {
+    transport_label: "Preview transport",
     edit_text: "Edit text",
     empty_hint: "Add a clip to start the preview",
     preparing: "Preparing preview…",
@@ -1326,6 +1344,8 @@ const enUS = {
     // Why the apply surfaces (strip button, panel cards) are disabled —
     // shared so every outlet explains the same precondition the same way.
     no_target: "No cut between two adjacent visual clips",
+    filter_label: "Filter transitions by kind",
+    filter_all: "All",
     // Failure copy moved to `errors.*` (errors/formatCommandError.ts).
   },
   playhead_panel: {
@@ -1389,11 +1409,17 @@ const enUS = {
   agent_pill: {
     no_agent: "No agent",
     no_agent_hint: "No agent work session is active",
+    no_agent_popover_hint: "No agent connected — click for MCP status and connection settings",
+    offline: "MCP offline",
+    clients_count_one: "{{count}} agent",
+    clients_count_other: "{{count}} agents",
     unnamed_client: "Agent",
     tooltip_client: "Client: {{client}}",
     tooltip_connection: "Connection: {{id}}",
     tooltip_started: "Session started {{time}}",
     tooltip_brief: "Brief: {{text}}",
+    tooltip_unreviewed_one: "{{count}} unreviewed agent change",
+    tooltip_unreviewed_other: "{{count}} unreviewed agent changes",
     brief_status: {
       open: "waiting for agent",
       taken: "agent working",
@@ -1404,7 +1430,18 @@ const enUS = {
       working: "working",
       viewing: "viewing",
       idle: "idle",
+      ready: "connected",
+      offline: "offline",
       absent: "no agent",
+    },
+    popover: {
+      title: "Agent connection",
+      clients_heading: "Connected clients",
+      not_connected_hint: "Connect an AI agent in Settings → Agent so it can read and edit your project.",
+      open_directing: "Open Directing",
+      open_activity: "Open Activity",
+      review_changes: "Review changes",
+      connection_settings: "Connection settings",
     },
   },
   agent_panel: {
@@ -1932,6 +1969,15 @@ const enUS = {
     cat_video: "Video",
     cat_audio: "Audio",
     cat_subtitle: "Subtitle",
+    page_desc_general: "Output file, range, and streams to include.",
+    page_desc_video: "Format, resolution, bitrate, and encoder.",
+    page_desc_audio: "Codec, bitrate, channels, and sample rate.",
+    page_desc_subtitle: "Subtitle track output options.",
+    section_output: "Output",
+    section_range: "Export range",
+    section_format: "Format",
+    section_rate: "Bitrate & quality",
+    section_encoder: "Encoder",
     subtitle_placeholder: "Subtitle export is coming soon.",
     content: "Export content",
     include_video: "Include video",
@@ -1970,16 +2016,16 @@ const enUS = {
     target_bitrate: "Target bitrate",
     max_bitrate: "Maximum bitrate",
     max_bitrate_unlimited:
-      "Peak uncapped — the encoder may spike well above the target on hard scenes. Set a maximum to bound it.",
+      "Peak uncapped — set a maximum to cap spikes on complex scenes.",
     max_bitrate_below_target:
       "The maximum must be at least the target bitrate. Below it, the encoder abandons the target and the file comes out at the maximum.",
     buffer_size: "Buffer size",
     buffer_size_auto:
-      "Buffer follows the ceiling (2×). A smaller buffer tracks the ceiling more tightly and swings quality more; a larger one is looser.",
+      "Defaults to 2× ceiling; smaller is tighter, larger is smoother.",
     cbr_hint:
-      "CBR holds this bitrate throughout: the maximum and minimum are pinned to it, so quality varies with scene difficulty.",
+      "Holds this bitrate throughout; quality varies with scene complexity.",
     rate_constraints_native_only:
-      "Maximum bitrate and buffer size need the native FFmpeg encoder — WebCodecs exposes only a target bitrate.",
+      "Peak bitrate and buffer require native FFmpeg; WebCodecs uses target only.",
     mbps: "Mbps",
     mbit: "Mbit",
     rate_mode: "Rate control",
@@ -1992,9 +2038,10 @@ const enUS = {
     encoder_auto: "Auto (prefer hardware)",
     encoder_software: "Software",
     speed_preset: "Encoder preset",
+    speed_preset_hint: "Slower presets trade encode time for better quality per bitrate.",
     preset_fast: "Fast",
     preset_medium: "Medium",
-    preset_slow: "Slow (best quality/size)",
+    preset_slow: "Slow",
     location: "Location",
     filename: "File name",
     choose_location: "Choose output folder",
@@ -2005,7 +2052,7 @@ const enUS = {
     range_full: "Whole project",
     range_marked: "In/out range",
     range_marked_none:
-      "No in/out points marked on the timeline. Mark a span with the Quick Actions strip or the I / O keys.",
+      "No in/out points marked on the timeline. Set them with I / O keys.",
     range_custom: "Custom",
     range_in: "In",
     range_out: "Out",
@@ -2020,6 +2067,7 @@ const enUS = {
     bit_depth: "Bit depth",
     bit_depth_8: "8-bit",
     bit_depth_10: "10-bit (HEVC Main10 / AV1) — experimental",
+    bit_depth_10_short: "10-bit (experimental)",
     bit_depth_hint: "Timeline has 10-bit sources — 10-bit output preserves their precision.",
     bit_depth_experimental_warning:
       "10-bit export is experimental. The preview is shown in standard 8-bit, so on-screen colors and gradients may not match the final 10-bit file — HDR / wide-gamut preview isn't possible on the web platform yet. It also runs well below realtime and may fail or produce incorrect output on some sources.",
@@ -2078,8 +2126,10 @@ const enUS = {
     dismiss: "Got it",
   },
   connect: {
-    blurb:
-      "Connect an external agent to LMCut's local MCP server so it can read and edit your project directly.",
+    blurb: "Local MCP server for external agents to read and edit projects.",
+    status_heading: "Connection status",
+    status_clients: "Connected clients",
+    status_session: "Active work session",
     starting: "MCP server starting…",
     copy: "Copy config",
     copied: "Copied!",
@@ -2087,11 +2137,11 @@ const enUS = {
     prompt_copied: "Prompt copied!",
     prompt_heading: "Let your agent set itself up",
     prompt_blurb:
-      "For agents that support MCP: paste the prompt into the chat and it configures the MCP connection and copies the Skill. Paste it again after each LMCut upgrade: the agent's copy does not update itself.",
+      "Paste in chat to set up MCP and copy the Skill; repeat after upgrades.",
     manual_heading: "Set it up by hand",
     skill_path_heading: "LMCut's Skill copy",
     skill_copy_note:
-      "Agents read their own copy of this folder, which does not update itself: replace it after each LMCut upgrade.",
+      "Agents keep their own copy — replace it after each LMCut upgrade.",
     skill_path_unavailable:
       "No Skill folder to open — see “Let your agent set itself up” above.",
     skill_stale:
@@ -2168,13 +2218,13 @@ const enUS = {
     refresh_confirm:
       "Generate a new bearer token? Any agent using the current token will need its config updated.",
     token_note:
-      "MCP requests must carry the token, and the server binds to local use only. The token is stored in mcp_auth.json — if it leaks, use Refresh token to rotate it.",
+      "Local-only MCP bearer token in mcp_auth.json; rotate if leaked.",
     snippets_heading: "Client config snippets",
     stdio_note:
-      "This configuration stays valid long-term: app restarts, port changes and token changes require no edits. Agents can also connect while LMCut is closed, and launch it directly.",
+      "Survives restarts, port and token changes; agents can launch LMCut.",
     http_heading: "HTTP direct (advanced)",
     http_note:
-      "Connects directly to the running app. The connection drops once the app closes, and the configuration becomes invalid when the port or token changes. Unless your client does not support stdio, use the configuration above.",
+      "Direct to the running app; breaks on port or token change — prefer stdio.",
     cli_note: "Or run the following command in a terminal",
     copy_command: "Copy command",
     tabs: {
@@ -2187,64 +2237,68 @@ const enUS = {
       codex: "Paste into ~/.codex/config.toml",
       claude: "Paste into .mcp.json (project) or ~/.claude.json",
       cursor: "Paste into ~/.cursor/mcp.json or a project's .cursor/mcp.json",
-      generic:
-        "Connection details — refer to your client's own docs to fill in each value.",
+      generic: "Raw connection values — follow your client's MCP docs.",
     },
     hint_stdio: {
       codex: "Paste into ~/.codex/config.toml",
       claude: "Paste into .mcp.json (project) or ~/.claude.json",
       cursor: "Paste into ~/.cursor/mcp.json or a project's .cursor/mcp.json",
-      generic:
-        "Connection details — refer to your client's own docs to fill in each value.",
+      generic: "Raw connection values — follow your client's MCP docs.",
     },
   },
   settings: {
     search_placeholder: "Search settings",
     search_empty: "No setting matches “{{query}}”.",
-    page_desc_general: "Startup, updates, language and layout, plus how the timeline and preview behave.",
+    page_desc_general: "Startup, updates, language, layout, timeline, and preview.",
     page_desc_agent: "Connect an AI agent to LMCut so it can read and edit your project.",
     page_desc_performance: "What this computer can do, and how much of it LMCut may use.",
     page_desc_project: "The open project's canvas, length and playback.",
-    page_desc_keyboard: "Every shortcut in one table. Click a key to rebind it.",
+    page_desc_keyboard: "Every shortcut in one table; click a key to rebind it.",
     page_desc_speech: "The speech-to-text model behind captions and transcripts.",
     page_desc_vlm: "The vision model that describes what is on screen in your footage.",
     auto_install_updates_on_quit: 'Automatically install available updates when closing the app',
-    auto_install_updates_on_quit_hint: 'When enabled, updates download in the background and install on exit. When disabled, updates only download when you choose Download and install.',
+    auto_install_updates_on_quit_hint: 'Download updates in the background and install on exit.',
     layout_theme: 'Layout theme',
-    layout_theme_hint: 'Apply preset text sizes and dialog dimensions. Relaxed layouts provide more horizontal room and slightly larger text.',
+    layout_theme_hint: 'Scales UI text, controls, and dialogs.',
     layout_theme_recommended: 'Recommended',
     layout_theme_recommended_detail: 'Suits this display: {{width}}×{{height}} at {{scale}}% scaling',
-    layout_themes: {
-      '1080p-standard': '1080p · Standard',
-      '1080p-wide': '1080p · Relaxed',
-      '2k-standard': '2K (1440p) · Standard',
-      '2k-wide': '2K (1440p) · Relaxed',
-      '4k-standard': '4K · Standard',
-      '4k-wide': '4K · Relaxed',
+    layout_theme_sizes: {
+      '1080p': '1080p',
+      '2k': '2K',
+      '4k': '4K',
+    },
+    layout_theme_density: 'Density',
+    layout_theme_density_hint: 'Relaxed adds horizontal room and 10% larger text.',
+    layout_theme_densities: {
+      standard: 'Standard',
+      wide: 'Relaxed',
     },
     default_text_font: "Default text font",
-    default_text_font_hint: "The default font when using text. Install fonts through your operating system, then restart LMCut to update the list.",
+    default_text_font_hint: "Used for new text; restart after adding fonts.",
     heading: "Settings",
+    group_project: "Project",
+    group_capabilities: "What LMCut can do",
     cat_general: "General",
     cat_project: "Project",
+    cat_project_canvas: "Canvas & duration",
     cat_keyboard: "Keyboard",
     cat_speech: "Transcription",
     cat_vlm: "Video understanding",
     cat_agent: "Agent",
     project_scope_blurb:
-      "Settings on this page apply to the current project only and are saved with the project file.",
+      "Applies only to this project and saves with it.",
     preferences_heading: "Basics",
     reopen_on_launch: "Auto-open last project",
     reopen_on_launch_hint:
-      "When enabled, LMCut skips the start screen and auto-opens the last used project.",
+      "Skip the start screen and open your last project.",
     composition_read_only_in_screening:
-      "Canvas and duration are shown here read-only in Directing. Change them in Editing.",
+      "Read-only in Directing; switch to Editing to change.",
     canvas_heading: "Canvas",
     canvas_blurb:
       "This project's editing and preview size, and its timeline frame rate.",
     canvas_lock: "Lock canvas settings",
     canvas_lock_hint:
-      "Canvas settings are project setup, not edits — they cannot be undone.",
+      "Project setup, not an edit — cannot be undone.",
     canvas_resolution: "Resolution",
     canvas_resolution_custom: "Custom",
     canvas_custom_size: "Custom size",
@@ -2253,13 +2307,13 @@ const enUS = {
     canvas_apply: "Apply",
     canvas_fps: "Frame rate",
     canvas_fps_hint:
-      "The frame rate can only be changed in a project whose timeline has never had content.",
+      "Editable only if the timeline never had content.",
     duration_heading: "Duration",
     duration_blurb:
-      "Duration follows the last visible frame by default. Extend it to hold a fixed runtime longer than the content.",
+      "Keep a fixed length longer than the timeline content.",
     pin_composition_duration: "Extend duration",
     pin_composition_duration_hint:
-      "Holds it at the value below. Can only be set ≥ {{floor}} (content end).",
+      "Minimum {{floor}} (end of content).",
     composition_duration_label: "Duration",
     composition_duration_below_floor: "Must be ≥ {{floor}} (content end).",
     duration_wall_clock:
@@ -2267,30 +2321,30 @@ const enUS = {
     content_end_wall_clock: "Content end {{tc}} is {{wall}}.",
     timeline_heading: "Timeline",
     timeline_wheel_axis: "Mouse wheel scrolls",
-    timeline_wheel_axis_horizontal: "Along time (horizontal)",
-    timeline_wheel_axis_vertical: "Across tracks (vertical)",
+    timeline_wheel_axis_horizontal: "Time",
+    timeline_wheel_axis_vertical: "Tracks",
     timeline_wheel_axis_hint:
-      "Shift+wheel always scrolls the other axis. Ctrl+wheel and Alt+wheel zoom.",
+      "Shift+wheel scrolls the other axis; Ctrl/Alt zooms.",
     auto_delete_empty_tracks: "Automatically delete empty tracks",
     auto_delete_empty_tracks_hint:
-      "Remove a track when its last clip is moved or deleted. Turn off to keep empty tracks; reserved and locked tracks always stay. Applies to all projects.",
+      "Removes emptied tracks; locked and A/B tracks stay.",
     tail_snap_enabled: "Clip snapping",
     tail_snap_enabled_hint:
-      "Snap clips to nearby clip edges or the playhead while dragging or trimming.",
+      "Snap to clip edges and playhead while dragging.",
     tail_snap_strength: "Snap strength",
     tail_snap_strength_hint:
       "Measured in screen pixels.",
     playback_heading: "Playback",
     prefer_proxies: "Prefer proxies for preview",
     prefer_proxies_hint:
-      "Play the lightweight 720p proxy in the preview for clips that have one, for smoother scrubbing. Export still uses the original.",
+      "Use 720p proxies in preview; export still uses originals.",
     decode_unsupported_generate_proxy: "Generate proxy",
     keybindings_blurb:
       "Manage your keyboard shortcut configuration table.",
     placeholder_set: "Replace key…",
     placeholder_unset: "Paste API key",
     speech_blurb:
-      "Turn speech in audio and video into text for subtitles and media search. Supports local models and online services.",
+      "Turn speech in audio and video into text (local or online models).",
     speech_binary: "Binary",
     speech_model: "Model",
     speech_tokens: "Tokens",
@@ -2298,7 +2352,7 @@ const enUS = {
     speech_threads: "Threads",
     speech_browse: "Browse…",
     vlm_blurb:
-      "Describe video frames to help AI understand and search your media. Supports local models and online services.",
+      "Describe frames for AI search and context (local or online).",
     // Named for what it controls rather than for the wire field (`fps`): what a
     // user is choosing is how closely the model looks — so the unit has to ride
     // in the row, beside the number, or nothing on screen says what the count
@@ -2306,17 +2360,17 @@ const enUS = {
     vlm_sampling: "Sample",
     vlm_sampling_unit: "fps",
     vlm_sampling_hint:
-      "Frames per second sampled across the clip — more is finer and slower.",
+      "Sampled frames per second — higher is slower.",
     vlm_focus: "Focus",
     vlm_focus_general: "General scene",
     vlm_focus_shot_type: "Shot type and camera",
     vlm_focus_hint:
-      "What the tags lean toward. The prose describes the scene either way.",
+      "Guides tags; prose always describes the scene.",
     // Worded by VIEW rather than by the two controls beside it: the engine, the
     // model and the interface language key the same cache, and naming only these
     // two would leave a language switch looking like lost data.
     vlm_view_note:
-      "Descriptions are cached per engine, model, sampling, focus and interface language. Changing any of them switches to another description view and keeps the existing one — switch back and it is there.",
+      "Cached per engine, model, sampling, focus and language; old views stay.",
     vlm_mmproj: "Projector",
     vlm_endpoint_url: "URL",
     vlm_endpoint_model: "Model",
@@ -2330,12 +2384,11 @@ const enUS = {
     content_prereq_msvc14:
       "Requires the Microsoft Visual C++ 2015–2022 x64 runtime (usually already installed).",
     prebake_motifs: "Pre-bake all motif content",
-    prebake_motifs_hint:
-      "Bake every motif frame the timeline uses in the background.",
+    prebake_motifs_hint: "Bake timeline motif frames in the background.",
     preview_heading: "Preview",
     preview_snap_enabled: "Canvas snapping",
     preview_snap_enabled_hint:
-      "Align clips to the frame's edges and centre lines, and to other clips, while moving or resizing them on the preview. Hold Ctrl to override.",
+      "Snap to frame edges, center, and clips; hold Ctrl to skip.",
     preview_snap_strength: "Snap strength",
     preview_snap_strength_hint:
       "Measured in screen pixels.",
@@ -2347,7 +2400,7 @@ const enUS = {
     decode_engine_ffmpeg_desc: "Decodes every format, accurate colors",
     decode_engine_webcodecs: "Lite",
     decode_engine_webcodecs_tag: "webcodecs",
-    decode_engine_webcodecs_desc: "Lighter on resources; supports fewer formats; colors may be slightly off",
+    decode_engine_webcodecs_desc: "Lighter; fewer formats, slight color shift",
     decode_engine_unavailable: "Standard engine unavailable: {{reason}}",
     decode_engine_unavailable_suffix: "unavailable",
     playback_resolution: "Playback resolution",
@@ -2365,10 +2418,9 @@ const enUS = {
       "This clip's format isn't supported by the Lite engine, and the Standard engine isn't installed.",
     data_location_heading: "Data location",
     data_location_blurb:
-      "Where LMCut keeps its large managed files. Your Motifs, partial caches, and downloaded assets will be stored here.",
+      "Stores Motifs, caches, and downloaded assets.",
     data_location_current_label: "Current folder",
-    data_location_fallback:
-      "Fallback — the folder you chose was unavailable, so the default is in use.",
+    data_location_fallback: "Fallback: default folder is in use",
     data_location_change: "Change…",
     data_location_open_folder: "Open folder",
     data_location_working: "Preparing…",
@@ -2520,9 +2572,15 @@ const enUS = {
     empty: "Select a clip to edit its properties.",
     envelope: "Clip",
     timing: "Timing",
-    // The unified inspector's titles for the Transform and Timing sections.
+    // The unified inspector's titles for the Transform and Timing sections,
+    // plus its right-panel pill tabs (ADR 0170).
     frame: "Frame",
     time: "Time",
+    tabs_label: "Clip inspector sections",
+    tab_frame: "Frame",
+    tab_time: "Time",
+    tab_audio: "Audio",
+    tab_effects: "Effects",
     flag_enabled: "Enabled",
     source_media: "Source: {{name}}",
     flag_disabled: "Disabled",
@@ -2691,6 +2749,12 @@ const enUS = {
     outline_label: "Outline",
     outline_width: "Outline width (px), 0 for none",
     seek_to: "Go to caption at {{timecode}}",
+    search_placeholder: "Filter captions…",
+    clear_search: "Clear filter",
+    no_matches: "No captions match “{{query}}”.",
+    track_empty: "No captions on this track.",
+    filter_track_label: "Filter captions by track",
+    filter_all_tracks: "All tracks",
   },
   // Clip-compute jobs: transcribe_clip / describe_clip
   // (docs/performance-settings.md#admission-lanes, ADR 0121).
@@ -2872,17 +2936,8 @@ const enUS = {
     deciding: "Saving…",
   },
   status_bar: {
-    label: "Activity log",
-    empty: "No activity yet",
-    toggle_label: "Logs",
-    toggle_hint: "Show / hide activity log",
-    source_user: "User",
     source_agent: "Agent · {{client}}",
-    source_system: "System",
-    error_badge_hint: "{{count}} error(s) — click to view",
-    running_badge_hint: "{{count}} running operation(s) — click to view",
     agent_running: "Agent: {{count}} running",
-    agent_running_hint: "Agent operations are still finishing in the background.",
     announce_error_prefix: "Error",
     links_off: "Links off",
     links_off_hint: "Link override is on (Alt+Shift+G): edits act on single clips",
@@ -3169,6 +3224,10 @@ const enUS = {
     checkpoint_delete_note: "Deleting a checkpoint cannot be undone.",
     checkpoint_delete_confirm: "Delete",
     checkpoint_deleting: "Deleting…",
+    filter_label: "Filter history by actor",
+    filter_all: "All",
+    filter_agent: "Agent",
+    filter_empty: "No history steps match this filter.",
   },
   // Display labels for Rust-side enum discriminants. Keep keys lowercase so
   // `t("kinds." + value.toLowerCase())` works directly.
@@ -3350,6 +3409,57 @@ const enUS = {
     brief: "New agent task",
   },
   shell: {
+    sidebar: {
+      label: "Sidebar",
+      menu: "Application menu",
+      library: "Library",
+      projects: "Projects",
+      project_agent: {
+        working: "Agent working",
+        viewing: "Agent viewing",
+        idle: "Agent idle",
+      },
+      background_jobs: {
+        count_one: "{{count}} background task",
+        count_other: "{{count}} background tasks",
+        agent_step: "Agent · {{step}}",
+        agent_line: "{{client}}: {{step}}",
+        hint_agent: "Click to open agent activity",
+        hint_logs: "Click to open activity log",
+      },
+      errors: {
+        count_one: "{{count}} error",
+        count_other: "{{count}} errors",
+        hint: "Click to open activity log",
+      },
+      collapse: "Collapse sidebar",
+      expand: "Expand sidebar",
+      toggle_hint: "{{action}} ({{key}})",
+      switch_failed_title: "Could not switch project",
+      switch_export_busy: "Finish or discard the active export before switching or creating a project.",
+      switch_compute_busy: "Wait for or cancel the active transcription or description before switching or creating a project.",
+      notice_dismiss: "Dismiss",
+    },
+    feedback: {
+      title_error: "Action blocked",
+      title_warn: "Warning",
+      title_info: "Notice",
+      more_one: "+{{count}} more in activity log",
+      more_other: "+{{count}} more in activity log",
+      open_log: "Open activity log",
+    },
+    right_panel: {
+      label: "Side panel",
+      collapse: "Collapse panel",
+      expand: "Expand panel",
+    },
+    review_footer: {
+      label: "Review actions",
+    },
+    shortcut_hint: "{{action}} ({{key}})",
+    header: {
+      export: "Export",
+    },
     agent_link: {
       short: "Link for agent",
       copied: "Copied",
@@ -3376,7 +3486,6 @@ const enUS = {
       close_composition: "Close {{name}}",
     },
     drawer: {
-      label: "Panels",
       collapse: "Collapse the panels",
       expand: "Expand the panels",
     },
@@ -3441,6 +3550,9 @@ const enUS = {
         copy_frame: "Copy this frame for the agent",
       },
     },
+    transport: {
+      label: "Player transport",
+    },
     timecode: {
       label: "Film timecode",
       current: "Playhead",
@@ -3448,9 +3560,10 @@ const enUS = {
     },
     briefs: {
       list: "Briefs and agent questions",
+      add_new: "Add a new brief…",
       empty_title: "No briefs yet",
-      empty_hint: "A brief tells the agent what to do at a place in the film. Press {{key}} or “+ Brief” on the lane strip to write one.",
-      empty_hint_nokey: "A brief tells the agent what to do at a place in the film. Use “+ Brief” on the lane strip to write one.",
+      empty_hint: "A brief tells the agent what to do at a place in the film. Press {{key}} or use the brief bar below the lane strip to write one.",
+      empty_hint_nokey: "A brief tells the agent what to do at a place in the film. Use the brief bar below the lane strip to write one.",
       status: {
         open: "Waiting for agent",
         taken: "Agent working",
@@ -3460,7 +3573,9 @@ const enUS = {
       },
       number: "Brief {{n}}",
       select: "Brief {{n}}, {{status}}, {{place}}",
+      select_with_text: "Brief {{n}}, {{status}}, {{place}}: {{text}}",
       select_question: "{{status}}, {{place}}",
+      select_question_with_text: "{{status}}, {{place}}: {{text}}",
       place_frame: "Frame {{at}}",
       place_point: "Point {{at}}",
       place_range: "Range {{start}}–{{end}}",
@@ -3557,8 +3672,9 @@ const enUS = {
       TackNotFound: "This question is no longer there: it was removed in the meantime.",
     },
     new_brief: {
-      button: "Brief",
-      button_hint: "New brief ({{key}})",
+      bar_label: "New brief",
+      place_label: "Brief place: {{place}}",
+      point_armed_pill: "Point · click frame",
       title: "New brief",
       anchor: "Place",
       frame: "Frame",
@@ -3573,6 +3689,7 @@ const enUS = {
       text: "Brief text",
       placeholder: "What should the agent do here?",
       submit: "Place",
+      submit_hint: "Place (Enter)",
       copy: "Copy link",
       copied: "Link copied.",
       copy_failed: "The link could not be copied.",

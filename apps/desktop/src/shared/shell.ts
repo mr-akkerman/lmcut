@@ -14,6 +14,11 @@ export type ShellMode = (typeof SHELL_MODES)[number]
  *  after an older one ran. */
 export const SHELL_DOCUMENT_VERSION = 1
 
+/** Floating sidebar zone id in `shell.json`'s `zones` (ADR 0170): only
+ *  `collapsed` is stored; absent reads as expanded. Shared so main can seed
+ *  the splash's first frame via argv without duplicating the key. */
+export const SHELL_SIDEBAR_ZONE = 'shell.sidebar'
+
 /** One zone's geometry along its splitter. Both fields are optional: an
  *  absent one is the layout's own default. */
 export interface ShellZoneGeometry {
@@ -40,6 +45,27 @@ export const FIRST_OPEN_MODE: ShellMode = 'editing'
 
 export function shellDocumentDefaults(): ShellDocument {
   return { version: SHELL_DOCUMENT_VERSION, mode: FIRST_OPEN_MODE, zones: {}, drawer_tab: null }
+}
+
+export function isSidebarCollapsed(doc: ShellDocument): boolean {
+  return doc.zones[SHELL_SIDEBAR_ZONE]?.collapsed === true
+}
+
+/** Main appends the persisted sidebar collapsed state to the main window's
+ *  renderer argv so the splash's first painted frame matches the floating
+ *  sidebar width; `loadShell()` stays the authority after hydration and reload. */
+const SIDEBAR_COLLAPSED_SWITCH = '--lmcut-sidebar-collapsed='
+
+export const sidebarCollapsedArgument = (collapsed: boolean): string =>
+  `${SIDEBAR_COLLAPSED_SWITCH}${collapsed ? '1' : '0'}`
+
+export function readSidebarCollapsedArgument(argv: readonly string[]): boolean | null {
+  const value = argv
+    .find(arg => arg.startsWith(SIDEBAR_COLLAPSED_SWITCH))
+    ?.slice(SIDEBAR_COLLAPSED_SWITCH.length)
+  if (value === '1') return true
+  if (value === '0') return false
+  return null
 }
 
 export function isShellMode(value: unknown): value is ShellMode {

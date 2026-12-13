@@ -11,6 +11,7 @@ import {
   invokeCmd,
   launchApp,
   newProject,
+  openInspectorTab,
   summary,
   tmpDir,
 } from './helpers/driver'
@@ -369,11 +370,12 @@ test.describe('audio denoise (Electron)', () => {
 
       const { layerId } = await importAndPlaceMedia(page, { mediaAbsPath: SOURCE, tStartUs: 0 })
 
-      // Select the clip so the inspector's Effects section renders its chain.
+      // Select the clip and open the Effects tab so the inspector renders its chain.
       await page.evaluate(
         (id) => (window as any).__lmcutTest.revealLayer({ layerId: id }),
         layerId,
       )
+      await openInspectorTab(page, 'Effects')
       await page.getByTestId('effect-add').waitFor({ state: 'visible' })
 
       // An Audio layer's picker offers the AUDIO catalog — the row carries the

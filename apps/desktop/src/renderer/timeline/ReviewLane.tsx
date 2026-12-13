@@ -77,7 +77,7 @@ export function ReviewLaneHeader() {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
-      <span className="truncate text-[length:var(--font-size-fine)] uppercase tracking-wide text-muted-foreground/70">
+      <span className="truncate text-[length:var(--font-size-fine)] text-muted-foreground/70">
         {t("timeline.review_lane")}
       </span>
     </div>

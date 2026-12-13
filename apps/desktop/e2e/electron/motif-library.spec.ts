@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { launchApp, newProject, tmpDir, waitForHook } from './helpers/driver'
+import { launchApp, newProject, runCommand, tmpDir, waitForHook } from './helpers/driver'
 
 function seed(profile: string) {
   const directory = path.join(profile, 'data', 'motifs', 'cover-badge')
@@ -64,8 +64,7 @@ test('Motif picker offers per-card export and protected contextual deletion', as
   const { app, page } = await launchApp({ userDataDir: profile })
   try {
     await newProject(page, { parentFolder: tmpDir('lmcut-library-project-'), name: 'Library', canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 } })
-    await page.getByRole('menuitem', { name: 'Insert', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Motifs…', exact: true }).click()
+    await runCommand(page, 'openMotifPicker')
     const picker = page.getByRole('dialog', { name: 'Motifs', exact: true })
     const builtin = picker.locator('.motif-card').first()
     await builtin.click({ button: 'right' })

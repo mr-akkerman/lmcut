@@ -11,21 +11,17 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--card);
+  background: transparent;
 }
 
-/* The Panel's top row: chips leading, ±Δ dial trailing. The chips take the
-   width they need and wrap; the dial holds the trailing edge and never
-   shrinks below its label. Modelled on the media pool's
-   `.media-pool-search` — see PlayheadPanel.tsx for why the row is controls
-   rather than a title. */
+/* The Panel's top row: filter pills leading, ±Δ dial trailing. The pills wrap
+   rather than overflow; the dial holds the trailing edge. */
 .playhead-toolbar {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: calc(8 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
-  border-bottom: 1px solid var(--border-soft);
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(8 * var(--ui-px));
 }
 
 /* Chip-scale, to sit level with the filter row rather than tower over it:
@@ -51,7 +47,10 @@
 .right-panel-playhead-list {
   list-style: none;
   margin: 0;
-  padding: calc(4 * var(--ui-px)) 0;
+  padding: calc(4 * var(--ui-px)) calc(8 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
   transition: padding-bottom var(--transition-base);
 }
 
@@ -70,19 +69,22 @@
 .playhead-item-row {
   display: flex;
   align-items: stretch;
-  transition: background var(--transition-fast);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
-/* Reserved visual lanes share the clip rows' full-width surface, with a
-   neutral fill and muted text. Their li still
-   supplies the measured boundary for restack drops, including through a gap. */
+/* Reserved visual lanes sit as quiet rounded rows with muted text. Their li
+   still supplies the measured boundary for restack drops, including through a gap. */
 .playhead-reference-row {
   display: flex;
   align-items: center;
   gap: calc(8 * var(--ui-px));
   min-height: calc(36 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
-  background: var(--surface-raised);
+  padding: calc(6 * var(--ui-px)) calc(10 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+  background: var(--card);
   color: var(--muted-foreground);
   font-size: var(--font-size-caption);
   cursor: default;
@@ -120,6 +122,7 @@
 
 .playhead-item-row.is-selected {
   background: var(--selection-bg);
+  border-color: var(--selection-border);
 }
 
 .playhead-item-row.is-live {
@@ -308,9 +311,10 @@
    checked or not — only colour moves — so toggling one chip can never reflow
    a wrapped row under the pointer that clicked it. */
 .playhead-filter-chip {
+  min-height: calc(22 * var(--ui-px));
   font-size: var(--font-size-caption);
-  font-weight: 600;
-  padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+  font-weight: 500;
+  padding: calc(2 * var(--ui-px)) calc(9 * var(--ui-px));
   border-radius: 999px;
   border: 1px solid var(--border-soft);
   background: transparent;
@@ -362,20 +366,16 @@
   display: flex;
   align-items: baseline;
   gap: calc(6 * var(--ui-px));
-  padding: calc(5 * var(--ui-px)) calc(12 * var(--ui-px)) calc(1 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px)) calc(2 * var(--ui-px));
   font-size: var(--font-size-caption);
-  font-weight: 700;
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: 600;
   color: var(--muted-foreground);
 }
 
-/* Subordinate to the section's name: same line, lighter weight, no uppercase
-   tracking — a number, not a second heading. */
+/* Subordinate to the section's name: same line, lighter weight — a count,
+   not a second heading. */
 .playhead-section-count {
   font-weight: 500;
-  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
 }

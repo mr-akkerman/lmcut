@@ -44,7 +44,12 @@ import {
   registerGizmoProbe,
   type GizmoProbe,
 } from "../preview/gizmoProbeRegistry";
-import { bumpPreviewLayoutEpoch, observeClientRect, type ClientRectCache } from "../preview/layoutRectCache";
+import {
+  bumpPreviewLayoutEpoch,
+  observeClientRect,
+  onPreviewLayoutEpoch,
+  type ClientRectCache,
+} from "../preview/layoutRectCache";
 import {
   resetPreviewView,
   setPreviewFit,
@@ -226,6 +231,7 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
   const hostBoxRef = useRef<HostBox | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const unsubLayoutEpochRef = useRef<(() => void) | null>(null);
   const unsubOverridesRef = useRef<(() => void) | null>(null);
   const unsubTransformOverridesRef = useRef<(() => void) | null>(null);
   const unsubCropRef = useRef<(() => void) | null>(null);
@@ -353,11 +359,27 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       // change fires it as a panel resize does. A hidden zone reads 0×0 and
       // is skipped, so the last good fit outlives the hide; an unchanged
       // reading is skipped so a layout pass that moved nothing costs no
-      // `resize`. LANDMINE: a host that moves without resizing is not observed
-      // — its origin is re-read only when its size changes.
+      // `resize`. Zone relayouts (inspector open, splitter drag, drawer toggle)
+      // also reach `onPreviewLayoutEpoch` below synchronously in `useLayoutEffect`,
+      // before the next rAF draws overlays — `ResizeObserver` runs after rAF
+      // and does not fire on an origin-only move.
       resizeObserverRef.current?.disconnect();
+      unsubLayoutEpochRef.current?.();
+      unsubLayoutEpochRef.current = null;
       const hostEl = hostRef.current ?? (app.canvas as HTMLCanvasElement).parentElement;
       hostBoxRef.current = hostEl ? measureHostBox(hostEl) : null;
+      const syncHostFit = (next: HostBox | null): void => {
+        if (!next || applicationRef.current !== app) return;
+        const prev = hostBoxRef.current;
+        if (prev && sameHostBox(prev, next)) return;
+        hostBoxRef.current = next;
+        applyPreviewFit(
+          app,
+          logicalSize(),
+          useAppSettingsStore.getState().settings.playback_resolution,
+          next,
+        );
+      };
       if (hostEl) {
         const observer = new ResizeObserver((entries) => {
           const entry = entries[entries.length - 1];
@@ -366,19 +388,13 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
           const available = roomFrom(entry.contentRect.width, entry.contentRect.height, dpr);
           if (!(available.width > 0 && available.height > 0)) return;
           const r = hostEl.getBoundingClientRect();
-          const next: HostBox = { available, origin: { x: r.left * dpr, y: r.top * dpr } };
-          const prev = hostBoxRef.current;
-          if (prev && sameHostBox(prev, next)) return;
-          hostBoxRef.current = next;
-          applyPreviewFit(
-            app,
-            logicalSize(),
-            useAppSettingsStore.getState().settings.playback_resolution,
-            next,
-          );
+          syncHostFit({ available, origin: { x: r.left * dpr, y: r.top * dpr } });
         });
         observer.observe(hostEl, { box: "device-pixel-content-box" });
         resizeObserverRef.current = observer;
+        unsubLayoutEpochRef.current = onPreviewLayoutEpoch(() => {
+          syncHostFit(measureHostBox(hostEl));
+        });
       }
       // Before the log so it reports the buffer we actually got, and before
       // the first composite so the very first frame rasterizes at the fit and
@@ -906,6 +922,8 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       canvasRectRef.current = null;
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
+      unsubLayoutEpochRef.current?.();
+      unsubLayoutEpochRef.current = null;
       hostBoxRef.current = null;
       logicalSizeRef.current = null;
       unsubOverridesRef.current?.();

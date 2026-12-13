@@ -336,7 +336,7 @@ test.describe('pauses', () => {
         expect(overflow).toBe(false)
       }).toPass()
       await section.screenshot({ path: testInfo.outputPath('pauses-panel-narrow.png') })
-      await page.locator('.attribute-panel').screenshot({ path: testInfo.outputPath('pauses-inspector.png') })
+      await page.getByTestId('editing-inspector').screenshot({ path: testInfo.outputPath('pauses-inspector.png') })
       await preset.click()
       const menuLeft = (await page.locator('.pauses-preset-menu').boundingBox())!.x
       await page.getByRole('menuitem', { name: 'Manage presets…', exact: true }).click()

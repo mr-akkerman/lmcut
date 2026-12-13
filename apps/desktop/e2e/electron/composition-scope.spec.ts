@@ -9,6 +9,7 @@ import {
   invokeCmd,
   launchApp,
   newProject,
+  runCommand,
   tmpDir,
   waitForHook,
   type ProjectSummaryWire,
@@ -165,8 +166,7 @@ test('the timeline, the ruler and the Insert menu follow the open composition', 
     // ── Insert → Color clip lands INSIDE the Group ───────────────────────
     const rootLayersBefore = layerIdsOf(root)
     const groupLayersBefore = layerIdsOf(group)
-    await page.locator('.menu-trigger').filter({ hasText: /^Insert$/ }).click()
-    await page.locator('.app-menu-item').filter({ hasText: /^Color clip$/ }).click()
+    await runCommand(page, 'addColorLayer')
 
     await expect
       .poll(async () => layerIdsOf((await wire(page)).compositions[groupId]!).length)

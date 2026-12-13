@@ -1,18 +1,39 @@
-// The shell's mode (ADR 0169): Screening or Editing, app-level UI state with
-// one owner — this store — persisted in `<userData>/shell.json` by main. Only
-// the user switches it: the header, the shortcut, the palette and an
-// `lmcut://` link the user opens (`pointerLinks/showPointerPlace.ts`) call
+// The shell's mode (ADR 0169, ADR 0170): Screening or Editing, app-level UI
+// state with one owner — this store — persisted in `<userData>/shell.json` by
+// main. Only the user switches it: the sidebar, the shortcut, the palette and
+// an `lmcut://` link the user opens (`pointerLinks/showPointerPlace.ts`) call
 // `setShellMode`; nothing an agent does reaches it.
 import { create } from 'zustand'
 import { shellGet, shellSet } from '../ipc'
 import { transportPause } from '../state/playbackStore'
 import {
+  isSidebarCollapsed,
+  SHELL_SIDEBAR_ZONE,
   shellDocumentDefaults,
   type ShellDocument,
   type ShellMode,
   type ShellZoneGeometry,
 } from '../../shared/shell'
 import { DRAWER_ZONE, drawerOpenOf, drawerTabOf, type DrawerTab } from './drawerModel'
+import { EDITING_ZONES } from './editingLayoutModel'
+import type { InspectorTab } from '../properties/inspectorTabs'
+
+/** The floating sidebar's zone id in shell.json's `zones` (ADR 0170):
+ *  only `collapsed` is stored; absent reads as expanded. */
+export const SIDEBAR_ZONE = SHELL_SIDEBAR_ZONE
+
+/** Screening's right panel zone id in shell.json's `zones` (ADR 0170):
+ *  only `collapsed` is stored; absent reads as expanded. */
+export const SCREENING_RIGHT_PANEL_ZONE = 'screening.column'
+
+/** Editing's right panel (clip inspector) zone id in shell.json's `zones`
+ *  (ADR 0169, ADR 0170): shares `editing.inspector` with its splitter width so
+ *  collapsing preserves the user's dragged size. */
+export const EDITING_RIGHT_PANEL_ZONE = EDITING_ZONES.inspector
+
+export type RightPanelZone =
+  | typeof SCREENING_RIGHT_PANEL_ZONE
+  | typeof EDITING_RIGHT_PANEL_ZONE
 
 /** Screening's right-column tabs, in display order. */
 export const SCREENING_TABS = ['briefs', 'versions', 'activity'] as const
@@ -27,12 +48,15 @@ interface ShellState {
   loaded: boolean
   /** Runtime-only: which right-column tab Screening shows. */
   screeningTab: ScreeningTab
+  /** Runtime-only: preferred pill tab in Editing's clip inspector. */
+  inspectorTab: InspectorTab
 }
 
 export const useShell = create<ShellState>(() => ({
   doc: shellDocumentDefaults(),
   loaded: false,
   screeningTab: 'activity',
+  inspectorTab: 'frame',
 }))
 
 let loading: Promise<void> | null = null
@@ -109,6 +133,26 @@ export function setDrawer(change: { tab?: DrawerTab; open?: boolean }): void {
   persist(next)
 }
 
+/** Switch to Editing if needed and open the drawer on `tab` in one write.
+ *  Pauses playback when leaving Screening (ADR 0169 § One player surface). */
+export function openDrawerInEditing(tab: DrawerTab): void {
+  const { doc } = useShell.getState()
+  const modeChanged = doc.mode !== 'editing'
+  const tabChanged = drawerTabOf(doc) !== tab
+  const openChanged = !drawerOpenOf(doc)
+  if (!modeChanged && !tabChanged && !openChanged) return
+  if (modeChanged) transportPause()
+  const next: ShellDocument = {
+    ...doc,
+    mode: 'editing',
+    drawer_tab: tab,
+    ...(openChanged
+      ? { zones: { ...doc.zones, [DRAWER_ZONE]: { ...doc.zones[DRAWER_ZONE], collapsed: false } } }
+      : {}),
+  }
+  persist(next)
+}
+
 export function useDrawer(): { tab: DrawerTab; open: boolean } {
   const tab = useShell(s => drawerTabOf(s.doc))
   const open = useShell(s => drawerOpenOf(s.doc))
@@ -119,12 +163,115 @@ export function setScreeningTab(tab: ScreeningTab): void {
   useShell.setState({ screeningTab: tab })
 }
 
+export function setInspectorTab(tab: InspectorTab): void {
+  useShell.setState({ inspectorTab: tab })
+}
+
 export function useShellMode(): ShellMode {
   return useShell(s => s.doc.mode)
+}
+
+export function sidebarCollapsedOf(doc: ShellDocument): boolean {
+  return isSidebarCollapsed(doc)
+}
+
+/** Seed the floating sidebar's collapsed state before the first paint from
+ *  main's launch argv so the splash sidebar never jumps mid-intro. Ignored
+ *  once `loadShell()` has hydrated the authoritative `shell.json`, and never
+ *  writes back to disk. */
+export function seedSidebarCollapsed(collapsed: boolean): void {
+  const state = useShell.getState()
+  if (state.loaded || sidebarCollapsedOf(state.doc) === collapsed) return
+  useShell.setState({
+    doc: {
+      ...state.doc,
+      zones: {
+        ...state.doc.zones,
+        [SIDEBAR_ZONE]: { ...state.doc.zones[SIDEBAR_ZONE], collapsed },
+      },
+    },
+  })
+}
+
+/** Collapse or expand the floating sidebar and persist in shell.json. */
+export function setSidebarCollapsed(collapsed: boolean): void {
+  const { doc } = useShell.getState()
+  if (sidebarCollapsedOf(doc) === collapsed) return
+  persist({
+    ...doc,
+    zones: { ...doc.zones, [SIDEBAR_ZONE]: { ...doc.zones[SIDEBAR_ZONE], collapsed } },
+  })
+}
+
+export function toggleSidebarCollapsed(): void {
+  setSidebarCollapsed(!sidebarCollapsedOf(useShell.getState().doc))
+}
+
+export function useSidebarCollapsed(): boolean {
+  return useShell(s => sidebarCollapsedOf(s.doc))
+}
+
+export function rightPanelCollapsedOf(doc: ShellDocument, zone: RightPanelZone): boolean {
+  return doc.zones[zone]?.collapsed === true
+}
+
+/** Collapse or expand a mode's right panel and persist in shell.json,
+ *  preserving any stored splitter width on the same zone. */
+export function setRightPanelCollapsed(zone: RightPanelZone, collapsed: boolean): void {
+  const { doc } = useShell.getState()
+  if (rightPanelCollapsedOf(doc, zone) === collapsed) return
+  persist({
+    ...doc,
+    zones: { ...doc.zones, [zone]: { ...doc.zones[zone], collapsed } },
+  })
+}
+
+export function toggleRightPanelCollapsed(zone: RightPanelZone): void {
+  setRightPanelCollapsed(zone, !rightPanelCollapsedOf(useShell.getState().doc, zone))
+}
+
+export function useRightPanelCollapsed(zone: RightPanelZone): boolean {
+  return useShell(s => rightPanelCollapsedOf(s.doc, zone))
+}
+
+/** Switch to Screening if needed, select `tab`, and expand Screening's right
+ *  panel if it was collapsed, in a single shell.json write. Pauses playback
+ *  when leaving Editing (ADR 0169 § One player surface). */
+export function openScreeningPanel(tab: ScreeningTab): void {
+  const { doc } = useShell.getState()
+  const modeChanged = doc.mode !== 'screening'
+  const wasCollapsed = rightPanelCollapsedOf(doc, SCREENING_RIGHT_PANEL_ZONE)
+  if (modeChanged) transportPause()
+  if (!modeChanged && !wasCollapsed) {
+    setScreeningTab(tab)
+    return
+  }
+  const next: ShellDocument = {
+    ...doc,
+    mode: 'screening',
+    ...(wasCollapsed
+      ? {
+          zones: {
+            ...doc.zones,
+            [SCREENING_RIGHT_PANEL_ZONE]: {
+              ...doc.zones[SCREENING_RIGHT_PANEL_ZONE],
+              collapsed: false,
+            },
+          },
+        }
+      : {}),
+  }
+  useShell.setState({ doc: next, screeningTab: tab })
+  void shellSet(next).catch(e => console.warn('[shell] write failed:', e))
 }
 
 /** Test seam: forget the one-per-run read. */
 export function resetShellForTests(): void {
   loading = null
-  useShell.setState({ doc: shellDocumentDefaults(), loaded: false, screeningTab: 'activity' })
+  useShell.setState({
+    doc: shellDocumentDefaults(),
+    loaded: false,
+    screeningTab: 'activity',
+    inspectorTab: 'frame',
+  })
 }

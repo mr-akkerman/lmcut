@@ -19,10 +19,8 @@
   border: 1px solid transparent;
   color: var(--color-gray-300);
   padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: var(--display-tracking);
   font-size: var(--font-size-label);
+  font-weight: 500;
   border-radius: var(--radius-control);
   cursor: pointer;
   display: inline-flex;
@@ -165,10 +163,8 @@
 
 .menu-heading {
   font-size: var(--font-size-caption);
+  font-weight: 600;
   color: var(--color-gray-500);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px)) calc(2 * var(--ui-px));
 }
 

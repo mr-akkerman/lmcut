@@ -7,6 +7,7 @@ import { listen, type UnlistenFn } from "@/bridge/events";
 import { Button } from "@/components/ui/button";
 import { DialogDescription } from "@/components/ui/dialog";
 import { AppDialog } from "../components/AppDialog";
+import { CardGroup, CardGroupRow } from "../components/CardGroup";
 import { canSwitchModel, ModelPicker, ONLINE_MODEL_IDS } from "./ModelPicker";
 import { ModelEditor } from "./ModelEditor";
 import { AppIcon } from "@/components/AppIcon";
@@ -64,7 +65,7 @@ export function ModelSection({ family, onError }: { family: ModelFamily; onError
     })().catch(e => { if (!disposed) onError(String(e)); });
     return () => { disposed = true; unlisten?.(); refreshRef.current = async () => {}; };
   }, [family]);
-  if (!view) return <section className="settings-section"><p className="settings-status">…</p></section>;
+  if (!view) return <CardGroup className="settings-section"><div className="settings-card-body"><p className="settings-status">…</p></div></CardGroup>;
   const models = view.models.filter(m => m.family === family);
   const active = models.find(m => m.id === view.active[family]);
   const operation = failure ?? view.operations.find(o => o.family === family);
@@ -135,43 +136,43 @@ export function ModelSection({ family, onError }: { family: ModelFamily; onError
       setPanel(null); setConfirmation(null);
     })}>{t("models.confirm_remove")}</Button><Button size="sm" variant="ghost" onClick={() => setConfirmation(null)}>{t("models.cancel")}</Button></div>
   </div>;
-  return <section className="settings-section settings-model-section">
-    <p className="settings-blurb">{t(family === "speech" ? "settings.speech_blurb" : "settings.vlm_blurb")}</p>
-    <div className="settings-model-selector">
-      <span className="settings-slider-label">{t("models.current_label")}</span>
+  return <CardGroup className="settings-section settings-model-section" ariaLabel={t(family === "speech" ? "settings.cat_speech" : "settings.cat_vlm")}>
+    <p className="settings-card-note">{t(family === "speech" ? "settings.speech_blurb" : "settings.vlm_blurb")}</p>
+    <CardGroupRow label={t("models.current_label")} hint={t("models.switch_hint")} controlClassName="settings-model-picker-control">
       <ModelPicker models={models} activeId={view.active[family]} disabled={submitting} preparing={preparing} onChoose={choose}
         onAdd={() => { setDialogError(""); setConfirmation(null); setPanel({ kind: "add" }); }} />
-    </div>
-    <p className="settings-toggle-hint">{t("models.switch_hint")}</p>
-    <div className="settings-model-card settings-model-summary" data-testid="current-model-summary">
-      {active ? <>
-        <div className="settings-model-card-header"><strong>{name(active)}</strong><span className="settings-badge settings-badge-on">{t(active.locality === "local" ? "models.local" : "models.online")}</span></div>
-        <p className="settings-model-state">{state(active)}{active.executionDevice === "cpu" ? ` · ${t("models.cpu_state")}` : ""}</p>
-        {active.endpoint && <p className="settings-model-address">{active.endpoint.model} · {active.endpoint.url}</p>}
-        {(active.downloadedBytes ?? 0) > 0 && <p className="settings-model-state">{modelSize(active.downloadedBytes!)}</p>}
-        {actions(active)}
-        {inlineEditor && editor.id === active.id && <div className="settings-model-inline-editor">{renderEditor()}</div>}
-        {confirm(active.id)}
-      </> : <><strong>{t("models.none_active")}</strong><p className="settings-toggle-hint">{t("models.empty_hint")}</p></>}
-    </div>
-    {inlineEditor && editor.id !== active?.id && <>
-      {/* Between the two cards the arrow says what the setup card is for: the
-          model below takes the place of the one above. The cards' own headings
-          already carry that in text, so it stays out of the accessible tree. */}
-      <div className="settings-model-swap" aria-hidden="true"><AppIcon icon={ArrowUpDown} size="title" /></div>
-      <div className="settings-model-card settings-model-candidate">
-        <strong>{t("models.setup_model", { name: name(editor) })}</strong>
-        {actions(editor, false)}
-        {renderEditor()}
-        {confirm(editor.id)}
+    </CardGroupRow>
+    <div className="settings-model-body">
+      <div className="settings-model-card settings-model-summary" data-testid="current-model-summary">
+        {active ? <>
+          <div className="settings-model-card-header"><strong>{name(active)}</strong><span className="settings-badge settings-badge-on">{t(active.locality === "local" ? "models.local" : "models.online")}</span></div>
+          <p className="settings-model-state">{state(active)}{active.executionDevice === "cpu" ? ` · ${t("models.cpu_state")}` : ""}</p>
+          {active.endpoint && <p className="settings-model-address">{active.endpoint.model} · {active.endpoint.url}</p>}
+          {(active.downloadedBytes ?? 0) > 0 && <p className="settings-model-state">{modelSize(active.downloadedBytes!)}</p>}
+          {actions(active)}
+          {inlineEditor && editor.id === active.id && <div className="settings-model-inline-editor">{renderEditor()}</div>}
+          {confirm(active.id)}
+        </> : <><strong>{t("models.none_active")}</strong><p className="settings-toggle-hint">{t("models.empty_hint")}</p></>}
       </div>
-    </>}
-    {operation && !panel && <div className="settings-model-card" role="status">
-      <p className="settings-model-state">{models.find(m => m.id === operation.id)?.name} · {t(`models.${operation.phase}`)}</p>
-      {operation.error && <p className="settings-test-err" role="alert">{operation.error}</p>}
-      <div className="settings-model-actions"><Button size="sm" onClick={() => setPanel({ kind: "editor", id: operation.id, mode: wanted.current?.createCustom ? "new" : wanted.current?.saveOnly ? "edit" : "prepare", ...(wanted.current?.backend ? { backend: wanted.current.backend } : {}) })}>{t("models.details")}</Button><Button size="sm" variant="ghost" onClick={() => void act(cancel)}>{t("models.cancel")}</Button></div>
-    </div>}
-    {!adding && dialogError && <p role="alert" className="settings-test-err">{dialogError}</p>}
+      {inlineEditor && editor.id !== active?.id && <>
+        {/* Between the two cards the arrow says what the setup card is for: the
+            model below takes the place of the one above. The cards' own headings
+            already carry that in text, so it stays out of the accessible tree. */}
+        <div className="settings-model-swap" aria-hidden="true"><AppIcon icon={ArrowUpDown} size="title" /></div>
+        <div className="settings-model-card settings-model-candidate">
+          <strong>{t("models.setup_model", { name: name(editor) })}</strong>
+          {actions(editor, false)}
+          {renderEditor()}
+          {confirm(editor.id)}
+        </div>
+      </>}
+      {operation && !panel && <div className="settings-model-card" role="status">
+        <p className="settings-model-state">{models.find(m => m.id === operation.id)?.name} · {t(`models.${operation.phase}`)}</p>
+        {operation.error && <p className="settings-test-err" role="alert">{operation.error}</p>}
+        <div className="settings-model-actions"><Button size="sm" onClick={() => setPanel({ kind: "editor", id: operation.id, mode: wanted.current?.createCustom ? "new" : wanted.current?.saveOnly ? "edit" : "prepare", ...(wanted.current?.backend ? { backend: wanted.current.backend } : {}) })}>{t("models.details")}</Button><Button size="sm" variant="ghost" onClick={() => void act(cancel)}>{t("models.cancel")}</Button></div>
+      </div>}
+      {!adding && dialogError && <p role="alert" className="settings-test-err">{dialogError}</p>}
+    </div>
     {adding && <AppDialog title={t("models.add_model")} panelClassName="settings-panel settings-model-dialog" dismissOnPointerOutside={false} onClose={() => { setPanel(null); setDialogError(""); }}>
       <div className="settings-model-dialog-body">
         <DialogDescription className="settings-toggle-hint">{t(panel?.kind === "add" ? "models.custom_type_hint" : "models.editor_hint")}</DialogDescription>
@@ -180,5 +181,5 @@ export function ModelSection({ family, onError }: { family: ModelFamily; onError
         {dialogError && <p role="alert" className="settings-test-err">{dialogError}</p>}
       </div>
     </AppDialog>}
-  </section>;
+  </CardGroup>;
 }

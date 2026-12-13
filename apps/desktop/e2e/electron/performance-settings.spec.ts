@@ -25,23 +25,17 @@ test('resource preferences are understandable, persistent and independent of dec
     const read = () => invokeCmd<AppSettings>(page, 'app_settings_get');
     const memory = pane.getByLabel('Memory target', { exact: true });
     await expect(pane.locator('.settings-performance-value .app-number-input:visible')).toHaveCount(2);
-    await expect(pane.getByRole('combobox')).toHaveCount(1);
+    const effort = pane.getByRole('radiogroup', { name: 'Processing effort', exact: true });
+    await expect(effort.getByRole('radio')).toHaveText(['Low resource use', 'Balanced', 'High performance']);
     await expect(pane.getByLabel('Concurrent decoders', { exact: true })).toHaveCount(0);
     const before = (await read()).decode_engine;
     await memory.fill('4');
     await expect.poll(async () => (await read()).resource_policy?.memory_mib).toBe(4096);
     await expect(memory).toBeFocused();
-    await pane.getByRole('combobox', { name: 'Processing effort', exact: true }).click();
-    await expect(page.getByRole('option')).toHaveText(['Low resource use', 'Balanced', 'High performance']);
-    const triggerBounds = await pane.getByRole('combobox', { name: 'Processing effort', exact: true }).boundingBox();
-    const popupBounds = await page.getByRole('listbox').boundingBox();
-    expect(triggerBounds).not.toBeNull();
-    expect(popupBounds).not.toBeNull();
-    expect(Math.abs(popupBounds!.width - triggerBounds!.width)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('processing-options.png'), animations: 'disabled' });
-    await page.getByRole('option', { name: 'Low resource use', exact: true }).click();
+    await effort.getByRole('radio', { name: 'Low resource use', exact: true }).click();
     await pane.getByLabel('Temporary cache space', { exact: true }).fill('3');
-    await pane.getByRole('checkbox', { name: /Continue background processing during playback/ }).check();
+    await pane.getByRole('switch', { name: /Continue background processing during playback/ }).click();
     await expect.poll(async () => (await read()).resource_policy).toEqual({
       version: 2, memory_mib: 4096, processing: 'low', disk_cache_mib: 3072, background_playback: true,
     });
@@ -49,7 +43,9 @@ test('resource preferences are understandable, persistent and independent of dec
     expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.reload(); await openPerformance(page);
     await expect(memory).toHaveValue('4');
-    await expect(pane.getByRole('combobox', { name: 'Processing effort', exact: true })).toHaveText('Low resource use');
+    await expect(
+      pane.getByRole('radiogroup', { name: 'Processing effort', exact: true }).getByRole('radio', { name: 'Low resource use', exact: true }),
+    ).toHaveAttribute('aria-checked', 'true');
     expect((await read()).decode_engine).toBe(before);
     await pane.getByRole('button', { name: 'Restore defaults', exact: true }).click();
     await expect.poll(async () => (await read()).resource_policy).toEqual(DEFAULT_RESOURCE_POLICY);

@@ -1,5 +1,5 @@
 import { test, expect, type ElectronApplication, type Locator } from '@playwright/test';
-import { launchApp, newProject, tmpDir, invokeCmd } from './helpers/driver';
+import { launchApp, newProject, tmpDir, invokeCmd, runCommand } from './helpers/driver';
 
 async function resize(app: ElectronApplication, width: number, height: number) {
   await app.evaluate(({ BrowserWindow }, size) => {
@@ -50,22 +50,24 @@ test('long menus fit the window, scroll to the last item and resize while open',
     await newProject(page, { parentFolder: tmpDir('lmcut-menu-overflow-'), name: 'Menu overflow',
       canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 } });
     await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
-    await resize(app, 1000, 640);
-    const trigger = page.getByRole('menuitem', { name: 'View', exact: true });
+    // Size the window shorter than the content-header project menu at 4K scale
+    // so the top-anchored dropdown overflows, scrolls, and re-clamps on resize.
+    await resize(app, 1000, 230);
+    const trigger = page.getByTestId('header-project-menu');
     await trigger.click();
     const popup = page.getByRole('menu');
     await expectOutsideTrigger(popup, trigger);
     await expectContained(popup);
     expect(await popup.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
     // Opening queues initial focus. End sent before that handoff can be
-    // processed by the menubar trigger instead of the scrollable popup.
+    // processed by the trigger instead of the scrollable popup.
     await expect(popup).toBeFocused();
     await page.keyboard.press('End');
     const last = popup.getByRole('menuitem').last();
     await expect(last).toBeFocused();
     await expectItemVisible(last);
     expect(await popup.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    await resize(app, 1000, 480);
+    await resize(app, 1000, 190);
     await expectOutsideTrigger(popup, trigger);
     await expectContained(popup);
     await page.keyboard.press('Home');
@@ -77,6 +79,7 @@ test('long menus fit the window, scroll to the last item and resize while open',
     await expect.poll(() => popup.evaluate(node => node.scrollTop)).toBeGreaterThan(beforeWheel);
     await page.keyboard.press('Escape');
     await expect(popup).toHaveCount(0);
+    await resize(app, 1000, 480);
     // Exercise the real context-menu handler with a cursor anchor inside the
     // reserved bottom strip, independent of where the zones put the track headers.
     const cursor = await page.evaluate(() => ({ clientX: 120, clientY: innerHeight - 8 }));
@@ -140,10 +143,26 @@ test('a submenu of a scrolled clip menu is not clipped and keeps its keys', asyn
 test('form dropdowns constrain long option lists and keep keyboard selection usable', async () => {
   const { app, page } = await launchApp();
   try {
-    await page.locator('.startup-settings-toggle').click();
+    await newProject(page, {
+      parentFolder: tmpDir('lmcut-select-overflow-'),
+      name: 'Select overflow',
+      canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 },
+    });
+    await expect(page.locator('.splash-screen')).toHaveCount(0, { timeout: 15_000 });
     await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
+    await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
+    await runCommand(page, 'openSettings');
+    await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Canvas & duration', exact: true }).click();
+    const lockSwitch = page.getByRole('switch', { name: 'Lock canvas settings', exact: true });
+    await expect(lockSwitch).toBeEnabled();
+    await lockSwitch.click();
     await resize(app, 1000, 300);
-    const select = page.getByRole('combobox', { name: 'Layout theme', exact: true });
+    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
+    // Canvas Resolution holds 7 options and picking the last ("Custom") toggles
+    // local custom-size fields without disabling the trigger during IPC.
+    const select = page.getByRole('combobox', { name: 'Resolution', exact: true });
+    await expect(select).toBeEnabled();
     await select.click();
     const popup = page.getByRole('listbox');
     await expectContained(popup);
@@ -155,6 +174,12 @@ test('form dropdowns constrain long option lists and keep keyboard selection usa
     await page.keyboard.press('Enter');
     await expect(popup).toHaveCount(0);
     await expect(select).toBeFocused();
+    // Grow back so the Settings sidebar tablist has room to switch to General.
+    await resize(app, 1000, 700);
+    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 700))).toBeLessThanOrEqual(2);
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+    await resize(app, 1000, 300);
+    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
     // FontSelect has its own preferred size; it still honors the same bounds.
     const fontTrigger = page.getByRole('combobox', { name: 'Default text font', exact: true });
     await fontTrigger.click();

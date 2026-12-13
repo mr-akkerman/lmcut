@@ -34,6 +34,7 @@ import {
   toggleTailSnap,
 } from "../settings/appSettingsStore";
 import { useAgentActivity } from "../agent/activityStore";
+import { useLogStore } from "../logs/store";
 import { linkOverrideOn } from "../state/linkOverrideStore";
 import { focusedPlayheadUs } from "../state/playheadProjection";
 import { hasMarkedRange } from "../state/rangeStore";
@@ -534,6 +535,9 @@ export function buildAppCommands(
     toggleFollowPlayhead: () => followPlayheadEnabled(),
     // Session store, same live-read rule: App never re-renders on the flip.
     toggleLinkOverride: () => linkOverrideOn(),
+    // Live-read: LogConsole open state lives in useLogStore so the View menu
+    // and palette reflect toggles without waiting on an App render.
+    toggleLog: () => useLogStore.getState().consoleOpen,
     // The mode on screen, so the View menu's two rows read as a radio.
     goToScreening: () => useShell.getState().doc.mode === "screening",
     goToEditing: () => useShell.getState().doc.mode === "editing",

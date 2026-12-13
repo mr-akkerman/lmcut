@@ -28,6 +28,7 @@ import { ComputeCancelledError, describeClip, logEmit } from "../ipc";
 import { jobIdForRequest, useComputeJobsStore } from "../compute/computeJobsStore";
 import type { DescriptionPurpose } from "../../shared/description";
 import {
+  descriptionsSessionGeneration,
   mergeDescription,
   reloadDescription,
   setDescribeError,
@@ -70,6 +71,7 @@ export async function runDescribe(target: DescribeRunTarget): Promise<string> {
   if (useDescriptionsStore.getState().describing !== null) return "";
   const { mediaId, srcStartUs, srcEndUs } = target;
   const { purpose } = target;
+  const session = descriptionsSessionGeneration();
 
   setDescribeError(purpose, "");
   const requestId = crypto.randomUUID();
@@ -98,6 +100,7 @@ export async function runDescribe(target: DescribeRunTarget): Promise<string> {
       ...(target.wholeLayer ? {} : { srcStartUs, srcEndUs }),
       requestId,
     });
+    if (session !== descriptionsSessionGeneration()) return "";
     setDescribing(null);
     // The run's own segments first, over its own window and nothing wider, so
     // the cells it answered for fill the moment the model is done. Then the cache
@@ -129,6 +132,7 @@ export async function runDescribe(target: DescribeRunTarget): Promise<string> {
     });
     return "";
   } catch (err) {
+    if (session !== descriptionsSessionGeneration()) return "";
     if (err instanceof ComputeCancelledError) {
       setDescribing(null);
       // Not a failure: `info`, closing the op as `Ok` the way an import or

@@ -26,7 +26,7 @@
   height: calc(20 * var(--ui-px));
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--surface-tint);
   color: var(--muted-foreground);
   cursor: pointer;
@@ -149,9 +149,7 @@
 .perf-tile-label {
   color: var(--color-gray-500);
   font-size: var(--font-size-fine);
-  letter-spacing: 0.06em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .perf-tile-value {
@@ -193,9 +191,7 @@
   margin-bottom: calc(9 * var(--ui-px));
   color: var(--color-gray-500);
   font-size: var(--font-size-fine);
-  letter-spacing: 0.08em;
-  font-family: var(--font-display);
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 /* Sparkline. */
@@ -300,14 +296,12 @@
   flex: 0 0 calc(34 * var(--ui-px));
   color: var(--color-gray-500);
   font-size: var(--font-size-micro);
-  font-family: var(--font-display);
-  text-transform: uppercase;
 }
 
 .perf-meter-track {
   flex: 1 1 auto;
   height: calc(8 * var(--ui-px));
-  border-radius: var(--radius-control);
+  border-radius: 999px;
   background: rgba(2, 6, 23, 0.6);
   overflow: hidden;
 }
@@ -315,7 +309,7 @@
 .perf-meter-fill {
   display: block;
   height: 100%;
-  border-radius: var(--radius-control);
+  border-radius: 999px;
   background: linear-gradient(90deg, var(--color-emerald-400), #a3e635);
   transition: width 120ms linear;
 }
@@ -354,10 +348,7 @@
   color: var(--color-gray-500);
   font-size: var(--font-size-fine);
   font-weight: 600;
-  letter-spacing: 0.05em;
   text-align: left;
-  font-family: var(--font-display);
-  text-transform: uppercase;
   border-bottom: 1px solid rgba(55, 65, 81, 0.6);
 }
 
@@ -392,7 +383,7 @@
   height: calc(16 * var(--ui-px));
   padding: 0 calc(5 * var(--ui-px));
   border: 1px solid rgba(75, 85, 99, 0.8);
-  border-radius: var(--radius-control);
+  border-radius: 999px;
   color: var(--color-slate-400);
   font-size: var(--font-size-fine);
   letter-spacing: 0.04em;

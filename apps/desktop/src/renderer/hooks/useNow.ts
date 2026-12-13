@@ -38,7 +38,20 @@ function snapshot(): number {
   return now;
 }
 
+const noopSubscribe = () => () => {};
+const zeroSnapshot = () => 0;
+
 /// Epoch milliseconds, re-rendering the caller once a second.
 export function useNow(): number {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/// Same shared 1 s clock as `useNow()`, subscribing only while `enabled` is
+/// true (returns `0` when disabled without unmounting the caller).
+export function useNowWhen(enabled: boolean): number {
+  return useSyncExternalStore(
+    enabled ? subscribe : noopSubscribe,
+    enabled ? snapshot : zeroSnapshot,
+    zeroSnapshot,
+  );
 }

@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect } from 'vitest'
-import { secondaryWindowConfig } from './windowConfig'
+import {
+  MAIN_TRAFFIC_LIGHT_POSITION,
+  mainWindowChromeConfig,
+  secondaryWindowConfig,
+} from './windowConfig'
 
 describe('secondaryWindowConfig', () => {
   it('gives a decorated (framed) window when decorations is true', () => {
@@ -71,5 +77,50 @@ describe('secondaryWindowConfig', () => {
     expect(c.resizable).toBe(true)
     expect(c.show).toBe(true)
     expect(c.backgroundColor).toBe('#0a0a0a')
+  })
+})
+
+describe('mainWindowChromeConfig', () => {
+  it('places native traffic lights inside the floating sidebar on macOS with overlay env vars', () => {
+    const c = mainWindowChromeConfig('darwin')
+    expect(c.frame).toBeUndefined()
+    expect(c.titleBarStyle).toBe('hidden')
+    expect(c.titleBarOverlay).toBe(true)
+    expect(c.trafficLightPosition).toEqual(MAIN_TRAFFIC_LIGHT_POSITION)
+    // Returns a fresh position object so callers cannot mutate the shared constant.
+    expect(c.trafficLightPosition).not.toBe(MAIN_TRAFFIC_LIGHT_POSITION)
+  })
+
+  it('centres the macOS traffic-light band inside --app-chrome-height and clears the sidebar edge', () => {
+    const appCss = readFileSync(
+      fileURLToPath(new URL('../renderer/app.css', import.meta.url)),
+      'utf8',
+    )
+    const match = appCss.match(/--app-chrome-height:\s*max\(\s*(\d+(?:\.\d+)?)px/)
+    expect(match).not.toBeNull()
+    const chromeHeight = Number(match![1])
+
+    // macOS traffic lights occupy a 14px band starting at y, and Chromium
+    // publishes env(titlebar-area-height) as 2y + 14. Matching --app-chrome-height
+    // keeps the buttons vertically centred in both the sidebar top bar and header.
+    const TRAFFIC_LIGHT_BAND_HEIGHT = 14
+    const envBandHeight = 2 * MAIN_TRAFFIC_LIGHT_POSITION.y + TRAFFIC_LIGHT_BAND_HEIGHT
+    expect(Math.abs(envBandHeight - chromeHeight)).toBeLessThanOrEqual(1)
+
+    // Floating sidebar outer gutter (8px) + border (1px) = 9px inner edge.
+    // x must sit cleanly inside the rounded sidebar card (clearing its edge and
+    // corner radius) while leaving room inside the expanded 232px sidebar.
+    expect(MAIN_TRAFFIC_LIGHT_POSITION.x).toBeGreaterThanOrEqual(16)
+    expect(MAIN_TRAFFIC_LIGHT_POSITION.x).toBeLessThanOrEqual(28)
+  })
+
+  it('uses a frameless window with no overlay APIs on Windows and Linux', () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const c = mainWindowChromeConfig(platform)
+      expect(c).toEqual({ frame: false })
+      expect(c.titleBarStyle).toBeUndefined()
+      expect(c.trafficLightPosition).toBeUndefined()
+      expect(c.titleBarOverlay).toBeUndefined()
+    }
   })
 })

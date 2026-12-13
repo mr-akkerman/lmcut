@@ -15,11 +15,14 @@ import { regionRootOf } from "../focus/focusRegion";
 /// `captureGlobal` exists — see the `captureGlobal` note on `togglePlay` in
 /// `defs.ts`. Handing focus to the region instead keeps panel-scoped bindings
 /// (`ActionDef.scope`) alive across a toolbar click.
-/// Controls in app chrome have no region and still fall back to a bare blur.
+/// Controls in modal dialogs have no workspace focus region; blurring them
+/// would drop focus onto `document.body` outside the dialog and break arrow/Tab
+/// traversal inside forms, so pointer focus stays on the dialog control.
+/// Controls in app chrome outside dialogs still fall back to a bare blur.
 export function blurAfterMouseActivation(e: SyntheticEvent<HTMLElement>): void {
   if ((e.nativeEvent as UIEvent).detail === 0) return;
   const control = e.currentTarget;
   const region = regionRootOf(control);
   if (region) region.focus({ preventScroll: true });
-  else control.blur();
+  else if (!control.closest('[role="dialog"], [role="alertdialog"]')) control.blur();
 }

@@ -45,6 +45,11 @@ export interface OpenTabIntent {
 /// before the read lands, and taking those as the truth would write a
 /// one-tab-at-default-zoom document over the one being loaded.
 let loaded = false;
+/// True while the host is flushing and switching/creating/closing a workspace:
+/// suppresses new debounced `view_state_set` timers until the swap finishes or
+/// fails and resumes, so outgoing timeline edits cannot land in the incoming
+/// project's `view.json`.
+let suspended = false;
 /// The in-flight (or settled) read, so N Panels mounting together share one.
 let pending: Promise<ViewState> | null = null;
 
@@ -54,22 +59,65 @@ let previewRenderTargetId: string | null = null;
 let trackHeights: Record<string, number> = {};
 let expandedTracks = new Set<string>();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let inFlightSave: Promise<void> | null = null;
 
-function flush(): void {
-  saveTimer = null;
-  viewStateSet({
+function buildSnapshot(): ViewState {
+  return {
     composition_tabs: tabs.map((tab) => ({ ...tab })),
     active_composition_id: activeCompositionId,
     preview_render_target_id: previewRenderTargetId,
     track_heights: { ...trackHeights },
     expanded_tracks: [...expandedTracks],
-  }).catch((e) => console.warn("view_state save failed:", e));
+  };
+}
+
+function flush(): Promise<void> {
+  saveTimer = null;
+  const write: Promise<void> = viewStateSet(buildSnapshot())
+    .catch((e) => console.warn("view_state save failed:", e))
+    .finally(() => {
+      if (inFlightSave === write) inFlightSave = null;
+    });
+  inFlightSave = write;
+  return write;
 }
 
 function markDirty(): void {
-  if (!loaded) return;
+  if (!loaded || suspended) return;
   if (saveTimer !== null) clearTimeout(saveTimer);
-  saveTimer = setTimeout(flush, VIEW_SAVE_DEBOUNCE_MS);
+  saveTimer = setTimeout(() => {
+    void flush();
+  }, VIEW_SAVE_DEBOUNCE_MS);
+}
+
+/// Flush any pending debounced write (or wait for one already in flight) before
+/// a workspace swap or close, so recent zoom/scroll/tab edits land in the
+/// outgoing project's `view.json` instead of firing late against the incoming
+/// workspace. Never throws: a view-state write failure must not block switching.
+export async function flushViewState(): Promise<void> {
+  if (loaded && saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    await flush();
+    return;
+  }
+  if (inFlightSave !== null) {
+    await inFlightSave;
+  }
+}
+
+/// Flush pending `view.json` edits and disarm further debounced writes while a
+/// workspace transition is in flight. Pair with `resumeViewState()` if the
+/// transition is cancelled or fails without remounting the editor.
+export async function suspendViewState(): Promise<void> {
+  suspended = true;
+  await flushViewState();
+}
+
+/// Re-enable debounced `view.json` writes after a no-op or failed workspace
+/// transition leaves the current project open.
+export function resumeViewState(): void {
+  suspended = false;
 }
 
 /// The entry for one composition, created on demand. A Panel can report its
@@ -125,6 +173,7 @@ export function resetViewState(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   loaded = false;
+  suspended = false;
   pending = null;
   tabs = [];
   activeCompositionId = null;

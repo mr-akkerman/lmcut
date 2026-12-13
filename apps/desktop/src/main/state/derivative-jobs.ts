@@ -47,6 +47,20 @@ export function recordDerivativeJob(event: string, payload: unknown): void {
 /** A project switch: the jobs of the outgoing project no longer report. */
 export function resetDerivativeJobs(): void { jobs.clear() }
 
+/** Snapshot of every derivative job currently running in the open workspace,
+ *  so a freshly mounted renderer can hydrate liveness for open-time jobs whose
+ *  `media:job_started` event fired before the UI subscribed. */
+export function runningDerivativeJobs(): Array<{ media_id: string; kind: string }> {
+  const out: Array<{ media_id: string; kind: string }> = []
+  for (const [k, state] of jobs.entries()) {
+    if (state !== 'running') continue
+    const sep = k.indexOf('\n')
+    if (sep < 0) continue
+    out.push({ media_id: k.slice(0, sep), kind: k.slice(sep + 1) })
+  }
+  return out
+}
+
 function fromJobs(mediaId: string, ...kinds: string[]): DerivativeState {
   const states = kinds.map((k) => jobs.get(key(mediaId, k)))
   const failed = states.find((s): s is { failed: string } => typeof s === 'object')

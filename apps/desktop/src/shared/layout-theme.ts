@@ -15,6 +15,30 @@ export type LayoutTheme = keyof typeof LAYOUT_THEMES;
 export const DEFAULT_LAYOUT_THEME: LayoutTheme = '1080p-standard';
 export const LAYOUT_THEME_IDS = Object.keys(LAYOUT_THEMES) as LayoutTheme[];
 
+export const LAYOUT_THEME_SIZES = ['1080p', '2k', '4k'] as const;
+export type LayoutThemeSize = (typeof LAYOUT_THEME_SIZES)[number];
+
+export const LAYOUT_THEME_DENSITIES = ['standard', 'wide'] as const;
+export type LayoutThemeDensity = (typeof LAYOUT_THEME_DENSITIES)[number];
+
+export function composeLayoutTheme(size: LayoutThemeSize, density: LayoutThemeDensity): LayoutTheme {
+  return `${size}-${density}`;
+}
+
+export function splitLayoutTheme(id: LayoutTheme): {
+  size: LayoutThemeSize;
+  density: LayoutThemeDensity;
+} {
+  switch (id) {
+    case '1080p-standard': return { size: '1080p', density: 'standard' };
+    case '1080p-wide': return { size: '1080p', density: 'wide' };
+    case '2k-standard': return { size: '2k', density: 'standard' };
+    case '2k-wide': return { size: '2k', density: 'wide' };
+    case '4k-standard': return { size: '4k', density: 'standard' };
+    case '4k-wide': return { size: '4k', density: 'wide' };
+  }
+}
+
 export function isLayoutTheme(value: unknown): value is LayoutTheme {
   return typeof value === 'string' && Object.hasOwn(LAYOUT_THEMES, value);
 }

@@ -71,6 +71,9 @@ test('History Panel navigates the edit stack and runs the checkpoint loop', asyn
       durationUs: 1_000_000,
     })
     await expect.poll(() => entryRows(page).count()).toBeGreaterThan(1)
+    await expect(
+      page.locator('.history-entry-row[aria-current="true"] .history-row-label'),
+    ).toHaveText('Added clip')
     const indexAfterA = await cursorIndex(page)
 
     const b = await invokeCmd<string>(page, 'add_color_layer', {
@@ -78,12 +81,14 @@ test('History Panel navigates the edit stack and runs the checkpoint loop', asyn
       durationUs: 1_000_000,
     })
     await expect.poll(() => cursorIndex(page)).toBeGreaterThan(indexAfterA)
+    const indexAfterB = await cursorIndex(page)
 
     const c = await invokeCmd<string>(page, 'add_color_layer', {
       tStartUs: 2_000_000,
       durationUs: 1_000_000,
     })
     await expect.poll(async () => (await layerIds(page)).length).toBe(3)
+    await expect.poll(() => cursorIndex(page)).toBeGreaterThan(indexAfterB)
     const indexAfterC = await cursorIndex(page)
     expect(indexAfterC).toBeGreaterThan(indexAfterA)
 
@@ -131,12 +136,12 @@ test('History Panel navigates the edit stack and runs the checkpoint loop', asyn
     await expect(page.locator('.history-checkpoint-list')).toHaveCount(0)
     await page.locator('.history-checkpoints button', { hasText: 'New' }).click()
     // The prompt repeats the session-only warning.
-    await expect(page.locator('.new-project-panel .checkpoint-session-note')).toHaveText(
+    await expect(page.locator('.checkpoint-prompt-dialog .checkpoint-session-note')).toHaveText(
       /This session only/,
     )
     // Scoped to the prompt: the field label is now just 'Name'.
     await page
-      .locator('.new-project-panel')
+      .locator('.checkpoint-prompt-dialog')
       .getByLabel('Name', { exact: true })
       .fill('before the recut')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -152,6 +157,7 @@ test('History Panel navigates the edit stack and runs the checkpoint loop', asyn
       durationUs: 1_000_000,
     })
     await expect.poll(() => layerIds(page)).toEqual([a, d, e])
+    await expect(entryRows(page)).toHaveCount(indexAfterA + 3)
     const rowsBeforeRestore = await entryRows(page).count()
 
     await checkpointRows(page).locator('button', { hasText: 'Restore' }).click()
@@ -167,7 +173,7 @@ test('History Panel navigates the edit stack and runs the checkpoint loop', asyn
     // Still there: the dialog is the gate, not a formality.
     await expect(checkpointRows(page)).toHaveCount(1)
     await page
-      .locator('.checkpoint-delete-dialog .export-actions')
+      .locator('.checkpoint-delete-dialog .dialog-footer')
       .getByRole('button', { name: 'Delete', exact: true })
       .click()
 

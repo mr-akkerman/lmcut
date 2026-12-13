@@ -3,7 +3,7 @@
 // as failed, never as "not generated yet" (sim L4: /tmp filled, the waveform
 // job died, and detect_pauses said "wait" for ten minutes).
 import { afterEach, describe, expect, it } from 'vitest'
-import { derivativeStates, hasFailedDerivative, recordDerivativeJob, resetDerivativeJobs, withDerivativeState } from './derivative-jobs'
+import { derivativeStates, hasFailedDerivative, recordDerivativeJob, resetDerivativeJobs, runningDerivativeJobs, withDerivativeState } from './derivative-jobs'
 import { mediaItemTemplate } from './mutations/media'
 import type { MediaItem } from './model'
 
@@ -51,6 +51,19 @@ describe('derivativeStates', () => {
     recordDerivativeJob('media:job_error', { media_id: MID, kind: 'thumbnails', error: 'boom' })
     resetDerivativeJobs()
     expect(derivativeStates(video()).thumbnails).toBe('pending')
+  })
+
+  it('runningDerivativeJobs lists only active running jobs and clears on reset', () => {
+    recordDerivativeJob('media:job_started', { media_id: MID, kind: 'proxy' })
+    recordDerivativeJob('media:job_started', { media_id: MID, kind: 'waveform' })
+    recordDerivativeJob('media:job_started', { media_id: MID, kind: 'thumbnails' })
+    recordDerivativeJob('media:job_complete', { media_id: MID, kind: 'waveform' })
+    recordDerivativeJob('media:job_error', { media_id: MID, kind: 'thumbnails', error: 'io error' })
+
+    expect(runningDerivativeJobs()).toEqual([{ media_id: MID, kind: 'proxy' }])
+
+    resetDerivativeJobs()
+    expect(runningDerivativeJobs()).toEqual([])
   })
 })
 

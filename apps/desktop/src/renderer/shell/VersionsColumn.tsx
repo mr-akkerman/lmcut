@@ -12,6 +12,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { AppDialog } from "../components/AppDialog";
+import { CardGroup } from "../components/CardGroup";
 import { Button } from "../components/ui/button";
 import { useAgentActivity } from "../agent/activityStore";
 import { parseCommandError } from "../errors/parseCommandError";
@@ -207,28 +208,32 @@ function RestoreDialog({
     <AppDialog
       title={t("shell.versions.restore_title", { label: checkpoint.label })}
       onClose={busy ? undefined : onCancel}
-      panelClassName="settings-panel version-restore-dialog"
+      panelClassName="settings-panel settings-panel--dialog version-restore-dialog"
     >
-      <div className="settings-body">
-        <div className="settings-card">
-          <p className="settings-blurb">
-            {time === "" ? made : t("shell.versions.made_at", { who: made, time })}
-          </p>
-          <p className="settings-blurb">{t("shell.versions.restore_body")}</p>
-          <p className="settings-blurb">{t("shell.versions.restore_undo")}</p>
-          {lockReason !== null && (
-            <p className="settings-warn" role="status">{t("shell.versions.locked", { reason: lockReason })}</p>
-          )}
-          <div className="export-actions">
-            <Button size="lg" disabled={busy} onClick={onCancel}>
-              {t("shell.versions.cancel")}
-            </Button>
-            <Button size="lg" variant="default" disabled={busy || lockReason !== null} onClick={onConfirm}>
-              {busy ? t("shell.versions.restoring") : t("shell.versions.restore_confirm")}
-            </Button>
+      <div className="settings-body dialog-body">
+        <CardGroup>
+          <div className="settings-card-body">
+            <p className="settings-blurb">
+              {time === "" ? made : t("shell.versions.made_at", { who: made, time })}
+            </p>
+            <p className="settings-blurb">{t("shell.versions.restore_body")}</p>
+            <p className="settings-blurb">{t("shell.versions.restore_undo")}</p>
           </div>
-        </div>
+          {lockReason !== null && (
+            <div className="dialog-card-callout">
+              <p className="settings-warn" role="status">{t("shell.versions.locked", { reason: lockReason })}</p>
+            </div>
+          )}
+        </CardGroup>
       </div>
+      <footer className="dialog-footer">
+        <Button variant="secondary" size="lg" disabled={busy} onClick={onCancel}>
+          {t("shell.versions.cancel")}
+        </Button>
+        <Button size="lg" variant="default" disabled={busy || lockReason !== null} onClick={onConfirm}>
+          {busy ? t("shell.versions.restoring") : t("shell.versions.restore_confirm")}
+        </Button>
+      </footer>
     </AppDialog>
   );
 }

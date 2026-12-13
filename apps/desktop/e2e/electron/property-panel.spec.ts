@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { invokeCmd, launchApp, newProject, rootSummary, tmpDir, waitForHook } from "./helpers/driver";
+import { invokeCmd, launchApp, newProject, openInspectorTab, rootSummary, tmpDir, waitForHook } from "./helpers/driver";
 
 // Real keyboard dispatch matters: Chromium may run microtasks between native
 // capture listeners and React. jsdom alone cannot catch Escape committing on
@@ -17,7 +17,7 @@ test("property title commits, cancels, clears and follows undo", async () => {
     });
     await waitForHook(page, "revealLayer");
     await page.evaluate((id) => (window as any).__lmcutTest.revealLayer({ layerId: id }), layerId);
-    const panel = page.locator(".attribute-panel");
+    const panel = page.getByTestId("editing-inspector");
     const title = panel.getByRole("textbox", { name: "Label", exact: true });
     const storedLabel = async () => {
       const project = await rootSummary<{ tracks: Array<{ layers: Array<{ id: string; label: string | null }> }> }>(page);
@@ -41,11 +41,15 @@ test("property title commits, cancels, clears and follows undo", async () => {
     await invokeCmd(page, "project_undo");
     await expect(title).toHaveValue("Opening title");
 
-    const lock = panel.getByRole("button", { name: "Locked", exact: true });
+    const lock = panel.getByRole("switch", { name: "Locked", exact: true });
     await lock.click();
-    await expect(lock).toHaveAttribute("aria-pressed", "true");
+    await expect(lock).toHaveAttribute("aria-checked", "true");
+    await openInspectorTab(page, "Time");
     await expect(panel.getByLabel("Duration", { exact: true })).toBeDisabled();
+    await openInspectorTab(page, "Frame");
     await lock.click();
+    await expect(lock).toHaveAttribute("aria-checked", "false");
+    await openInspectorTab(page, "Time");
     await expect(panel.getByLabel("Duration", { exact: true })).toBeEnabled();
   } finally {
     await app.close();

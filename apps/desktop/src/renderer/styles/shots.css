@@ -24,10 +24,17 @@
 .shots-panel {
   display: flex;
   flex-direction: column;
-  gap: calc(8 * var(--ui-px));
-  padding: calc(8 * var(--ui-px));
+  gap: calc(10 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(12 * var(--ui-px));
   font-size: var(--font-size-body);
   color: var(--foreground);
+}
+
+.shots-results {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+  min-width: 0;
 }
 
 /* The three sentences that are not a row list: what to select, what has not
@@ -44,6 +51,22 @@
   flex-direction: column;
   align-items: flex-start;
   gap: calc(8 * var(--ui-px));
+  padding: calc(12 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+/* Groups the score strip, review parameters and commit verbs into one quiet
+   card above the shot filter pills and row list. */
+.shots-controls-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--ui-px));
+  padding: calc(10 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
 }
 
 /* The Analyze refusal, in the slot next to the button that raised it. Inline
@@ -207,41 +230,34 @@
   list-style: none;
 }
 
-/* One card per shot. A step of surface on the Panel's `--card`, plus the
-   list's gap, is the WHOLE separation mechanism — no border, no shadow, no left
-   colour rail. A rail would spend a second channel on what the flags already
-   say, and forty lifted cards read as forty objects competing rather than forty
-   members of one review. `MarkerPanel.tsx`'s card row states the same rule. */
+/* One card per shot resting on the library column's `--background` surface:
+   `--card` + `--border-soft` + `--radius-card`, with a `--surface-raised`
+   hover step and no drop shadow or left colour rail. */
 .shots-row {
   display: flex;
   flex-direction: column;
   gap: calc(5 * var(--ui-px));
-  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
+  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
+  border: 1px solid var(--border-soft);
   border-radius: var(--radius-card);
+  background: var(--card);
+  transition: background var(--transition-fast);
+}
+
+.shots-row:hover {
   background: var(--surface-raised);
 }
 
-/* `--accent` and not `--surface-tint`: the card already sits a step above the
-   Panel, so a 4% white wash on top of it barely registers as "the pointer is
-   here". The Marker Panel's card hover is the same step. */
-.shots-row:hover {
-  background: var(--accent);
-}
-
-/* A card marked for discard. It gives up its SURFACE rather than fading: a shot
-   that will not survive the apply should read as already out of the stack,
-   where a translucent card reads as a card that failed to load. Still present
-   and still re-checkable — the reviewer has to see what an apply would delete,
-   and a row that vanished on being unchecked would leave nothing to re-check.
-   The opacity step is lighter than it was (0.55) because the missing surface is
-   now doing most of the work. */
+/* A card marked for discard gives up its fill rather than disappearing so it
+   stays inspectable and re-checkable. */
 .shots-row[data-kept="false"] {
   background: transparent;
+  border-color: var(--border-soft);
   opacity: 0.7;
 }
 
 .shots-row[data-kept="false"]:hover {
-  background: var(--surface-tint);
+  background: var(--hover-neutral);
 }
 
 /* The well goes with it. A card that has given up its surface but still holds
@@ -714,8 +730,10 @@
 }
 
 .shots-clip-content {
-  padding-bottom: calc(8 * var(--ui-px));
-  border-bottom: 1px solid var(--border-soft);
+  padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
 }
 
 .shots-clip-content h3 {
@@ -831,13 +849,8 @@
   display: flex;
   flex-direction: column;
   gap: calc(4 * var(--ui-px));
-  /* The one seam in the Panel, and it earns its place: it is the line between
-     the controls and the review, which is what lets every control above it
-     give up its border without the band dissolving into the list. Inset by the
-     Panel's own padding rather than bled full-width — `.playhead-toolbar`
-     draws its seam the same way. */
-  padding-bottom: calc(8 * var(--ui-px));
-  border-bottom: 1px solid var(--border-soft);
+  padding-top: calc(8 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
 }
 
 .shots-apply-verbs {

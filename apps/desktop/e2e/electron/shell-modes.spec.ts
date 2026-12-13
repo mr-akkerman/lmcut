@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
 import type { AgentActivitySnapshot } from '../../src/shared/agent-activity'
-import { invokeCmd, launchApp, newProject, tmpDir } from './helpers/driver'
+import { commandState, invokeCmd, launchApp, newProject, runCommand, tmpDir } from './helpers/driver'
 
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -75,14 +75,17 @@ test('switches modes from the header and the shortcut, and restores the last mod
     expect((await invokeCmd<ShellDocument>(page, 'shell_get', {})).mode).toBe('editing')
     await page.evaluate(() => document.getElementById('e2e-mode-key-field')?.remove())
 
-    // The View menu offers both modes with their keys; Screening's row
-    // switches, leaving Screening for the restart below.
-    await page.locator('.menu-trigger').nth(2).click()
-    const accelerator = (label: string) =>
-      page.locator('.app-menu-item').filter({ hasText: new RegExp(`^${label}`) }).locator('.app-menu-item-accelerator')
-    await expect(accelerator('Directing')).toHaveText(process.platform === 'darwin' ? '⌘1' : 'Ctrl+1')
-    await expect(accelerator('Editing')).toHaveText(process.platform === 'darwin' ? '⌘2' : 'Ctrl+2')
-    await page.locator('.app-menu-item').filter({ hasText: /^Directing/ }).click()
+    // The sidebar mode rows show both keys, and the View command registry
+    // tracks and switches the mode, leaving Directing for the restart below.
+    await expect(
+      page.getByTestId('shell-mode-screening').locator('.app-sidebar-row-shortcut'),
+    ).toHaveText(process.platform === 'darwin' ? '⌘1' : 'Ctrl+1')
+    await expect(
+      page.getByTestId('shell-mode-editing').locator('.app-sidebar-row-shortcut'),
+    ).toHaveText(process.platform === 'darwin' ? '⌘2' : 'Ctrl+2')
+    await expect.poll(async () => (await commandState(page, 'goToEditing')).checked).toBe(true)
+    await expect.poll(async () => (await commandState(page, 'goToScreening')).checked).toBe(false)
+    await runCommand(page, 'goToScreening')
     await expect(page.locator('.screening-shell')).toBeVisible()
   } finally {
     await first.app.close()

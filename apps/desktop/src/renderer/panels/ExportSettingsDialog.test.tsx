@@ -13,7 +13,7 @@ import { mergeSettings } from '../../shared/exportSettings';
 // dialog reads are stubbed to their empty state (no project summary ⇒ the
 // decode-routing readout is skipped, which is not what these tests are about).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from '@/bridge/ipc';
 
@@ -94,30 +94,12 @@ async function renderDialog(user: ReturnType<typeof userEvent.setup>) {
   );
 }
 
-/// Open a Base UI Select by keyboard, NOT `user.click`: a click on the trigger
-/// opens the popup only for the first Select touched in a given test file — see
-/// CanvasSection.test.tsx, where the same landmine is documented.
-async function openSelect(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const trigger = screen.getByRole("combobox", { name });
-  trigger.focus();
-  await user.keyboard("{Enter}");
-  await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
-  return trigger;
-}
-
-async function pickOption(user: ReturnType<typeof userEvent.setup>, label: string | RegExp) {
-  await user.pointer({
-    target: screen.getByRole("option", { name: label }),
-    keys: "[MouseLeft]",
-  });
-}
-
 async function setRateMode(
   user: ReturnType<typeof userEvent.setup>,
   label: string,
 ) {
-  await openSelect(user, "Rate control");
-  await pickOption(user, label);
+  const group = screen.getByRole("radiogroup", { name: "Rate control" });
+  await user.click(within(group).getByRole("radio", { name: label }));
 }
 
 /// Base UI's NumberField appends to whatever is there, so every edit clears
@@ -168,12 +150,12 @@ describe("export dialog accessibility", () => {
     await renderDialog(user);
     await user.click(screen.getByRole('tab', { name: 'General' }));
     ipc.appSettingsSet.mockRejectedValueOnce(new Error('disk unavailable'));
-    const checkbox = screen.getByRole('checkbox', { name: 'Automatically overwrite files with the same name on export' });
-    await user.click(checkbox);
+    const overwriteSwitch = screen.getByRole('switch', { name: 'Automatically overwrite files with the same name on export' });
+    await user.click(overwriteSwitch);
     await screen.findByRole('alert');
-    expect(checkbox.getAttribute('aria-checked')).toBe('false');
-    await user.click(checkbox);
-    await waitFor(() => expect(checkbox.getAttribute('aria-checked')).toBe('true'));
+    expect(overwriteSwitch.getAttribute('aria-checked')).toBe('false');
+    await user.click(overwriteSwitch);
+    await waitFor(() => expect(overwriteSwitch.getAttribute('aria-checked')).toBe('true'));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -190,7 +172,7 @@ describe("export dialog accessibility", () => {
     await waitFor(() => expect(exportButton().disabled).toBe(false));
     expect(document.querySelector('.export-path-status-line')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Use “existing (1)”' })).toBeNull();
-    expect(screen.getByRole('checkbox', { name: 'Automatically overwrite files with the same name on export' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('switch', { name: 'Automatically overwrite files with the same name on export' }).getAttribute('aria-checked')).toBe('true');
     expect(ipc.appSettingsSet).not.toHaveBeenCalled();
   });
 
@@ -198,22 +180,22 @@ describe("export dialog accessibility", () => {
     const user = userEvent.setup();
     await renderDialog(user);
     await user.click(screen.getByRole('tab', { name: 'General' }));
-    const checkbox = screen.getByRole('checkbox', { name: 'Automatically overwrite files with the same name on export' });
-    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    const overwriteSwitch = screen.getByRole('switch', { name: 'Automatically overwrite files with the same name on export' });
+    expect(overwriteSwitch.getAttribute('aria-checked')).toBe('false');
     expect(document.querySelector('.export-path-status-line')).toBeNull();
-    await user.click(checkbox);
+    await user.click(overwriteSwitch);
     expect(exportButton().textContent).toBe('Export');
     expect(exportButton().disabled).toBe(false);
     fireEvent.change(screen.getByLabelText('File name'), { target: { value: 'another' } });
     await waitFor(() => expect(exportButton().disabled).toBe(false));
-    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    expect(overwriteSwitch.getAttribute('aria-checked')).toBe('true');
     fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'C:/another-project/output' } });
     await waitFor(() => expect(exportButton().disabled).toBe(false));
-    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    expect(overwriteSwitch.getAttribute('aria-checked')).toBe('true');
     cleanup();
     await renderDialog(user);
     await user.click(screen.getByRole('tab', { name: 'General' }));
-    expect(screen.getByRole('checkbox', { name: 'Automatically overwrite files with the same name on export' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('switch', { name: 'Automatically overwrite files with the same name on export' }).getAttribute('aria-checked')).toBe('true');
     expect(ipc.appSettingsSet).toHaveBeenCalledExactlyOnceWith({ export_auto_overwrite: true });
   });
 
@@ -233,7 +215,7 @@ describe("export dialog accessibility", () => {
     await user.click(rename);
     await waitFor(() => expect(exportButton().disabled).toBe(false));
     expect(field.value).toBe('existing (2)');
-    expect(screen.getByRole('checkbox', { name: 'Automatically overwrite files with the same name on export' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('switch', { name: 'Automatically overwrite files with the same name on export' }).getAttribute('aria-checked')).toBe('false');
     await user.click(exportButton());
     await waitFor(() => expect(onConfirm).toHaveBeenCalledOnce());
     expect(onConfirm.mock.calls[0]![1]).toBe('C:/ws/output/existing (2).mp4');
@@ -270,7 +252,7 @@ describe("export dialog accessibility", () => {
     fireEvent.change(name,{target:{value:'existing'}});
     await screen.findByText('A file with this name exists');
     expect(exportButton().disabled).toBe(true);
-    await user.click(screen.getByRole('checkbox',{name:'Automatically overwrite files with the same name on export'}));
+    await user.click(screen.getByRole('switch',{name:'Automatically overwrite files with the same name on export'}));
     await waitFor(() => expect(document.querySelector('.export-path-status-line')).toBeNull());
     expect(exportButton().disabled).toBe(false);
     fireEvent.change(name,{target:{value:'existing-other'}});
@@ -294,33 +276,39 @@ describe("export dialog accessibility", () => {
     await user.click(screen.getByRole('button', { name: 'Check again' }));
     await screen.findByText('A file with this name exists');
     expect(exportButton().disabled).toBe(true);
-    await user.click(screen.getByRole('checkbox', { name: 'Automatically overwrite files with the same name on export' }));
+    await user.click(screen.getByRole('switch', { name: 'Automatically overwrite files with the same name on export' }));
     expect(exportButton().disabled).toBe(false);
   });
-  // The dialog labels each row with a plain sibling <span>, which names nothing
-  // as far as assistive tech is concerned — a screen reader reading the Video
-  // pane got a column of unnamed dropdowns. Every AppSelect therefore passes
-  // `ariaLabel`, and this asserts it for the whole dialog at once so a NEW row
-  // added later fails here instead of shipping unnamed.
-  it("gives every dropdown an accessible name", async () => {
+  // Every dropdown, segmented control and switch passes an explicit accessible
+  // name so assistive tech never encounters an unnamed control across any pane
+  // (including inactive `hidden` panes).
+  it("gives every dropdown, segmented control and switch an accessible name", async () => {
     const user = userEvent.setup();
     await renderDialog(user);
 
     // Query the DOM, not `getAllByRole`: every pane stays mounted and only the
     // inactive ones are `hidden`, which role queries skip by default — so a
     // role query would silently check just the pane in view.
-    const triggers = Array.from(
+    const comboboxes = Array.from(
       document.querySelectorAll<HTMLElement>('[role="combobox"]'),
     );
-    // Guard the guard: if AppSelect ever stops rendering role=combobox, an
-    // empty list would make this test vacuously pass.
-    expect(triggers.length).toBeGreaterThanOrEqual(15);
-    const unnamed = triggers.filter(
-      (el) =>
-        !(el.getAttribute("aria-label") ?? "").trim() &&
-        !(el.getAttribute("aria-labelledby") ?? "").trim(),
+    const radiogroups = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="radiogroup"]'),
     );
-    expect(unnamed.map((el) => el.textContent)).toEqual([]);
+    const switches = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="switch"]'),
+    );
+    expect(comboboxes.length).toBeGreaterThanOrEqual(3);
+    expect(radiogroups.length).toBeGreaterThanOrEqual(10);
+    expect(switches.length).toBeGreaterThanOrEqual(3);
+
+    const hasName = (el: HTMLElement) =>
+      Boolean((el.getAttribute("aria-label") ?? "").trim()) ||
+      Boolean((el.getAttribute("aria-labelledby") ?? "").trim());
+
+    expect(comboboxes.filter((el) => !hasName(el)).map((el) => el.textContent)).toEqual([]);
+    expect(radiogroups.filter((el) => !hasName(el)).map((el) => el.textContent)).toEqual([]);
+    expect(switches.filter((el) => !hasName(el)).map((el) => el.textContent)).toEqual([]);
   });
 });
 
@@ -329,9 +317,10 @@ describe("export dialog rate control", () => {
     const user = userEvent.setup();
     await renderDialog(user);
 
-    expect(screen.getByRole("combobox", { name: "Quality" }).textContent).toContain(
-      "Medium",
-    );
+    const qualityGroup = screen.getByRole("radiogroup", { name: "Quality" });
+    expect(
+      within(qualityGroup).getByRole("radio", { name: "Medium" }).getAttribute("aria-checked"),
+    ).toBe("true");
     expect(screen.getByLabelText("Target bitrate")).toHaveProperty(
       "value",
       MEDIUM_MBPS,
@@ -408,7 +397,7 @@ describe("export dialog rate control", () => {
 
     // A quality preset decides nothing here — it only seeds a bitrate target,
     // and CRF has none. Showing it would be a control that does nothing.
-    expect(screen.queryByRole("combobox", { name: "Quality" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Quality" })).toBeNull();
     expect(screen.queryByLabelText("Target bitrate")).toBeNull();
     expect(screen.queryByLabelText("Maximum bitrate")).toBeNull();
     expect(screen.getByLabelText("CRF")).toHaveProperty("value", "18");

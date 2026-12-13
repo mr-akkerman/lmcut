@@ -79,8 +79,8 @@ async fn run_remux(cache: &CacheLayout, media: &MediaItem, tmp: &PathBuf) -> Res
         .args([
             "-map",
             "0:v:0",
-            "-map",
-            "0:a?",
+            crate::ffmpeg::PROBED_AUDIO_MAP[0],
+            crate::ffmpeg::PROBED_AUDIO_MAP[1],
             "-c",
             "copy",
             // +write_colr: emit the mp4 colr atom from the input's parsed VUI
@@ -129,36 +129,40 @@ async fn run_fast_transcode(cache: &CacheLayout, media: &MediaItem, tmp: &Path) 
         // compositor turns them by the media's rotation; a proxy ffmpeg had
         // turned upright would be turned twice.
         cmd.arg("-noautorotate");
-        cmd.arg("-i").arg(&input).args([
-            "-vf",
-            &scale_filter,
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-crf",
-            "30",
-            "-profile:v",
-            "high",
-            "-level:v",
-            "4.2",
-            "-g",
-            &gop,
-            "-keyint_min",
-            &gop,
-            "-bf",
-            "0",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "96k",
-            "-movflags",
-            "+faststart+write_colr",
-            "-f",
-            "mp4",
-        ]);
+        cmd.arg("-i")
+            .arg(&input)
+            .args(["-map", "0:v:0"])
+            .args(crate::ffmpeg::PROBED_AUDIO_MAP)
+            .args([
+                "-vf",
+                &scale_filter,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "30",
+                "-profile:v",
+                "high",
+                "-level:v",
+                "4.2",
+                "-g",
+                &gop,
+                "-keyint_min",
+                &gop,
+                "-bf",
+                "0",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-movflags",
+                "+faststart+write_colr",
+                "-f",
+                "mp4",
+            ]);
         // Source color tags → VUI AND (with +write_colr) the mp4 colr atom;
         // see `proxy::source_color_args`.
         cmd.args(&color_args);

@@ -101,7 +101,7 @@ test.describe('macOS application menu', () => {
 
   test('the App menu carries Settings at Cmd+, from the very first screen', async () => {
     const { app, page } = await launchApp()
-    await page.waitForSelector('.startup-titlebar')
+    await page.waitForSelector('.startup-header')
 
     const appMenuLabel = (await menuBar(app))[0]!
 
@@ -124,7 +124,7 @@ test.describe('macOS application menu', () => {
 
   test('File projects the editor actions, and choosing one runs it', async () => {
     const { app, page } = await launchApp()
-    await page.waitForSelector('.startup-titlebar')
+    await page.waitForSelector('.startup-header')
     await newProject(page, {
       parentFolder: tmpDir('lmcut-menu-'),
       name: 'MenuProjection',
@@ -132,9 +132,9 @@ test.describe('macOS application menu', () => {
     })
     await page.waitForSelector('.app-header')
 
-    // File appears only once the editor projects it, right after the App menu:
-    // App, File, Edit, View, Window.
-    await expect.poll(async () => (await menuBar(app)).length).toBe(5)
+    // File appears once the editor projects its menus, right after the App menu:
+    // App, File, Edit, View, Insert, Window, Help (ADR 0170).
+    await expect.poll(async () => (await menuBar(app)).length).toBe(7)
     const fileLabel = (await menuBar(app))[1]!
 
     // Accelerators come from the action catalogue (shortcuts/defs.ts) through
@@ -162,7 +162,7 @@ test.describe('macOS application menu', () => {
       const file = Menu.getApplicationMenu()!.items.find((i) => i.label === label)!
       file.submenu!.items.find((i) => i.accelerator === 'CommandOrControl+W')!.click()
     }, fileLabel)
-    await page.waitForSelector('.startup-titlebar')
+    await page.waitForSelector('.startup-header')
 
     await app.close()
   })

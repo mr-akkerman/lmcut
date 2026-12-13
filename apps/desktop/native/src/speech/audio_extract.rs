@@ -127,6 +127,7 @@ pub async fn extract_audio_window_with_observer(
     let output = command
         .arg("-i")
         .arg(source)
+        .args(crate::ffmpeg::PROBED_AUDIO_MAP)
         .args([
             "-ss",
             &exact_s,

@@ -6,7 +6,7 @@ test('settings buttons and form controls scale across every category', async () 
   const { app, page } = await launchApp();
   try {
     await page.locator('.startup-settings-toggle').click();
-    const tabs = await page.locator('.settings-nav-item').evaluateAll(nodes => nodes.map(node => node.id));
+    const tabs = await page.locator('.settings-sidebar [role="tab"]').evaluateAll(nodes => nodes.map(node => node.id));
     let checked = 0;
     for (const tab of tabs) {
       await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '1080p-standard' } });
@@ -109,7 +109,7 @@ test('editing chrome scales with the layout theme', async () => {
   }
 });
 
-test('header search text fits the 4K relaxed theme', async () => {
+test('content header and sidebar search fit the 4K relaxed theme', async () => {
   const { app, page } = await launchApp();
   const viewport = await page.context().newCDPSession(page);
   try {
@@ -117,30 +117,33 @@ test('header search text fits the 4K relaxed theme', async () => {
       canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 } });
     await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
     await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
+    // Retired header chrome must stay gone in the quiet content header (ADR 0170).
+    await expect(page.locator('.app-header .app-brand')).toHaveCount(0);
+    await expect(page.locator('.app-header .header-search')).toHaveCount(0);
+    await expect(page.locator('.app-header .locale-toggle')).toHaveCount(0);
     // A theme's native minimum is capped by the display work area. Exercise
     // that constraint on every OS, independent of the runner's monitor size.
     const deviceScaleFactor = await page.evaluate(() => window.devicePixelRatio);
+    const searchBtn = page.getByTestId('shell-sidebar-search');
     for (const width of [1800, 1400, 1360, 1280, 1024, 960, 1800]) {
       await viewport.send('Emulation.setDeviceMetricsOverride', {
         width, height: 768, mobile: false, deviceScaleFactor,
       });
-      for (const [language, text] of [['ru-RU', 'Поиск'], ['en-US', 'Search']] as const) {
+      for (const [language, exportLabel] of [['ru-RU', 'Экспорт'], ['en-US', 'Export']] as const) {
         await invokeCmd(page, 'app_settings_set', { patch: { language } });
-        const label = page.locator('.header-search-label');
-        await expect(label).toHaveText(text);
-        const size = await label.evaluate(el => ({ needed: el.scrollWidth, available: el.clientWidth }));
-        expect(size.available, `${width}px ${language}: ${JSON.stringify(size)}`).toBeGreaterThanOrEqual(size.needed);
+        await expect(page.getByTestId('header-export-button')).toHaveAttribute('aria-label', exportLabel);
         const chrome = await page.locator('.app-header').evaluate(el => {
           const left = el.querySelector('.header-left')!.getBoundingClientRect();
-          const search = el.querySelector('.header-search')!.getBoundingClientRect();
           const right = el.querySelector('.header-right')!.getBoundingClientRect();
-          return { overflow: el.scrollWidth - el.clientWidth,
-            leftGap: search.left - left.right, rightGap: right.left - search.right };
+          return {
+            overflow: el.scrollWidth - el.clientWidth,
+            gap: right.left - left.right,
+          };
         });
         expect(chrome.overflow, `${width}px ${language}`).toBeLessThanOrEqual(1);
-        expect(chrome.leftGap).toBeGreaterThanOrEqual(-1);
-        expect(chrome.rightGap).toBeGreaterThanOrEqual(0);
-        await page.locator('.header-search').click();
+        expect(chrome.gap, `${width}px ${language}`).toBeGreaterThanOrEqual(-1);
+        await expect(searchBtn).toBeVisible();
+        await searchBtn.click();
         await expect(page.locator('.search-palette-input input')).toBeVisible();
         await page.keyboard.press('Escape');
         if (width === 960 && language === 'en-US') {
@@ -148,10 +151,10 @@ test('header search text fits the 4K relaxed theme', async () => {
         }
       }
     }
-    // Returning to a roomy window restores the full header.
-    await expect(page.locator('.app-brand h1')).toBeVisible();
-    await expect(page.locator('.header-search-kbd')).toBeVisible();
-    await expect(page.locator('.app-header .locale-toggle-label')).toBeVisible();
+    // Returning to a roomy window restores the full header labels.
+    await expect(page.locator('.app-header .shell-project-name')).toBeVisible();
+    await expect(page.locator('.app-header .header-agent-link-label')).toBeVisible();
+    await expect(page.locator('.app-header .header-export-label')).toBeVisible();
     await page.screenshot({ path: '../../.scratch/layout-themes/4k-relaxed-header-search.png' });
   } finally {
     await viewport.detach();
@@ -167,23 +170,32 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1600, 1000));
     await first.page.locator('.startup-settings-toggle').click();
     const dialog = first.page.locator('.settings-panel--nav');
-    const chooser = first.page.getByRole('combobox', { name: 'Layout theme', exact: true });
+    await expect(first.page.getByRole('combobox', { name: 'Layout theme', exact: true })).toHaveCount(0);
+    const sizeGroup = first.page.getByRole('radiogroup', { name: 'Layout theme', exact: true });
+    const densityGroup = first.page.getByRole('radiogroup', { name: 'Density', exact: true });
+    await expect(sizeGroup.getByRole('radio')).toHaveCount(3);
+    await expect(densityGroup.getByRole('radio')).toHaveCount(2);
     const presets = [
       // --dialog-width-preferences (820px) times each preset's width scale.
-      ['1080p-standard', '1080p · Standard', 820, 12],
-      ['1080p-wide', '1080p · Relaxed', 1025, 13.2],
-      ['2k-standard', '2K (1440p) · Standard', 984, 14.4],
-      ['2k-wide', '2K (1440p) · Relaxed', 1230, 15.84],
-      ['4k-standard', '4K · Standard', 1230, 18],
-      ['4k-wide', '4K · Relaxed', 1538, 19.8],
+      ['1080p-standard', '1080p', 'Standard', 820, 12],
+      ['1080p-wide', '1080p', 'Relaxed', 1025, 13.2],
+      ['2k-standard', '2K', 'Standard', 984, 14.4],
+      ['2k-wide', '2K', 'Relaxed', 1230, 15.84],
+      ['4k-standard', '4K', 'Standard', 1230, 18],
+      ['4k-wide', '4K', 'Relaxed', 1538, 19.8],
     ] as const;
-    for (const [id, label, width, fontSize] of presets) {
-      await chooser.click();
-      // The preset matching the CI display also carries a "Recommended" tag.
-      const name = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(Recommended)?$`);
-      await first.page.getByRole('option', { name }).click();
+    for (const [id, sizeLabel, densityLabel, width, fontSize] of presets) {
+      // The size card matching the CI display also carries a "Recommended" tag.
+      const sizeCard = sizeGroup.getByRole('radio', {
+        name: new RegExp(`^${sizeLabel}\\s*(Recommended)?$`),
+      });
+      const densityOption = densityGroup.getByRole('radio', { name: densityLabel, exact: true });
+      await sizeCard.click();
+      await densityOption.click();
+      await expect(sizeCard).toHaveAttribute('aria-checked', 'true');
+      await expect(densityOption).toHaveAttribute('aria-checked', 'true');
       await expect(first.page.locator('html')).toHaveAttribute('data-layout-theme', id);
-      await expect(chooser).toHaveCSS('font-size', `${fontSize}px`);
+      await expect(sizeCard).toHaveCSS('font-size', `${fontSize}px`);
       await expect.poll(async () => Math.round((await dialog.boundingBox())!.width)).toBe(width);
       expect((await invokeCmd<AppSettings>(first.page, 'app_settings_get')).layout_theme).toBe(id);
     }
@@ -212,21 +224,39 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     await first.page.screenshot({ path: '../../.scratch/layout-themes/4k-wide-small-window.png' });
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await first.page.getByRole('button', { name: 'New project', exact: true }).click();
-    const prompt = first.page.locator('.project-create-panel');
-    await expect(prompt).toBeVisible();
-    // --dialog-width-create at 4K Relaxed (860 × 1.875) is wider than this
-    // 1000px viewport, so the dialog takes the viewport less its margin, which
-    // is 32 UI px at this preset's 1.65 text scale.
-    await expect.poll(async () => Math.round((await prompt.boundingBox())!.width)).toBe(Math.round(1000 - 32 * 1.65));
-    const form = await prompt.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom, height: innerHeight,
-        overflowX: el.scrollWidth - el.clientWidth, overflowY: getComputedStyle(el).overflowY };
+    const createForm = first.page.getByTestId('new-project-form');
+    await expect(createForm).toBeVisible();
+    await expect(first.page.getByRole('dialog', { name: 'New project' })).toHaveCount(0);
+    // New project renders inline inside .startup-home, which scrolls vertically
+    // and keeps the form free of horizontal overflow even at 4K Relaxed in a
+    // 1000px viewport.
+    const inlineFit = await first.page.locator('.startup-home').evaluate(home => {
+      const homeRect = home.getBoundingClientRect();
+      const formEl = home.querySelector<HTMLElement>('[data-testid="new-project-form"]')!;
+      const formRect = formEl.getBoundingClientRect();
+      return {
+        homeTop: homeRect.top,
+        homeBottom: homeRect.bottom,
+        homeLeft: homeRect.left,
+        homeRight: homeRect.right,
+        width: innerWidth,
+        height: innerHeight,
+        homeOverflowX: home.scrollWidth - home.clientWidth,
+        homeOverflowY: getComputedStyle(home).overflowY,
+        formLeft: formRect.left,
+        formRight: formRect.right,
+        formOverflowX: formEl.scrollWidth - formEl.clientWidth,
+      };
     });
-    expect(form.top).toBeGreaterThanOrEqual(0);
-    expect(form.bottom).toBeLessThanOrEqual(form.height);
-    expect(form.overflowX).toBeLessThanOrEqual(1);
-    expect(form.overflowY).toBe('auto');
+    expect(inlineFit.homeLeft).toBeGreaterThanOrEqual(0);
+    expect(inlineFit.homeTop).toBeGreaterThanOrEqual(0);
+    expect(inlineFit.homeRight).toBeLessThanOrEqual(inlineFit.width + 1);
+    expect(inlineFit.homeBottom).toBeLessThanOrEqual(inlineFit.height + 1);
+    expect(inlineFit.homeOverflowX).toBeLessThanOrEqual(1);
+    expect(inlineFit.homeOverflowY).toBe('auto');
+    expect(inlineFit.formLeft).toBeGreaterThanOrEqual(inlineFit.homeLeft - 1);
+    expect(inlineFit.formRight).toBeLessThanOrEqual(inlineFit.homeRight + 1);
+    expect(inlineFit.formOverflowX).toBeLessThanOrEqual(1);
     await first.page.screenshot({ path: '../../.scratch/layout-themes/4k-wide-new-project.png' });
   } finally {
     await viewport.detach();
@@ -242,7 +272,10 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     });
     expect(restored.minimum).toEqual(restored.expected);
     await restarted.page.locator('.startup-settings-toggle').click();
-    await expect(restarted.page.getByRole('combobox', { name: 'Layout theme', exact: true })).toContainText('4K · Relaxed');
+    const restartedSizes = restarted.page.getByRole('radiogroup', { name: 'Layout theme', exact: true });
+    const restartedDensity = restarted.page.getByRole('radiogroup', { name: 'Density', exact: true });
+    await expect(restartedSizes.getByRole('radio', { name: /^4K\s*(Recommended)?$/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(restartedDensity.getByRole('radio', { name: 'Relaxed', exact: true })).toHaveAttribute('aria-checked', 'true');
   } finally {
     await restarted.app.close();
   }

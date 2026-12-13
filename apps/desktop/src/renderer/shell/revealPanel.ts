@@ -4,7 +4,13 @@
 import { FOCUS_REGION_ATTR } from '../focus/focusRegion'
 import type { PanelKind } from './panelKinds'
 import { panelDestination } from './drawerModel'
-import { setDrawer, setScreeningTab, setShellMode, useShell } from './shellStore'
+import {
+  EDITING_RIGHT_PANEL_ZONE,
+  openScreeningPanel,
+  setDrawer,
+  setRightPanelCollapsed,
+  useShell,
+} from './shellStore'
 
 /** Show the panel of `kind`. Never moves keyboard focus into a drawer tab or
  *  the inspector: the request may come from a field or a running command. */
@@ -20,11 +26,12 @@ export function revealPanel(kind: PanelKind): void {
         ?.focus({ preventScroll: true })
       return
     case 'screening':
-      setScreeningTab(destination.tab)
-      setShellMode('screening')
+      openScreeningPanel(destination.tab)
       return
-    // The inspector shows itself with the selection; there is nothing to open.
+    // The inspector shows itself with the selection; expand it if collapsed.
     case 'inspector':
+      setRightPanelCollapsed(EDITING_RIGHT_PANEL_ZONE, false)
+      return
     case 'nowhere':
       return
   }

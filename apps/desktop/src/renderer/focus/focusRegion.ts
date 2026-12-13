@@ -3,20 +3,25 @@
 // itself. No React and no store, so the shortcuts dispatcher, the field
 // widgets, and the region hook can all import this without a cycle.
 //
-// A focus REGION is one of Editing's zone roots, named by the panel kind it
-// hosts (`shell/panelKinds.ts`), so regions need no taxonomy of their own —
-// see ADR 0041.
+// A focus REGION is one of Editing's zone roots (`shell/panelKinds.ts`) or the
+// floating sidebar (`SIDEBAR_FOCUS_REGION`, ADR 0170) — see ADR 0041.
 //
 // LANDMINE: this module stays free of React, stores and i18n. It is imported
 // by the shared field widgets (`AppInput`, `AppNumberField`,
 // `AppTimecodeField`), and an i18n import here turned every widget into an
 // i18n consumer and broke suites that partially mock `react-i18next`. Region
-// strings leave here raw; `useFocusRegions` narrows them to `PanelKind`.
+// strings leave here raw; `useFocusRegions` narrows them to `FocusRegion`.
 
-/// Marks a focus-region root. Its value is the `PanelKind` and nothing else:
-/// `ActionDef.scope` is a list of kinds, so a region name that carried an
-/// instance too would be read as a kind the catalogue does not have.
+/// Marks a focus-region root. Its value is the region kind (`PanelKind` or
+/// `SIDEBAR_FOCUS_REGION`) and nothing else: `ActionDef.scope` is a list of
+/// kinds, so a region name that carried an instance too would be read as a
+/// kind the catalogue does not have.
 export const FOCUS_REGION_ATTR = "data-focus-region";
+
+/// Focus-region name of the floating sidebar (`shell/ShellFrame.tsx`,
+/// ADR 0170). Kept here alongside `FOCUS_REGION_ATTR` so callers share one
+/// constant without pulling stores or i18n into this leaf module.
+export const SIDEBAR_FOCUS_REGION = "sidebar";
 
 /// The instance behind the region on the same root, for the one kind that
 /// instantiates: the composition a timeline Panel shows (ADR 0053). Absent on
@@ -43,7 +48,8 @@ const FOCUSABLE_SELECTOR =
   'input,select,textarea,button,a[href],summary,[tabindex],[contenteditable="true"]';
 
 /// The region root containing `node`, or null when `node` sits in app chrome
-/// (menubar, a composition or drawer tab, a dialog) rather than inside a panel.
+/// (content header, menubar, a dialog, the status bar) rather than inside the
+/// floating sidebar or an Editing zone.
 export function regionRootOf(node: Node | null): HTMLElement | null {
   if (!(node instanceof Element)) return null;
   return node.closest<HTMLElement>(REGION_SELECTOR);

@@ -52,7 +52,7 @@ beforeEach(async () => {
   mocks.createBrief.mockImplementation(async (input: { text: string; place: BriefPlaceInput }) => written(input));
   act(() => {
     useProjectStore.getState().apply(summaryFixture({ root: { duration_us: 10_000_000 } }));
-    useShell.setState((s) => ({ doc: { ...s.doc, mode: "screening" } }));
+    useShell.setState((s) => ({ doc: { ...s.doc, mode: "editing" } }));
     setPlayheadTimeUs(0);
   });
 });

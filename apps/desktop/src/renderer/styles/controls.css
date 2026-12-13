@@ -227,7 +227,9 @@
   height: calc(16 * var(--ui-px));
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  /* Half the control radius keeps a 16px checkbox a rounded square instead of
+   * turning it into a circle indistinguishable from a radio button. */
+  border-radius: calc(var(--radius-control) / 2);
   background: var(--secondary);
   cursor: pointer;
 }
@@ -315,7 +317,7 @@
   color: var(--muted-foreground);
   background: transparent;
   border: none;
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) / 2);
   cursor: pointer;
 }
 .app-input-clear:hover {
@@ -475,4 +477,883 @@
   padding: 0 calc(1 * var(--ui-px));
   color: var(--muted-foreground);
   user-select: none;
+}
+
+/* ============================================================ */
+/* Shared card group (CardGroup / CardGroupRow)                 */
+/* ============================================================ */
+
+/* Titled wrapper grouping a section heading snugly above its card. */
+.app-card-group-section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--ui-px));
+  min-width: 0;
+}
+
+.app-card-group-section[hidden],
+.app-card-group[hidden] {
+  display: none;
+}
+
+/* Two-class selector outranks container tag rules like `.settings-panel h3`
+ * and `.property-panel h3`, which are imported after controls.css. */
+.app-card-group-section > .app-card-group-title {
+  margin: 0;
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  color: var(--foreground);
+}
+
+/* Rounded card surface holding label-left / control-right rows separated by
+ * inset hairlines. Horizontal padding on the card insets every row divider
+ * from the outer border automatically. */
+.app-card-group {
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  padding: 0 calc(16 * var(--ui-px));
+  min-width: 0;
+}
+
+.app-card-group--compact {
+  padding: 0 calc(12 * var(--ui-px));
+}
+
+.app-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(12 * var(--ui-px));
+  min-height: calc(44 * var(--ui-px));
+  padding: calc(8 * var(--ui-px)) 0;
+  min-width: 0;
+}
+
+.app-card-row[hidden] {
+  display: none;
+}
+
+/* Draw the hairline only when a visible sibling precedes this row, so rows
+ * hidden by search filters never leave a stray rule at the top of the card. */
+.app-card-group > :not([hidden]) ~ .app-card-row:not([hidden]) {
+  border-top: 1px solid var(--border-soft);
+}
+
+.app-card-group--compact > .app-card-row {
+  gap: calc(8 * var(--ui-px));
+  min-height: calc(38 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) 0;
+}
+
+.app-card-row--align-start {
+  align-items: flex-start;
+}
+
+.app-card-row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) 0;
+}
+
+.app-card-group--compact > .app-card-row--stacked {
+  gap: calc(8 * var(--ui-px));
+  padding: calc(10 * var(--ui-px)) 0;
+}
+
+.app-card-row--interactive {
+  cursor: pointer;
+}
+
+.app-card-row--disabled {
+  cursor: default;
+}
+
+/* Non-zero flex-basis gives the caption a shrink share so a wide control on
+ * the right cannot collapse it to 0px, while flex-grow lets it claim spare
+ * width before wrapping; stacked rows reset to auto on the vertical axis. */
+.app-card-row-copy {
+  flex: 1 1 calc(96 * var(--ui-px));
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+}
+
+.app-card-group--compact > .app-card-row:not(.app-card-row--stacked) > .app-card-row-copy {
+  flex-basis: calc(80 * var(--ui-px));
+}
+
+.app-card-row--stacked > .app-card-row-copy {
+  flex: 0 0 auto;
+}
+
+.app-card-row--disabled > .app-card-row-copy {
+  opacity: 0.55;
+}
+
+.app-card-row-label {
+  display: block;
+  font-size: var(--font-size-label);
+  font-weight: 400;
+  line-height: var(--line-height-body);
+  color: var(--foreground);
+  overflow-wrap: break-word;
+}
+
+label.app-card-row-label {
+  cursor: pointer;
+}
+
+.app-card-row--disabled label.app-card-row-label {
+  cursor: default;
+}
+
+.app-card-row-hint {
+  display: block;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.app-card-row-hint--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-card-row-control {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(8 * var(--ui-px));
+}
+
+.app-card-row--stacked > .app-card-row-control {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  width: 100%;
+}
+
+/* ============================================================ */
+/* Shared segmented control (SegmentedControl)                  */
+/* ============================================================ */
+
+/* Rounded track holding mutually exclusive Base UI radio segments. Uses
+ * two-class child selectors so later feature sheets cannot override its skin. */
+.app-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  gap: calc(2 * var(--ui-px));
+  padding: calc(2 * var(--ui-px));
+  min-width: 0;
+  max-width: 100%;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+  user-select: none;
+}
+
+.app-segmented[hidden] {
+  display: none;
+}
+
+.app-segmented--full-width {
+  display: flex;
+  width: 100%;
+}
+
+.app-segmented[data-disabled] {
+  opacity: 0.5;
+}
+
+.app-segmented > .app-segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--ui-px));
+  min-width: 0;
+  min-height: calc(22 * var(--ui-px));
+  padding: calc(3 * var(--ui-px)) calc(12 * var(--ui-px));
+  overflow: hidden;
+  border: none;
+  /* Concentric with the outer --radius-control (8px) inside the 2px track pad. */
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  /* Constant weight across checked/unchecked states so inline controls never
+   * shift width when switching options. */
+  font-weight: 500;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.app-segmented > .app-segmented-item > .app-segmented-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-segmented--compact > .app-segmented-item {
+  min-height: calc(20 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+}
+
+.app-segmented--full-width > .app-segmented-item {
+  flex: 1 1 0;
+}
+
+.app-segmented > .app-segmented-item svg {
+  flex-shrink: 0;
+}
+
+.app-segmented > .app-segmented-item:hover:not([data-checked]):not([data-disabled]):not([data-readonly]) {
+  color: var(--foreground);
+  background: var(--hover-neutral);
+}
+
+.app-segmented > .app-segmented-item[data-checked] {
+  background: var(--active-neutral);
+  color: var(--foreground);
+}
+
+.app-segmented > .app-segmented-item:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.app-segmented > .app-segmented-item[data-disabled] {
+  cursor: not-allowed;
+}
+
+/* Dim individually disabled segments without double-dimming a disabled group. */
+.app-segmented:not([data-disabled]) > .app-segmented-item[data-disabled] {
+  opacity: 0.45;
+}
+
+.app-segmented > .app-segmented-item[data-readonly] {
+  cursor: default;
+}
+
+/* ============================================================ */
+/* Shared pill tabs (PillTabs / PillTabPanel)                   */
+/* ============================================================ */
+
+/* WAI-ARIA tablist of rounded pill buttons. Two-class child selectors keep
+ * later feature stylesheets from overriding the shared pill skin. */
+.app-pill-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2 * var(--ui-px));
+  min-width: 0;
+  max-width: 100%;
+  user-select: none;
+}
+
+.app-pill-tabs[hidden] {
+  display: none;
+}
+
+.app-pill-tabs--vertical {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.app-pill-tabs[data-disabled] {
+  opacity: 0.5;
+}
+
+.app-pill-tabs > .app-pill-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--ui-px));
+  min-width: 0;
+  min-height: calc(24 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
+  overflow: hidden;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.app-pill-tabs--vertical > .app-pill-tab {
+  justify-content: flex-start;
+}
+
+.app-pill-tabs--compact > .app-pill-tab {
+  min-height: calc(20 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+  font-size: var(--font-size-caption);
+}
+
+.app-pill-tabs > .app-pill-tab > .app-pill-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-pill-tabs > .app-pill-tab > .app-pill-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.app-pill-tabs > .app-pill-tab > .app-pill-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: calc(16 * var(--ui-px));
+  padding: 0 calc(5 * var(--ui-px));
+  border-radius: 999px;
+  background: var(--hover-neutral);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  line-height: var(--line-height-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-pill-tabs > .app-pill-tab[data-active] > .app-pill-tab-badge {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.app-pill-tabs > .app-pill-tab svg {
+  flex-shrink: 0;
+}
+
+.app-pill-tabs > .app-pill-tab:hover:not([data-active]):not(:disabled) {
+  color: var(--foreground);
+  background: var(--hover-neutral);
+}
+
+.app-pill-tabs > .app-pill-tab[data-active] {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+/* Outrank feature button:hover:not(:disabled) rules on active pills. */
+.app-pill-tabs > .app-pill-tab[data-active]:hover:not(:disabled) {
+  background: var(--hover-neutral-strong);
+}
+
+.app-pill-tabs > .app-pill-tab:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.app-pill-tabs > .app-pill-tab:disabled {
+  cursor: not-allowed;
+}
+
+/* Dim individually disabled tabs without double-dimming a disabled tablist,
+ * and override feature button:disabled opacity rules inside a disabled list. */
+.app-pill-tabs:not([data-disabled]) > .app-pill-tab:disabled {
+  opacity: 0.45;
+}
+
+.app-pill-tabs[data-disabled] > .app-pill-tab:disabled {
+  opacity: 1;
+}
+
+/* Pill capsule holding a tab button and its sibling trailing action (e.g.
+ * close button on a closeable tab) so both share one pill fill and radius
+ * without nesting interactive buttons. */
+.app-pill-tabs > .app-pill-tab-item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: calc(24 * var(--ui-px));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.app-pill-tabs--compact > .app-pill-tab-item {
+  min-height: calc(20 * var(--ui-px));
+}
+
+.app-pill-tabs > .app-pill-tab-item:hover:not([data-active]):not([data-disabled]) {
+  color: var(--foreground);
+  background: var(--hover-neutral);
+}
+
+.app-pill-tabs > .app-pill-tab-item[data-active],
+.app-pill-tabs > .app-pill-tab-item[data-active]:hover:not([data-disabled]) {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.app-pill-tabs:not([data-disabled]) > .app-pill-tab-item[data-disabled] {
+  opacity: 0.45;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--ui-px));
+  min-width: 0;
+  min-height: calc(24 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(4 * var(--ui-px)) calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
+  overflow: hidden;
+  border: none;
+  border-radius: 999px 0 0 999px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.app-pill-tabs--compact > .app-pill-tab-item > .app-pill-tab {
+  min-height: calc(20 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(3 * var(--ui-px)) calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+  font-size: var(--font-size-caption);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab > .app-pill-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab > .app-pill-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab > .app-pill-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: calc(16 * var(--ui-px));
+  padding: 0 calc(5 * var(--ui-px));
+  border-radius: 999px;
+  background: var(--hover-neutral);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  line-height: var(--line-height-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-pill-tabs > .app-pill-tab-item[data-active] > .app-pill-tab > .app-pill-tab-badge {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab svg {
+  flex-shrink: 0;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: none;
+  border-radius: 999px;
+  box-shadow: var(--focus-ring);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab:disabled {
+  cursor: not-allowed;
+}
+
+.app-pill-tabs[data-disabled] > .app-pill-tab-item > .app-pill-tab:disabled {
+  opacity: 1;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(18 * var(--ui-px));
+  height: calc(18 * var(--ui-px));
+  margin-right: calc(4 * var(--ui-px));
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0.65;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.app-pill-tabs--compact > .app-pill-tab-item > .app-pill-tab-action {
+  width: calc(16 * var(--ui-px));
+  height: calc(16 * var(--ui-px));
+  margin-right: calc(3 * var(--ui-px));
+}
+
+.app-pill-tabs > .app-pill-tab-item:hover > .app-pill-tab-action,
+.app-pill-tabs > .app-pill-tab-item:focus-within > .app-pill-tab-action,
+.app-pill-tabs > .app-pill-tab-item[data-active] > .app-pill-tab-action {
+  opacity: 1;
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:hover:not(:disabled) {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:active:not(:disabled) {
+  background: var(--active-neutral);
+  color: var(--foreground);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.app-pill-tabs > .app-pill-tab-item > .app-pill-tab-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app-pill-tabs[data-disabled] > .app-pill-tab-item > .app-pill-tab-action:disabled {
+  opacity: 1;
+}
+
+.app-pill-panel {
+  min-width: 0;
+}
+
+.app-pill-panel[hidden] {
+  display: none;
+}
+
+.app-pill-panel:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+
+/* ============================================================ */
+/* Shared sidebar row (SidebarRow)                              */
+/* ============================================================ */
+
+/* Navigation/action row shared by the floating shell sidebar, Startup recents
+ * and Settings categories. Supports icon, primary label, optional second line,
+ * right-aligned shortcut or status dot, and collapsed icon-rail mode. */
+.app-sidebar-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--ui-px));
+  width: 100%;
+  min-width: 0;
+  min-height: calc(28 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: var(--font-size-label);
+  font-weight: 400;
+  line-height: var(--line-height-tight);
+  letter-spacing: normal;
+  text-align: left;
+  user-select: none;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.app-sidebar-row[hidden] {
+  display: none;
+}
+
+button.app-sidebar-row {
+  appearance: none;
+  cursor: pointer;
+}
+
+.app-sidebar-row--muted {
+  color: var(--muted-foreground);
+}
+
+/* Aligns an icon-less row's label with sibling rows that carry a leading icon
+ * (left pad + icon slot + gap). */
+.app-sidebar-row--indent {
+  padding-left: calc(8 * var(--ui-px) + var(--icon-size-heading) + 10 * var(--ui-px));
+}
+
+button.app-sidebar-row:hover:not([data-active]):not(:disabled) {
+  background: var(--hover-neutral);
+}
+
+button.app-sidebar-row.app-sidebar-row--muted:hover:not([data-active]):not(:disabled) {
+  color: var(--foreground);
+}
+
+button.app-sidebar-row:active:not([data-active]):not(:disabled) {
+  background: var(--hover-neutral-strong);
+}
+
+.app-sidebar-row[data-active],
+button.app-sidebar-row[data-active]:hover:not(:disabled) {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+button.app-sidebar-row:focus-visible,
+.app-sidebar-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  z-index: 1;
+}
+
+.app-sidebar-row[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.app-sidebar-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app-sidebar-row > .app-sidebar-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--icon-size-heading);
+  height: var(--icon-size-heading);
+}
+
+.app-sidebar-row > .app-sidebar-row-icon svg {
+  flex-shrink: 0;
+}
+
+.app-sidebar-row > .app-sidebar-row-icon--accent {
+  color: var(--ring);
+}
+
+.app-sidebar-row > .app-sidebar-row-icon--agent {
+  color: var(--agent-presence);
+}
+
+.app-sidebar-row > .app-sidebar-row-icon--muted {
+  color: var(--muted-foreground);
+}
+
+.app-sidebar-row > .app-sidebar-row-icon--warning {
+  color: var(--warning);
+}
+
+.app-sidebar-row > .app-sidebar-row-icon--error {
+  color: var(--destructive);
+}
+
+.app-sidebar-row > .app-sidebar-row-copy {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(1 * var(--ui-px));
+  overflow: hidden;
+}
+
+.app-sidebar-row-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-label);
+  font-weight: 400;
+  line-height: var(--line-height-tight);
+}
+
+.app-sidebar-row[data-active] .app-sidebar-row-label {
+  font-weight: 600;
+}
+
+.app-sidebar-row-subtitle {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  line-height: var(--line-height-tight);
+  color: var(--muted-foreground);
+}
+
+.app-sidebar-row-subtitle--agent {
+  color: var(--agent-presence);
+}
+
+.app-sidebar-row-subtitle--accent {
+  color: var(--brand-ink);
+}
+
+.app-sidebar-row-subtitle--success {
+  color: var(--success);
+}
+
+.app-sidebar-row-subtitle--warning {
+  color: var(--warning);
+}
+
+.app-sidebar-row-subtitle--error {
+  color: var(--destructive);
+}
+
+.app-sidebar-row > .app-sidebar-row-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: calc(4 * var(--ui-px));
+}
+
+.app-sidebar-row > .app-sidebar-row-shortcut {
+  flex-shrink: 0;
+  font-family: inherit;
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.app-sidebar-row > .app-sidebar-row-dot {
+  flex-shrink: 0;
+  width: calc(6 * var(--ui-px));
+  height: calc(6 * var(--ui-px));
+  border-radius: 50%;
+  background: var(--agent-presence);
+}
+
+.app-sidebar-row > .app-sidebar-row-dot--accent {
+  background: var(--ring);
+}
+
+.app-sidebar-row > .app-sidebar-row-dot--success {
+  background: var(--success);
+}
+
+.app-sidebar-row > .app-sidebar-row-dot--warning {
+  background: var(--warning);
+}
+
+.app-sidebar-row > .app-sidebar-row-dot--error {
+  background: var(--destructive);
+}
+
+.app-sidebar-row > .app-sidebar-row-dot--muted {
+  background: var(--muted-foreground);
+}
+
+@keyframes app-sidebar-row-dot-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+.app-sidebar-row > .app-sidebar-row-dot--pulse {
+  animation: app-sidebar-row-dot-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar-row > .app-sidebar-row-dot--pulse {
+    animation: none;
+  }
+}
+
+.app-sidebar-row-sr-desc[hidden] {
+  display: none;
+}
+
+/* Icon-rail mode: center the icon, keep text visually hidden for assistive
+ * tech, hide shortcut/trailing, and pin any status dot to the corner. */
+.app-sidebar-row--collapsed {
+  justify-content: center;
+  gap: 0;
+  min-height: calc(32 * var(--ui-px));
+  padding: calc(6 * var(--ui-px));
+}
+
+.app-sidebar-row--collapsed > .app-sidebar-row-copy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.app-sidebar-row--collapsed > .app-sidebar-row-shortcut,
+.app-sidebar-row--collapsed > .app-sidebar-row-trailing {
+  display: none;
+}
+
+.app-sidebar-row--collapsed > .app-sidebar-row-dot {
+  position: absolute;
+  top: calc(5 * var(--ui-px));
+  right: calc(5 * var(--ui-px));
 }

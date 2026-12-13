@@ -70,7 +70,7 @@ test('every zone on screen is a focus region', async () => {
             .sort(),
         ),
       )
-      .toEqual(['media', 'preview', 'timeline'])
+      .toEqual(['media', 'preview', 'sidebar', 'timeline'])
   } finally {
     await app.close()
   }

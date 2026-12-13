@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The new-brief popover: it opens on the anchor the session holds, Place
+// Editing's new-brief popover: it opens on the anchor the session holds, Place
 // writes the brief there and hands the anchor back, a refusal stays open with
-// its reason, and Esc closes the popover alone.
+// its reason, Esc closes the popover alone, and switching to Directing closes it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -12,6 +12,8 @@ import { selectBrief, selectedBriefId } from "../state/briefSelectionStore";
 import { setPlayheadTimeUs } from "../state/playheadStore";
 import { useProjectStore } from "../state/projectStore";
 import { screeningRange, setScreeningRange } from "../state/screeningRangeStore";
+import { setLayerSelection } from "../state/selectionStore";
+import type { LayerSummary, TrackSummary } from "../ipc";
 import { ROOT_ID, summaryFixture } from "../testing/summaryFixture";
 import type { BriefPlaceInput, BriefView } from "../../shared/brief";
 import { BriefComposer } from "./BriefComposer";
@@ -39,7 +41,7 @@ beforeEach(async () => {
   mocks.createBrief.mockImplementation(async (input: { text: string; place: BriefPlaceInput }) => written(input));
   act(() => {
     useProjectStore.getState().apply(summaryFixture({ root: { duration_us: 10_000_000 } }));
-    useShell.setState((s) => ({ doc: { ...s.doc, mode: "screening" } }));
+    useShell.setState((s) => ({ doc: { ...s.doc, mode: "editing" } }));
     setPlayheadTimeUs(0);
   });
 });
@@ -50,6 +52,7 @@ afterEach(() => {
     closeBriefComposer();
     clearPendingPoint();
     setScreeningRange(null);
+    setLayerSelection(null, []);
     selectBrief(null);
     useProjectStore.getState().apply(null);
   });
@@ -126,16 +129,17 @@ describe("the new-brief popover", () => {
     expect(useBriefAnchor.getState().pending).toBeNull();
   });
 
-  it("arms the player for a point it lacks, and Esc closes the popover and lowers it alone", async () => {
-    act(() => setScreeningRange(RANGE));
+  it("disables Point without a pending point in Editing, and Esc closes the popover while keeping pending point and range", async () => {
     open();
-    fireEvent.click(radio("Point"));
-    expect(useBriefAnchor.getState().armed).toBe(true);
-    expect((radio("Point")).textContent).toContain("Click the frame on the player to set the point.");
-    expect((screen.getByRole("button", { name: "Place" }) as HTMLButtonElement).disabled).toBe(true);
-    // The click on the frame lands while the popover stays open.
-    act(() => setPendingPoint({ composition_id: ROOT_ID, t_us: 0, x: 0.1, y: 0.1 }));
-    expect(useBriefAnchor.getState().armed).toBe(false);
+    expect(radio("Point").getAttribute("aria-disabled")).toBe("true");
+    expect(radio("Point").textContent).toContain("Alt-click the frame on the Directing player to set a point.");
+    act(() => closeBriefComposer());
+    act(() => {
+      setScreeningRange(RANGE);
+      setPendingPoint({ composition_id: ROOT_ID, t_us: 0, x: 0.1, y: 0.1 });
+      openBriefComposer();
+    });
+    expect(radio("Range").getAttribute("aria-checked")).toBe("true");
     fireEvent.keyDown(textBox(), { key: "Escape" });
     await waitFor(() => expect(useBriefComposer.getState().open).toBe(false));
     // One level: the point and the range the user set are still there.
@@ -143,12 +147,43 @@ describe("the new-brief popover", () => {
     expect(screeningRange()).toEqual(RANGE);
   });
 
-  it("lowers the anchor state it raised when it closes before the click", async () => {
-    open();
-    fireEvent.click(radio("Point"));
-    expect(useBriefAnchor.getState().armed).toBe(true);
-    fireEvent.keyDown(textBox(), { key: "Escape" });
+  it("opens on the requested Clip anchor and closes when switching to Directing", async () => {
+    const clip = {
+      id: "layer-1",
+      label: null,
+      t_start_us: 0,
+      t_end_us: 2_000_000,
+      kind: "Color",
+      color_hint: "",
+      enabled: true,
+      locked: false,
+      effects: [],
+      params: { kind: "Color" },
+    } as unknown as LayerSummary;
+    const track: TrackSummary = {
+      id: "track-v",
+      kind: "Video",
+      label: null,
+      enabled: true,
+      locked: false,
+      muted: false,
+      solo: false,
+      role: "a-roll",
+      transient: false,
+      layers: [clip],
+    };
+    act(() => {
+      useProjectStore.getState().apply(
+        summaryFixture({
+          root: { duration_us: 10_000_000, tracks: [track] },
+        }),
+      );
+      setLayerSelection("layer-1", ["layer-1"]);
+    });
+    render(<BriefComposer />);
+    act(() => openBriefComposer({ anchor: "clip" }));
+    expect(radio("Clip").getAttribute("aria-checked")).toBe("true");
+    act(() => useShell.setState((s) => ({ doc: { ...s.doc, mode: "screening" } })));
     await waitFor(() => expect(useBriefComposer.getState().open).toBe(false));
-    expect(useBriefAnchor.getState().armed).toBe(false);
   });
 });
