@@ -15,6 +15,7 @@
 //
 // Plan: docs/render.md
 
+import { onLutChange, syncLutMedia } from "./effects/filters/lutTextures";
 import { Application, Container } from "pixi.js";
 import { PreviewSyncTracker, type PreviewSyncSnapshot } from "./previewSync";
 import { observePreviewSubmit } from "./previewPresentation";
@@ -305,6 +306,9 @@ export class Compositor {
   /// sweep. Reset before the layer loop, read after it — same
   /// reset/accumulate/fire ownership split as `unsupportedMedia`.
   private sweepLateLayers = 0;
+
+  /// Repaints when a LUT table lands, so a grade shows without a seek.
+  private readonly stopLutWatch: () => void = onLutChange(() => this.scheduleRepaint());
 
   constructor(init: CompositorInit) {
     this.app = init.app;
@@ -624,6 +628,8 @@ export class Compositor {
     const prevProjectId = this.projectSummary?.project_id ?? null;
     this.projectSummary = summary;
     if (summary) this.loadPreviewFonts(summary);
+    // A LUT whose file was relinked or changed is read again.
+    if (summary) syncLutMedia(summary.media);
     const composition = compositionOrRoot(summary, openId) ?? EMPTY_COMPOSITION;
     const sameNode =
       composition.id === this.root.composition.id &&
@@ -914,6 +920,7 @@ export class Compositor {
   /// Release every sprite + decoder + the stage container. Does NOT
   /// touch the Application — the host owns its lifecycle.
   dispose(): void {
+    this.stopLutWatch();
     this.stopObservingSubmit?.();
     this.stopObservingSubmit = null;
     this.readOutputClock = null;

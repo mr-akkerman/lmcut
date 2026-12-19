@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto'
 import { captionLimits, craftRule, ruleThreshold, type CraftSeverity } from '../../shared/craft'
-import type { Animated, Composition, CompositionRefParams, Layer, MotifParams, Project, Rgba, TextParams } from '../state/model'
+import type { Animated, Composition, CompositionRefParams, Layer, MediaItem, MotifParams, Project, Rgba, TextParams } from '../state/model'
 import { canonicalString } from '../state/canonical'
 import type { MotifLookup, TasteView } from '../taste/view'
 import { BUILTIN_GRAPHIC_ROLES } from '../../shared/graphicRole'
@@ -218,6 +218,9 @@ export interface CheckOptions {
   fontAvailable?: (family: string) => boolean
   /** What `fontAvailable` answers from, hashed into the revision. */
   fontRevision?: string
+  /** Whether a pool item's file is there; a `lut` effect whose table is gone
+   *  is `lut-unavailable`. Without it only a missing or wrong item is. */
+  filePresent?: (item: MediaItem) => boolean
 }
 
 export function checkComposition(project: Project, compositionId: string, taste: TasteView | null, range?: [number, number], opts: CheckOptions = {}): CheckResult {
@@ -251,6 +254,8 @@ export function checkComposition(project: Project, compositionId: string, taste:
   // Families no source can draw, with the layers that name them: one finding
   // per family, however many captions share it.
   const unavailable = new Map<string, At[]>()
+  // LUT pool items no enabled `lut` effect can read, with the layers using them.
+  const lutsGone = new Map<string, At[]>()
   const walk = (c: Composition, cid: string, at: Place, window: [number, number] | null) => {
     if (visited.has(cid)) return
     visited.add(cid)
@@ -261,6 +266,11 @@ export function checkComposition(project: Project, compositionId: string, taste:
         // Inside a Group, only what its window shows.
         if (window && (l.t_end_us <= window[0] || l.t_start_us >= window[1])) continue
         const x: At = { l, at }
+        for (const e of l.effects ?? []) {
+          if (!e.enabled || e.kind !== 'lut' || !e.asset) continue
+          const item = project.media_pool[e.asset.media_id]
+          if (!item || item.kind !== 'Lut' || (opts.filePresent && !opts.filePresent(item))) lutsGone.set(e.asset.media_id, [...(lutsGone.get(e.asset.media_id) ?? []), x])
+        }
         const dur = (l.t_end_us - l.t_start_us) / 1e6
         const role = roleOf(l)
         if (role !== null && !known.has(role))
@@ -336,6 +346,12 @@ export function checkComposition(project: Project, compositionId: string, taste:
     }
   }
   walk(comp, compositionId, ROOT_PLACE, null)
+
+  for (const [id, xs] of lutsGone) {
+    const label = project.media_pool[id]?.label ?? project.media_pool[id]?.path_abs.split(/[\\/]/).pop() ?? id
+    add('lut-unavailable', xs, `LUT "${label}" cannot be read: its file is missing or the item is gone, so export refuses`,
+      'relink the LUT in the media pool (or import it again and update_effect the asset), or delete the lut effect')
+  }
 
   for (const [family, xs] of unavailable)
     add('font-unavailable', xs, `font "${family}" is not a core, project, library or installed font, so ${xs.length === 1 ? 'this layer renders' : `these ${xs.length} layers render`} in the fallback font`,

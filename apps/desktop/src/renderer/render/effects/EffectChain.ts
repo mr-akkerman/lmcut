@@ -45,7 +45,7 @@ export class EffectChain {
         // wins over the resolved track value for this frame only.
         paramSpec.apply(inst.filter, overrideFor(inst.id, key) ?? v);
       }
-      descriptor.frame?.(inst.filter, { effectId: inst.id, tInLayerUs });
+      descriptor.frame?.(inst.filter, { effectId: inst.id, tInLayerUs, asset: view.asset ?? null });
     }
     // Color-pick freeze: an override-disabled effect is excluded from THIS
     // frame's filter list but keeps its instance (no destroy/recompile churn).

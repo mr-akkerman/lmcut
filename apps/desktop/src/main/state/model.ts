@@ -300,6 +300,8 @@ export interface MediaMetadata {
   container_format?: string | null
   /** A `Font` item's faces, read from the file at import; absent for other kinds. */
   font?: MediaFontMetadata | null
+  /** A `Lut` item's table shape, parsed at import (ADR 0175); absent for other kinds. */
+  lut?: import('../../shared/look/cube').LutMeta | null
   [k: string]: unknown
 }
 export interface MediaItem {

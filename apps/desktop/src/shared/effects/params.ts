@@ -105,6 +105,8 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
   },
   pixelate: { size: { default: 1, range: [1, 200], step: 1 } },
   posterize: { levels: { default: 256, range: [2, 256], step: 1 } },
+  // The table is the effect's `asset` (a `Lut` pool item, ADR 0175).
+  lut: { intensity: { default: 100, range: [0, 100], step: 1 } },
   dither: {
     levels: { default: 8, range: [2, 64], step: 1 },
     amount: { default: 0, range: [0, 100], step: 1 },

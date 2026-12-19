@@ -592,6 +592,8 @@ export function TrackLane({
                 ? t("timeline.drop_cycle")
                 : visibleDropPreview.plan.validity === "font"
                   ? t("timeline.drop_font")
+                : visibleDropPreview.plan.validity === "lut"
+                  ? t("timeline.drop_lut")
                 : visibleDropPreview.plan.validity === "locked"
                   ? t("timeline.drop_locked", { defaultValue: "Locked" })
                   : t("timeline.drop_collision", { defaultValue: "Overlap" })}

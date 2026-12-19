@@ -1,6 +1,8 @@
 // Owns a file's path-to-pool lifecycle for UI imports and agent file references.
 // Reading media://{id} stays a separate, read-only operation.
 import { readFontPath, type FontFaceMeta, type FontFileRead } from '../fonts/fontFile'
+import { lutMetaOf, readLutPath, type LutFileRead } from '../luts/lutFile'
+import type { LutMeta } from '../../shared/look/cube'
 import type { ActorHandle } from './actor'
 import type { Actor } from './history'
 import type { MediaItem } from './model'
@@ -45,6 +47,12 @@ export type MediaImportDeps = {
   rasterizeSvg?: (p: string) => Promise<string>
   /** Reads a font file's faces; defaults to the file on disk. */
   readFont?: (p: string) => Promise<FontFileRead>
+  /** Reads and parses a `.cube` LUT; defaults to the file on disk. */
+  readLut?: (p: string) => Promise<LutFileRead>
+  /** Writes a file a tool generated (`create_lut`'s `.cube`) to the app's
+   *  cache under a content-hashed folder and returns its path, which is then
+   *  imported like any file. Absent: generated files are refused. */
+  stageGenerated?: (fileName: string, text: string) => Promise<string>
 }
 
 /** What a stat says about a path, in the three words `import_media` cares
@@ -78,6 +86,10 @@ export interface MediaImporter {
   /** Refuse a path `ensureImported` would refuse by name, before anything is
    *  read or written; answers the absolute path. */
   checkPath(asked: string, field?: string): string
+  /** Import text a tool generated as the file `fileName` (already a safe
+   *  name): staged by the host, then imported, copied and deduplicated as
+   *  `ensureImported` does any file. */
+  importGenerated(fileName: string, text: string, opts?: { by?: Actor }): Promise<ImportOutcome>
 }
 
 export function createMediaImporter(deps: MediaImportDeps): MediaImporter {
@@ -92,6 +104,11 @@ export function createMediaImporter(deps: MediaImportDeps): MediaImporter {
       return ensureImported(asked, deps, (command, args) => deps.actor.dispatch(command, args, by), inFlight, reserved)
     },
     checkPath(asked, field) { return checkImportPath(asked, deps, field) },
+    async importGenerated(fileName, text, { by } = {}) {
+      if (!deps.stageGenerated) throw new Error('this host cannot store generated files')
+      const staged = await deps.stageGenerated(fileName, text)
+      return ensureImported(staged, deps, (command, args) => deps.actor.dispatch(command, args, by), inFlight, reserved)
+    },
   }
 }
 
@@ -169,12 +186,24 @@ async function ensureImported(asked: string, deps: MediaImportDeps, write: Write
       font = read.font
       assertCurrent()
     }
+    // A LUT likewise (ADR 0175): over 8 MB, past 65³ or not a valid .cube is
+    // refused before anything is written.
+    let lut: LutMeta | null = null
+    if (/\.cube$/i.test(path)) {
+      let read: LutFileRead
+      try { read = await (deps.readLut ?? readLutPath)(path) }
+      catch (e) { throw new Error(`import_media: reading the LUT ${path} failed: ${errText(e)}. Nothing was imported`) }
+      if (!read.ok) throw new McpArgError(`path ${path}: ${read.message}. Nothing was imported`, 'path')
+      lut = lutMetaOf(read.lut)
+      assertCurrent()
+    }
     // Insert the probed item FIRST so the clip appears in the timeline
     // immediately. A probe that fails has written nothing; it says so.
     let item: MediaItem
     try { item = JSON.parse(await (trace ? deps.compute.probeMedia(path, trace.id) : deps.compute.probeMedia(path))) as MediaItem }
     catch (e) { throw new Error(`import_media: probing ${path} failed: ${errText(e)}. Nothing was imported`) }
     if (font) item = { ...item, metadata: { ...item.metadata, font } }
+    if (lut) item = { ...item, metadata: { ...item.metadata, lut } }
     assertCurrent()
     const hashSource = () => (trace ? deps.compute.hashMediaSource(path, trace.id) : deps.compute.hashMediaSource(path))
     const workspaceDir = deps.workspaceDir()

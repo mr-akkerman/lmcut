@@ -26,6 +26,7 @@ import { exportFrameCount } from "./frameGrid";
 import { ffprobeColorToWebCodecs } from "../decoder/ffprobeColorSpace";
 import { hwExportDecodeAllowed, type ExportDecodeRouting } from "../exportDecodeRouting";
 import { tenBitExportCapable } from "../exportSettings";
+import type { CubeLut } from "../../../shared/look/cube";
 import type {
   ExportEvent,
   ExportProjectSnapshot,
@@ -219,6 +220,17 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
     ...(await libraryFontSources(userFamilies, pooled)),
     ...Object.entries(osBytes).map(([family, bytes]) => ({ family, bytes })),
   ];
+  // The LUT tables, read now: the Worker has no IPC, and an export never
+  // draws a frame without its grade.
+  const luts: Record<string, CubeLut> = {};
+  for (const id of collectLutMediaIds(summary)) {
+    const lut = await window.api.lut.readPooled(id);
+    if (!lut) {
+      const label = summary.media.find((m) => m.id === id)?.label ?? id;
+      throw new Error(`LUT "${label}" cannot be read: its file is missing, changed or not a valid .cube. Relink it in the media pool or remove the LUT effect.`);
+    }
+    luts[id] = lut;
+  }
   init.signal?.throwIfAborted();
 
   // 4. Spawn the Worker. Vite resolves the URL at bundle time via
@@ -303,6 +315,7 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
         }
       : {}),
     fonts: fontBytes,
+    ...(Object.keys(luts).length > 0 ? { luts } : {}),
   };
 
   let framesEncoded = 0;
@@ -520,6 +533,16 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
     };
   });
   } finally { worker.terminate(); releaseResources(); }
+}
+
+/// The media ids of the LUTs the export's enabled `lut` effects read, on
+/// every layer the walk reaches (disabled layers and tracks draw nothing).
+export function collectLutMediaIds(summary: ProjectSummary): string[] {
+  const ids = new Set<string>();
+  forEachLayer(summary, summary.root_id, ({ layer }) => {
+    for (const e of layer.effects ?? []) if (e.enabled && e.kind === "lut" && e.asset) ids.add(e.asset.media_id);
+  });
+  return [...ids];
 }
 
 /// Collect distinct font_family strings from every Text layer the export can

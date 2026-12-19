@@ -394,9 +394,9 @@ conformance pass. Only 4K export could justify it; measure
 `worker/exportWorker.ts` receives a `start` request (`worker/protocol.ts`):
 an `OffscreenCanvas`, an `ExportProjectSnapshot`, `[startUs, endUs)`, the
 encoder config or native sink `pixFmt`, bit depth, the native-decode media
-set, `allowHwExportDecode` and the font bytes. It mounts a `Compositor` in
-export mode on the **root** composition, installs the fonts, awaits
-`preloadImages()`, and walks the output grid with the exact rational fps
+set, `allowHwExportDecode`, the font bytes and the parsed LUT tables. It
+mounts a `Compositor` in export mode on the **root** composition, installs the
+fonts, makes every LUT a texture, awaits `preloadImages()`, and walks the output grid with the exact rational fps
 (`worker/frameGrid.ts`) so trims and 29.97-style rates neither drift nor
 over-count. Motif frames arrive as bounded
 `motif:frame` packets from the renderer and are credited back after use.
@@ -522,6 +522,24 @@ fixes rate control, so bit-depth/CRF/preset/GOP controls are hidden.
 
 Guard: `e2e/electron/export_codecs.spec.ts` (AV1/HEVC, 10-bit HEVC step
 counts above the 8-bit ceiling, pinned-native H.264 tags, ProRes, DNxHR).
+
+### LUT tables
+
+A `lut` effect (ADR 0175) reads its table by media id from
+`effects/filters/lutTextures.ts`; the renderer never names a path. In preview
+the loader is main's parsed copy of the pooled file (`lut:readPooled`), the
+effect draws as a pass-through until the table lands, and the Compositor
+repaints when it does; `syncLutMedia` drops a table whose item moved, changed
+or left the pool. A table is an `rgba16float` texture: a 3D LUT is its slices
+tiled into an atlas (`cubeAtlas`) read trilinearly (bilinear inside a slice,
+mixed across the two nearest slices), a 1D LUT is one row; `DOMAIN_MIN/MAX`
+map the input first, and `intensity` mixes the graded colour with the source,
+on unpremultiplied colour. Export has no IPC in its Worker, so `runExport`
+reads every table the export's enabled `lut` effects use on the main thread
+and sends them in the `start` request; one that cannot be read fails the
+export before the Worker starts, and the Worker makes all of them textures
+before its first frame. The pool card of a LUT is a swatch graded through the
+table on the CPU (`lutSwatch`).
 
 ## Preview canvas
 

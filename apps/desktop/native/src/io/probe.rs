@@ -71,6 +71,9 @@ pub fn hash_and_stat_scoped(
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn probe_metadata(path: &Path) -> MediaMetadata {
+    if is_lut_path(path) {
+        return MediaMetadata::default();
+    }
     if !ffprobe_is_installed() {
         warn!(
             "ffprobe not installed; importing {} without metadata",
@@ -123,7 +126,7 @@ pub async fn probe_metadata_scoped(
     path: &Path,
     cache: &crate::cache::CacheLayout,
 ) -> Result<MediaMetadata> {
-    if !ffprobe_is_installed() || is_font_path(path) {
+    if !ffprobe_is_installed() || is_font_path(path) || is_lut_path(path) {
         return Ok(MediaMetadata::default());
     }
     let mut command = FfmpegCommand::ffprobe(Bound::Timeout(PROBE_TIMEOUT));
@@ -267,9 +270,20 @@ pub fn is_font_path(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf"))
 }
 
+/// A `.cube` colour lookup table by extension (ADR 0175). Text, not media:
+/// never probed, its shape comes from the TS host's parse at import.
+pub fn is_lut_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("cube"))
+}
+
 pub fn detect_kind(path: &Path, metadata: &MediaMetadata) -> MediaKind {
     if is_font_path(path) {
         return MediaKind::Font;
+    }
+    if is_lut_path(path) {
+        return MediaKind::Lut;
     }
     if let Some(v) = &metadata.video {
         let codec = v.codec.as_str();
@@ -573,6 +587,7 @@ impl RawProbe {
             audio,
             container_format,
             font: None,
+            lut: None,
         }
     }
 }
@@ -1066,6 +1081,8 @@ mod tests {
             ("/x/a.vtt", MediaKind::Subtitle),
             ("/x/a.ttf", MediaKind::Font),
             ("/x/a.OTF", MediaKind::Font),
+            ("/x/a.cube", MediaKind::Lut),
+            ("/x/a.CUBE", MediaKind::Lut),
             ("/x/a.woff2", MediaKind::Video),
             ("/x/a.unknown-ext", MediaKind::Video),
             ("/x/no-extension", MediaKind::Video),

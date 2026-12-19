@@ -94,6 +94,8 @@ export interface TsActorHostDeps {
   fileKey?: HybridDeps['fileKey']
   /** Draws an imported SVG to a PNG (svgRaster.ts). Optional → SVGs are refused. */
   rasterizeSvg?: HybridDeps['rasterizeSvg']
+  /** Stores a generated file (`create_lut`) for import. Optional → refused. */
+  stageGenerated?: HybridDeps['stageGenerated']
   /** Current workspace directory (cached from backend). Null before first open/newWorkspace. */
   workspaceDir: () => string | null
   /** Emit a diagnostic LogBus pin-row via the Rust log surface.
@@ -450,6 +452,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     realPath: deps.realPath,
     fileKey: deps.fileKey,
     rasterizeSvg: deps.rasterizeSvg,
+    stageGenerated: deps.stageGenerated,
     snapshotComposition: () => rootComposition(actor.snapshot()),
   }
   const mediaImporter = createMediaImporter(hybridDeps)

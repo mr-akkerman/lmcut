@@ -740,3 +740,57 @@ test('looks: analyze_look measures a grade, render_frames compares it before | a
   await mcp.close()
   await app.close()
 })
+
+test('luts: create_lut + a lut effect grade the preview and the export path; an in-use LUT refuses deletion', async () => {
+  test.skip(
+    process.env.LMCUT_E2E_NO_EXPORT === '1',
+    'pixel sampling and render_frames need a real GPU not on headless CI; verified locally',
+  )
+  test.setTimeout(150_000)
+  const { app, page } = await launchApp()
+  const parent = tmpDir('lmcut-lut-smoke-')
+  await newProject(page, { parentFolder: parent, name: 'lut-smoke', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
+  const track = await invokeCmd<string>(page, 'add_track', {})
+  const layerId = await invokeCmd<string>(page, 'add_color_layer', { trackId: track, color: { r: 200, g: 100, b: 50, a: 255 }, tStartUs: 0, durationUs: 2_000_000 })
+  const info = (await page.evaluate(() => (window as any).api.mcp.getInfo())) as McpInfo
+  const mcp = await connectMcp(info)
+  const json = (r: { content: unknown }) => JSON.parse((r.content as Array<{ type: string; text?: string }>).at(-1)!.text!) as any
+
+  // An inverting 17³ table, written as text: red fastest, as .cube orders it.
+  const n = 17
+  const rows: string[] = []
+  for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++)
+    rows.push([r, g, b].map((v) => (1 - v / (n - 1)).toFixed(6)).join(' '))
+  const madeRes = await mcp.callTool({ name: 'create_lut', arguments: { cube_text: `TITLE "Invert"\nLUT_3D_SIZE ${n}\n${rows.join('\n')}\n`, name: 'Invert' } })
+  const made = json(madeRes)
+  expect(made.kind).toBe('Lut')
+  const lutId = made.media_id as string
+  expect(lutId).toMatch(/[0-9a-f-]{36}/)
+
+  const before = await sampleAt(page, 500_000, 320, 180)
+  expect(before.r).toBeGreaterThan(190)
+  await mcp.callTool({ name: 'add_effect', arguments: { layer_id: layerId, kind: 'lut', asset: { media_id: lutId } } })
+  // The table loads over IPC; the effect is a pass-through until it lands.
+  let graded = await sampleAt(page, 500_000, 320, 180)
+  {
+    const deadline = Date.now() + 8_000
+    while (graded.r > 80 && Date.now() < deadline) { await page.waitForTimeout(400); graded = await sampleAt(page, 500_000, 320, 180) }
+  }
+  console.log('LUT_SMOKE preview rgb =', graded.r, graded.g, graded.b)
+  expect(Math.abs(graded.r - 55)).toBeLessThanOrEqual(6)
+  expect(Math.abs(graded.g - 155)).toBeLessThanOrEqual(6)
+  expect(Math.abs(graded.b - 205)).toBeLessThanOrEqual(6)
+
+  // The export Worker draws it too: the graded frame's luma moves past the ungraded one.
+  const withLut = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000] } }))
+  const without = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000], without: ['effects'] } }))
+  console.log('LUT_SMOKE export luma graded/ungraded =', withLut.frames[0].luma.p50, without.frames[0].luma.p50)
+  expect(withLut.frames[0].luma.p50).toBeGreaterThan(without.frames[0].luma.p50 + 0.04)
+
+  // In use: deletion refuses, naming the effect.
+  const del = await mcp.callTool({ name: 'delete_media', arguments: { media_id: lutId } })
+  expect(del.isError).toBe(true)
+  expect(JSON.stringify(del.content)).toMatch(/is read by 1 effect.*Nothing was removed/)
+  await mcp.close()
+  await app.close()
+})

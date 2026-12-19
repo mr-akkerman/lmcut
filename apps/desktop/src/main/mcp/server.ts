@@ -698,6 +698,13 @@ async function dispatchTool(
         for (const p of paths) media.push(importRecord(await tsHost.mediaImporter.ensureImported(p, { by }), tsHost.actor.snapshot()))
         return toolRecord({ media }) as unknown as ServerResult
       }
+      // A LUT from text (ADR 0175): checked by parseDedicated above, staged
+      // under a safe name, then imported like any file.
+      if (name === 'create_lut') {
+        const a = mcpDef(name).parseDedicated!(args) as { cube_text: string; name: string }
+        const outcome = await tsHost.mediaImporter.importGenerated(`${a.name}.cube`, a.cube_text, { by })
+        return toolRecord(importRecord(outcome, tsHost.actor.snapshot())) as unknown as ServerResult
+      }
       // Native-compute → TS-write.
       const hybridActor = tsHost.hybridDeps.actor
       const deps = { ...tsHost.hybridDeps, actor: { ...hybridActor, dispatch: (c: string, a: Record<string, unknown>) => hybridActor.dispatch(c, a, by) } }

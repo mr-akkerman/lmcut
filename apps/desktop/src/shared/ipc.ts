@@ -529,6 +529,12 @@ export interface LmcutApi {
      *  item is gone, not a font, or its file is missing or no longer a font. */
     readPooled(mediaId: string): Promise<Uint8Array | null>
   }
+  lut: {
+    /** A project LUT (a `Lut` pool item, by media id) parsed by main; null
+     *  when the item is gone, not a LUT, or its file is missing or no longer
+     *  a valid .cube (ADR 0175). */
+    readPooled(mediaId: string): Promise<import('./look/cube').CubeLut | null>
+  }
   /// Native GPU-decode preview (Windows). Session commands only — per-frame
   /// `ImageBitmap`s do NOT travel over this bridge (a MessagePort/frame can't
   /// cross contextBridge). Instead `requestPort(streamId)` hands a MessagePort to

@@ -108,7 +108,9 @@ describe("ru-RU locale", () => {
     // Colour model name.
     "effects.hsl.name",
     // Colour lookup table: graders call it a LUT in Russian too.
+    "effects.lut.name",
     "kinds.lut",
+    "effects.lut_table",
     // Axis letters.
     "property_panel.x",
     "property_panel.y",

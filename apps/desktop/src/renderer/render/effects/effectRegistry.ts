@@ -12,6 +12,8 @@ import { BlurFilter, ColorMatrixFilter, type Filter } from "pixi.js";
 import type { AudioEffectRegion } from "../../../shared/audioEffects/catalog";
 import { ChromaKeyFilter, type ChromaParamName } from "./filters/ChromaKeyFilter";
 import { SharpenFilter } from "./filters/SharpenFilter";
+import { LutFilter } from "./filters/LutFilter";
+import { lutTexture } from "./filters/lutTextures";
 import { HighlightsFilter } from "./filters/HighlightsFilter";
 import { ShaderOpFilter } from "./filters/shaderOps/ShaderOpFilter";
 import { BloomFilter } from "./filters/BloomFilter";
@@ -84,6 +86,8 @@ export interface UiEffectDescriptor {
 export interface EffectFrameContext {
   effectId: string;
   tInLayerUs: number;
+  /// The effect's file (schema 6): the `lut` kind's table.
+  asset?: { media_id: string } | null;
 }
 
 export interface EffectDescriptor extends UiEffectDescriptor {
@@ -260,6 +264,22 @@ const REGISTRY: Record<string, EffectDescriptor> = {
     colorspace: "display-gamma",
   },
   ...Object.fromEntries(Object.keys(SHADER_OPS).map((kind) => [kind, shaderOpEffect(kind)])),
+  lut: {
+    kind: "lut",
+    nameI18nKey: "effects.lut.name",
+    category: "color",
+    create: () => new LutFilter(),
+    params: {
+      intensity: {
+        ...VISUAL_EFFECT_PARAMS.lut!.intensity!,
+        apply: (f, v) => (f as LutFilter).setIntensity(v),
+      },
+    },
+    // The table by media id; until it lands the layer passes through.
+    frame: (f, ctx) => (f as LutFilter).setTable(ctx.asset ? lutTexture(ctx.asset.media_id) : null),
+    fidelity: "f16-verified",
+    colorspace: "display-gamma",
+  },
   glow: bloomEffect("glow", [1, 1, 1]),
   halation: bloomEffect("halation", [1, 0.3, 0.1]),
 };

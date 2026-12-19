@@ -355,7 +355,9 @@ export function DropStrip({
   const refusalLabel = mediaRefused
     ? visibleDropPreview?.plan.validity === "font"
       ? t("timeline.drop_font")
-      : t("timeline.drop_cycle")
+      : visibleDropPreview?.plan.validity === "lut"
+        ? t("timeline.drop_lut")
+        : t("timeline.drop_cycle")
     : clipValidity === "collision"
       ? t("timeline.drop_collision", { defaultValue: "Overlap" })
       : lockRefused

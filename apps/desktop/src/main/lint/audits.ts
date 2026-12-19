@@ -35,7 +35,10 @@ export class AuditStore {
   constructor(private readonly motif?: MotifLookup, private readonly fonts?: FontFacts) {}
 
   private fontRevision(p: Project): string | undefined {
-    return this.fonts ? fontRevision(p, this.fonts.installed(), this.fonts.present) : undefined
+    if (!this.fonts) return undefined
+    // LUT files come and go outside the project too (lut-unavailable).
+    const luts = Object.values(p.media_pool).filter((m) => m.kind === 'Lut' && this.fonts!.present(m)).map((m) => m.id).sort()
+    return `${fontRevision(p, this.fonts.installed(), this.fonts.present)}\0luts\0${luts.join('\0')}`
   }
 
   /** Forget everything when the project changes underneath. */
@@ -49,7 +52,7 @@ export class AuditStore {
     this.scope(p)
     const fonts = this.fonts
     const fontAvailable = fonts ? fontAvailability(p, fonts.installed(), fonts.present) : undefined
-    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif, fontAvailable, fontRevision: this.fontRevision(p) })
+    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif, fontAvailable, fontRevision: this.fontRevision(p), ...(fonts ? { filePresent: fonts.present } : {}) })
     this.last.set(compositionId, full)
     if (!range) return full
     const findings = full.findings.filter((f: Finding) => f.range[0] < range[1] && f.range[1] > range[0])

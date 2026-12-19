@@ -72,6 +72,7 @@ function postChunk(data: Uint8Array): Promise<void> {
 
 const resourceWaiters = new Map<string, { resolve(): void; reject(error: Error): void }>();
 import { installWorkerResourceClient } from '../resourceClient';
+import { ensureLutTextures, setLutLoader } from "../effects/filters/lutTextures";
 installWorkerResourceClient(async (memoryMiB, threads) => {
   const id = crypto.randomUUID();
   await new Promise<void>((resolve, reject) => {
@@ -137,6 +138,12 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
     (self as unknown as { fonts: FontFaceSet }).fonts,
     req.fonts,
   );
+  // The LUT tables the main thread read for this export (no IPC here);
+  // every one is a texture before the first frame.
+  const luts = req.luts ?? {};
+  setLutLoader(async (id) => luts[id] ?? null);
+  const missingLuts = await ensureLutTextures(Object.keys(luts));
+  if (missingLuts.length > 0) throw new Error(`LUT ${missingLuts.join(", ")} could not be prepared for export`);
   // 1. PixiJS Application against the transferred OffscreenCanvas.
   // Any native-sink export (8-bit or 10-bit) needs WebGL2 — the pack shaders
   // (PackYuv420p10 / PackYuvPlanar) need a GL renderer, and 10-bit additionally

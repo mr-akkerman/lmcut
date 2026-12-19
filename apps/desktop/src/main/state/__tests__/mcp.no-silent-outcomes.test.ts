@@ -306,6 +306,8 @@ const CASES: Record<string, Case> = {
 /** Tools, or `tool.field` probes, that cannot be probed on this fixture, with
  *  the reason. Keep each one honest: where the behaviour is pinned instead. */
 const EXCEPTIONS: Record<string, string> = {
+  'add_effect.asset': 'needs a Lut item in the pool; main/luts/lutEffect.test.ts covers the asset write and its refusals',
+  'update_effect.patch.asset': 'needs a Lut item in the pool; main/luts/lutEffect.test.ts covers swapping the table',
   restyle_to_taste: 'needs the app host\'s project style (project://taste); mcp.taste-defaults.test.ts covers its scopes',
   synthesize_speech: 'needs a TTS engine; every field is checked by the Rust parser and covered in native tts tests',
   apply_subtitles: 'parses a subtitle document through native compute (hybrids.test.ts)',

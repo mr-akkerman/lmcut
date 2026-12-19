@@ -212,6 +212,11 @@ const api: LmcutApi = {
     readPooled: (mediaId: string): Promise<Uint8Array | null> =>
       ipcRenderer.invoke('font:readPooled', { mediaId }) as Promise<Uint8Array | null>,
   },
+  lut: {
+    /** A project LUT parsed by main, named by its media id (ADR 0175). */
+    readPooled: (mediaId: string): Promise<import('../shared/look/cube').CubeLut | null> =>
+      ipcRenderer.invoke('lut:readPooled', { mediaId }) as Promise<import('../shared/look/cube').CubeLut | null>,
+  },
 
   // Event subscription: main relays core events via webContents.send →
   // `evt:<event>` → here.

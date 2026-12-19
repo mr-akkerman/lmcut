@@ -411,7 +411,10 @@ One line per tool with a near neighbour: why both exist (convention 6).
 - `ungroup_layer` vs `delete_composition`: dissolves a plain Group layer into
   its members vs removes a composition nothing places.
 - `delete_media` vs `delete_layers`: removes a pool item (`force` cascades to
-  its layers) vs removes placed layers, leaving the pool.
+  its layers; for a LUT, to the effects and look templates reading it) vs
+  removes placed layers, leaving the pool.
+- `import_media` of a `.cube` vs `create_lut`: a LUT file on disk vs one an
+  agent writes as text; both answer a `Lut` media record.
 - `update_marker` vs `set_marker_anchor`: a marker's time, range, label, note,
   colour vs whether it follows a clip.
 - `add_marker` vs `create_tacks`: the user's saved content, only when asked vs
@@ -571,8 +574,16 @@ read from the file — WOFF / WOFF2, collections, files over 32 MB and files
 naming no usable family are refused before anything is written, and a Font
 item placed as a layer is refused with the family to set instead
 ([captions.md § Fonts](captions.md#fonts)); `.svg` is rasterised once to a
-2048-px PNG), `delete_media` (`force` cascades like
-`delete_layers`), `add_track`, `delete_track` (A/B roll protected),
+2048-px PNG; a `.cube` becomes a `Lut` item whose record carries
+`lut: { dims, size, title }` — over 8 MB, past 65³ / 4096 points, or not a
+valid table is refused before anything is written, and a Lut placed as a layer
+is refused, ADR 0175), `create_lut { cube_text, name }` (the same checks on
+text, before any write; `name` reduced to a safe file stem; staged and
+imported like a file, so the same text answers the same item), `delete_media`
+(`force` cascades like `delete_layers`; a LUT read by effects or look
+templates refuses with `MediaInUse { referenced_by, effects, looks }`, and
+`force` removes those effects and templates, never their layers or looks),
+`add_track`, `delete_track` (A/B roll protected),
 `rename_track`, `move_track` (refuses the reserved A roll / B roll —
 `TrackReserved`, they keep their place as `restack_layer` keeps them — and a
 track holding a locked layer, `LayerLocked`), `set_track_flags`
@@ -733,11 +744,13 @@ timeline-absolute times.
 
 Effects (visual kinds are realtime Pixi filters on the five visual kinds;
 `audio.*` kinds are offline bakes on Audio layers, ADR 0027 / ADR 0063):
-`add_effect { kind, params? }` (unknown kinds refused; the kind must match the
+`add_effect { kind, params?, asset? }` (unknown kinds refused; the kind must match the
 layer kind, `EffectKindNotApplicable`; `params` sets values at creation, so one
-call adds a working effect), `update_effect { patch: { enabled?, params? } }`
+call adds a working effect; kind `lut` requires `asset: { media_id }` naming a
+`Lut` item, and no other kind takes one), `update_effect { patch: { enabled?, params?, asset? } }`
 (params as plain numbers, `{ "strength": 8 }`; `null` unsets a key; a value
-written to a keyframed param replaces its keys), `move_effect`,
+written to a keyframed param replaces its keys; `asset` swaps a `lut` effect's
+table and cannot be cleared), `move_effect`,
 `delete_effect`. Param values are numbers in the catalog's ranges
 (`effects://catalog`), and an unset param IS its catalog default
 (`src/shared/effects/params.ts`): the effect record answers it, and a visual
@@ -1218,7 +1231,9 @@ confirm. Only rules with a right answer: `undeclared-role`, `text-offscreen`
 (hard); `title-hold`, `lower-third-hold`, `text-pops`, `title-safe`,
 `motif-off-frame`, `captions-covered`, `caption-line-length`, `caption-lines`,
 `caption-cue-min`, `caption-cue-max`, `short-clip`, `font-unavailable`,
-`role-inconsistency` (warning); `token-drift` (review). `font-unavailable` is
+`role-inconsistency` (warning); `token-drift` (review); `lut-unavailable`
+(hard) is an enabled `lut` effect whose LUT item is gone, not a LUT, or (with
+the host's file check) missing on disk, one finding per LUT listing its layers. `font-unavailable` is
 one finding per family chain that no source draws — not core, a project font, the
 library, a CSS generic family (`sans-serif`) or (once this machine is scanned) installed — listing every layer
 naming it; importing a project font makes the audit stale. `motif-off-frame` is a Motif canvas

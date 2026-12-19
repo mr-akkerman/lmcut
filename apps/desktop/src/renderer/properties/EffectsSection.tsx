@@ -41,6 +41,8 @@ import { AudioRegionRow } from "./AudioRegionRow";
 import { EffectParamFields } from "./EffectParamField";
 import { EffectPicker } from "./EffectPicker";
 import { AppIcon } from "@/components/AppIcon";
+import { AppSelect } from "../components/AppSelect";
+import { useProjectStore } from "../state/projectStore";
 
 interface Props {
   layer: LayerSummary;
@@ -388,6 +390,10 @@ function EffectRow({
               </div>
             </div>
           ))}
+          {effect.kind === "lut" && (
+            <LutTableRow index={index} disabled={readOnly} assetId={effect.asset?.media_id ?? null}
+              onPick={(mediaId) => run(() => updateEffect(layer.id, effect.id, { asset: { media_id: mediaId } }))()} />
+          )}
           <EffectParamFields
             layer={layer}
             effect={effect}
@@ -407,6 +413,35 @@ function EffectRow({
         </EditControls>
       )}
       {err && <p className="settings-error">{err}</p>}
+    </div>
+  );
+}
+
+/// A `lut` effect's table (ADR 0175): one of the pool's LUT items, written as
+/// the effect's `asset`. With none imported, the row says how to get one.
+function LutTableRow({ index, assetId, disabled, onPick }: { index: number; assetId: string | null; disabled: boolean; onPick: (mediaId: string) => void }) {
+  const { t } = useTranslation();
+  const mediaById = useProjectStore((s) => s.mediaById);
+  const luts = [...mediaById.values()].filter((m) => m.kind === "Lut");
+  return (
+    <div className="prop-field" data-testid={`effect-lut-${index}`}>
+      <span className="prop-field-label">{t("effects.lut_table")}</span>
+      <div className="prop-field-control">
+        {luts.length === 0 ? (
+          <span className="text-xs text-muted-foreground">{t("effects.lut_none")}</span>
+        ) : (
+          <AppSelect
+            value={assetId ?? ""}
+            disabled={disabled}
+            ariaLabel={t("effects.lut_table")}
+            onValueChange={(v) => { if (v) onPick(v); }}
+            options={[
+              ...(assetId === null ? [{ value: "", label: t("effects.lut_choose"), disabled: true }] : []),
+              ...luts.map((m) => ({ value: m.id, label: m.label })),
+            ]}
+          />
+        )}
+      </div>
     </div>
   );
 }

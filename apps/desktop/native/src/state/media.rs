@@ -75,6 +75,11 @@ pub struct MediaMetadata {
     /// import (`main/fonts/fontFile.ts`); `None` for every other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<FontMeta>,
+    /// A `Lut` item's table shape (`dims`, `size`, `title`), parsed by the TS
+    /// host at import (`shared/look/cube.ts`, ADR 0175). Opaque here: the
+    /// native side never reads a LUT. `None` for every other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lut: Option<serde_json::Value>,
 }
 
 /// What a font file draws: its family name, the weights it covers without

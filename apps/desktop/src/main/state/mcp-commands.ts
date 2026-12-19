@@ -1,4 +1,5 @@
 import { RESTYLE_GROUPS } from './mutations/restyleTaste'
+import { checkCubeText, lutFileStem } from '../luts/createLut'
 import { CORRECTION_SCRIPT_MAX } from '../../shared/textCorrectionRequest'
 import { pauseAmpFromDb } from '../../shared/pauseLevel'
 import { TEXT_INTROS, TEXT_OUTROS } from '../../shared/textAnimation'
@@ -704,17 +705,32 @@ export function parseAddEffectParams(v: unknown, kind: string): Record<string, A
 export function parseEffectPatch(v: unknown): EffectPatch {
   const o = parseObj(v, 'patch')
   for (const k of Object.keys(o)) {
-    if (k !== 'enabled' && k !== 'params')
-      throw new McpArgError(`invalid patch: unknown key '${k}' — expected { enabled?: boolean, params?: { "<param>": <number> | null } }`, 'patch')
+    if (k !== 'enabled' && k !== 'params' && k !== 'asset')
+      throw new McpArgError(`invalid patch: unknown key '${k}' — expected { enabled?: boolean, params?: { "<param>": <number> | null }, asset?: { media_id } }`, 'patch')
   }
-  if (o.enabled === undefined && o.params === undefined) throw new McpArgError('patch names no field; update_effect writes enabled, params', 'patch')
+  if (o.enabled === undefined && o.params === undefined && o.asset === undefined) throw new McpArgError('patch names no field; update_effect writes enabled, params, asset', 'patch')
   const out: EffectPatch = {}
   if (o.enabled !== undefined) {
     if (typeof o.enabled !== 'boolean') throw new McpArgError(`invalid patch: enabled must be a boolean, got ${describeValue(o.enabled)}`, 'patch.enabled')
     out.enabled = o.enabled
   }
   if (o.params !== undefined) out.params = staticEffectParams(parseEffectParamValues(o.params, 'patch.params', true))
+  if (o.asset !== undefined) {
+    // A lut effect always reads a table: swap it, never clear it.
+    if (o.asset === null) throw new McpArgError('invalid patch: asset cannot be cleared; send another { media_id }, or delete_effect', 'patch.asset')
+    out.asset = parseEffectAsset(o.asset, 'patch.asset')
+  }
   return out
+}
+
+/** The file an effect reads (ADR 0175), as `{ media_id }` and nothing else. */
+const ASSET_SCHEMA = { type: 'object', description: 'The file the effect reads: kind lut needs { media_id } of a Lut item (import_media a .cube, or create_lut).', properties: { media_id: { type: 'string', description: 'A Lut media id from project://media.' } }, required: ['media_id'], additionalProperties: false } as const
+
+export function parseEffectAsset(v: unknown, field: string): { media_id: string } | undefined {
+  if (v === undefined) return undefined
+  const o = parseObj(v, field)
+  for (const k of Object.keys(o)) if (k !== 'media_id') throw new McpArgError(`invalid ${field}: unknown key '${k}' — expected { media_id }`, field)
+  return { media_id: parseUuid(o.media_id, `${field}.media_id`) }
 }
 
 /** Strict update_marker patch — same lie-prevention as parseEffectPatch.
@@ -1116,6 +1132,12 @@ function commandErrorArm(e: CommandError, tool?: string): McpToolErrorJson {
     return { code: 'invalid_params', message: `layer ${e.layer} cannot be trimmed to ${e.new_t} µs: it spans [${e.cur_start}, ${e.cur_end}) µs${bound}. Nothing was changed; a trim is never clamped — send a time inside the window, or split_layer / delete_layers for a cut.`, data: {
       error: 'TrimEdgeOutOfRange', layer: e.layer, requested_us: e.new_t, span_us: [e.cur_start, e.cur_end],
       ...(e.window ? { window_us: [e.window.lo, e.window.hi] } : {}),
+    } }
+  }
+  if (e.error === 'MediaInUse' && (e.effects || e.looks)) {
+    const looks = e.looks ?? []
+    return { code: 'invalid_params', message: `LUT ${e.media} is read by ${e.effects?.length ?? 0} effect(s) on layer(s) ${e.referenced_by.join(', ') || '(none)'}${looks.length ? ` and by the look(s) ${looks.join(', ')}` : ''}. Nothing was removed. delete_media { media_id, force: true } removes those effects and look templates (the layers and looks stay), or delete_effect them first and retry.`, data: {
+      error: 'MediaInUse', media: e.media, referenced_by: e.referenced_by, effects: e.effects ?? [], looks,
     } }
   }
   if (e.error === 'MediaInUse') {
@@ -1995,12 +2017,15 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       kind: { type: 'string', enum: [...EFFECT_KINDS], description: 'Catalog key: visual kinds on visual layers, audio.* on Audio layers.' },
       layer_id: LAYER_ID_SCHEMA,
       params: { type: 'object', description: 'Initial values, param key → number, each within its catalog range, e.g. {"amount": -20}. Omitted keys take the catalog default.', additionalProperties: { type: 'number', description: 'A static value.' } },
+      asset: ASSET_SCHEMA,
     }, required: ['kind', 'layer_id'] },
     parseArgs: (a) => {
-      refuseUnknownArgs(a, ['layer_id', 'kind', 'params'], 'add_effect')
+      refuseUnknownArgs(a, ['layer_id', 'kind', 'params', 'asset'], 'add_effect')
       const kind = parseEffectKind(a.kind)
       const params = parseAddEffectParams(a.params, kind)
-      return { op: 'add_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), kind, ...(params ? { params } : {}) } }
+      const asset = parseEffectAsset(a.asset, 'asset')
+      if (kind === 'lut' && !asset) throw new McpArgError('add_effect kind lut needs asset { media_id } naming a Lut item (import_media a .cube, or create_lut)', 'asset')
+      return { op: 'add_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), kind, ...(params ? { params } : {}), ...(asset ? { asset } : {}) } }
     } },
   { name: 'update_effect', exec: 'table', annotations: ANN_SET,
     description: "Update an effect: patch is `{ enabled?, params? }`, at least one; params merge key by key as plain numbers, `null` unsetting a key back to its catalog default. A value written to a keyframed param replaces its keys; animate with set_keyframe on `effects[<effect_id>].params[<key>]`. Unknown keys and out-of-range values are refused, never partially applied. Returns the effect record.",
@@ -2010,6 +2035,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       properties: {
         enabled: { type: 'boolean', description: 'false bypasses the effect, true applies it.' },
         params: { type: 'object', description: 'Param key → number, or null to unset it, e.g. {"strength": 8}.', additionalProperties: { type: ['number', 'null'], description: 'A static value, or null for the catalog default.' } },
+        asset: ASSET_SCHEMA,
       },
     } }, required: ['effect_id', 'layer_id', 'patch'] },
     parseArgs: (a) => ({ op: 'update_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), effect: parseUuid(a.effect_id, 'effect_id'), patch: parseEffectPatch(a.patch) } }) },
@@ -2140,7 +2166,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
     } },
   // ── table-exec: media ────────────────────────────────────────────────────
   { name: 'delete_media', exec: 'table', annotations: ANN_DESTRUCTIVE,
-    description: "Remove a media item. Rejects if any layer references it unless force=true. With force=true, also deletes the referencing layers in one atomic commit, exactly as delete_layers would: their links dissolve below two members, a transient lane they empty is pruned, a locked lane refuses as TrackLocked. Unrecorded when nothing used it; the forced cascade records.",
+    description: "Remove a media item. Rejects if any layer references it unless force=true (a LUT: any effect or look template reading it; force removes those effects and templates, never their layers or looks). With force=true, also deletes the referencing layers in one atomic commit, exactly as delete_layers would: their links dissolve below two members, a transient lane they empty is pruned, a locked lane refuses as TrackLocked. Unrecorded when nothing used it; the forced cascade records.",
     inputSchema: { type: 'object', properties: { media_id: ID_SCHEMA('Media'), force: { type: 'boolean', description: 'Also delete the layers that use it (their links and emptied lanes go too). Default false: media in use refuses.' } }, required: ['media_id'] },
     parseArgs: (a) => ({ op: 'remove_media', args: { media: parseUuid(a.media_id, 'media_id'), force: parseBoolOpt(a.force, 'force', false) } }) },
   // ── table-exec: history ──────────────────────────────────────────────────
@@ -2583,6 +2609,20 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       const t = parseNumOpt(a.t_start_us, 't_start_us') ?? 0
       if (!Number.isInteger(t) || t < 0) throw new McpArgError(`t_start_us must be a non-negative integer, got ${String(a.t_start_us)}`, 't_start_us')
       return { media: parseUuid(a.media_id, 'media_id'), t_start_us: t, composition_id: parseCompositionIdOpt(a.composition_id) }
+    } },
+  { name: 'create_lut', exec: 'dedicated', annotations: ANN_WRITE,
+    description: "Make a LUT media item from .cube text (3D up to 65³ or 1D up to 4096, at most 8 MB; DOMAIN_MIN/MAX honoured), copied into the project like an import; the same text answers the same item. Returns the media record (`media_id`, kind Lut). Apply it with add_effect { kind: lut, asset: { media_id } }; a .cube file on disk: import_media.",
+    inputSchema: { type: 'object', properties: {
+      cube_text: { type: 'string', description: 'The whole .cube file: LUT_3D_SIZE or LUT_1D_SIZE, then one "r g b" row per entry, red fastest.' },
+      name: { type: 'string', description: 'The file and label name; reduced to letters, digits, space, - _ . (at most 80).' },
+    }, required: ['cube_text', 'name'] },
+    parseDedicated: (a) => {
+      refuseUnknownArgs(a, ['cube_text', 'name'], 'create_lut')
+      if (typeof a.cube_text !== 'string') throw new McpArgError('cube_text must be the .cube file as a string', 'cube_text')
+      if (typeof a.name !== 'string' || !a.name.trim()) throw new McpArgError('name must be a nonempty string', 'name')
+      const check = checkCubeText(a.cube_text)
+      if (!check.ok) throw new McpArgError(check.message, 'cube_text')
+      return { cube_text: a.cube_text, name: lutFileStem(a.name) }
     } },
   { name: 'auto_split_by_shot', exec: 'dedicated', annotations: ANN_DESTRUCTIVE,
     description: "Split a VideoClip at cached analyze_clip shot cuts as one edit. min_shot_us defaults to 500000. drop_short deletes shorter shots and overlapping link members. Returns layer_ids in timeline order (the original id alone when no interior cut exists) and `siblings: [{ layer_id, segments }]`, each link partner cut with it.",

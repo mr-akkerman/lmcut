@@ -37,6 +37,18 @@ tables are read with every offset bounds-checked (`main/fonts/fontFile.ts`), and
 a family name holding commas, quotes or control characters is refused, so it
 cannot break a layer's `font.family` chain or a CSS `font-family` value.
 
+`lut:readPooled` (ADR 0175) is held to the same sender check and takes a media
+id, never a path: main serves only a `Lut` item of the open project's pool,
+opening it non-blocking, refusing anything but a regular file and anything over
+8 MB (also if the file grows while read), and answers the parsed table (at most
+65³ or 4096 points) or null; the renderer never gets bytes or a path. A `.cube`
+on import is read and parsed under the same bounds before any write, and never
+reaches ffprobe. `create_lut` parses the agent's text under those bounds before
+anything is written, reduces `name` to letters, digits, space, `-`, `_` and
+`.` (no all-dot word, no leading dot, at most 80), and writes the file only
+under the app cache's `generated/<content hash>/` folder, from where the
+ordinary import copies it into `Media/`.
+
 `screen-pick.html` uses the same packaged CSP with its own sandbox preload
 (`preload/screenPick.ts`), not the editor's `window.api`. It reads only its own
 session's frozen screenshot and reports ready/hover/finish; main validates the

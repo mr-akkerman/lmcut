@@ -75,6 +75,8 @@ import { recordDerivativeJob, resetDerivativeJobs, runningDerivativeJobs } from 
 import { IMPORT_DIAGNOSTIC_MILESTONE } from '../shared/import-diagnostics'
 import { listSystemFontFamilies, resolveSystemFont } from './fonts/resolveSystemFont.js'
 import { readPooledFont } from './fonts/pooledFontFile.js'
+import { readPooledLut } from './luts/lutFile.js'
+import { stageGeneratedFile } from './luts/createLut.js'
 import { collectMetrics } from './metrics.js'
 import { isAllowed } from './fsGuard.js'
 import { applyDerivativesEvent, applyWorkspacePathsEvent } from './state/jobs-writeback.js'
@@ -1119,6 +1121,7 @@ app.whenReady().then(async () => {
     enqueueWorkspaceCopy: (id, p) => backend!.enqueueWorkspaceCopy(id, p, workspaceEvents.requireCurrent()),
     readFile: (p) => fs.readFileSync(p, 'utf8'),
     rasterizeSvg: (p) => rasterizeSvg(p, path.join(dataRoot.cacheDir, 'svg-import')),
+    stageGenerated: (fileName, text) => stageGeneratedFile(path.join(dataRoot.cacheDir, 'generated'), fileName, text),
     statPath: (p) => {
       try {
         const st = fs.statSync(p)
@@ -2893,6 +2896,14 @@ app.whenReady().then(async () => {
     const mediaId = (args as { mediaId?: unknown } | null)?.mediaId
     if (typeof mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error('Invalid media id')
     return readPooledFont(tsHost?.actor.snapshot() ?? null, mediaId)
+  })
+  // A project LUT, parsed, named by its media id: like a font, the path comes
+  // from the pool and only a Lut item whose file still parses is served.
+  ipcMain.handle('lut:readPooled', async (event, args: unknown) => {
+    assertFontSender(event)
+    const mediaId = (args as { mediaId?: unknown } | null)?.mediaId
+    if (typeof mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error('Invalid media id')
+    return readPooledLut(tsHost?.actor.snapshot() ?? null, mediaId)
   })
 
   // Native IPC video-sink write. Binary frame in (ArrayBuffer/typed array),

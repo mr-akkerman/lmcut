@@ -359,6 +359,7 @@ export function useImportReadiness(deps: {
             "png", "jpg", "jpeg", "gif", "webp", "bmp",
             "srt", "ass", "vtt",
             "ttf", "otf",
+            "cube",
           ],
         },
       ],

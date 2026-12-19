@@ -358,6 +358,8 @@ export interface EffectMaskView {
 export interface EffectPatch {
   enabled?: boolean;
   params?: Record<string, AnimTrack<number> | null>;
+  /// The `lut` kind's table (schema 6, ADR 0175).
+  asset?: { media_id: string };
 }
 
 export interface LayerSummary {

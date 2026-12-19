@@ -165,6 +165,9 @@ export type ExportRequest =
       /// the Worker's `self.fonts` before renderer init so burned-in
       /// Text/captions don't tofu. Their bytes are transferred, not copied.
       fonts: FontSource[];
+      /// The parsed LUT tables the export's `lut` effects read, by media id
+      /// (ADR 0175): read by the main thread, since the Worker has no IPC.
+      luts?: Record<string, import("../../../shared/look/cube").CubeLut>;
     }
   | { type: "cancel" }
   | { type: "motif:frame"; packet: MotifFramePacket }

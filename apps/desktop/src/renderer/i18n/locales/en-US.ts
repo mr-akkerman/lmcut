@@ -1227,6 +1227,7 @@ const enUS = {
     // A Group released inside itself, or inside a Group it already contains.
     drop_cycle: "A Group cannot contain itself",
     drop_font: "Set a font on a text layer",
+    drop_lut: "Apply a LUT as an effect",
     drop_spawn_hint: "Release to create a track",
     drop_spawn_drag_hint: "Drag a clip here to create a track",
     delete_track: "Delete track and clips",
@@ -1545,6 +1546,7 @@ const enUS = {
     "synthesize_speech": "Synthesize speech",
     "apply_subtitles": "Apply subtitles",
     "auto_split_by_shot": "Split into shots",
+    "create_lut": "Create LUT",
     "remove_pauses": "Remove pauses",
     "resources/read": "Read resource",
     "resources/list": "List resources",
@@ -2513,6 +2515,9 @@ const enUS = {
     reset_params: "Reset parameters",
     remove: "Remove {{name}}",
     key_color: "Key color",
+    lut_table: "LUT",
+    lut_choose: "Choose a LUT",
+    lut_none: "Import a .cube file to use it here",
     search_placeholder: "Search effects…",
     search_clear: "Clear search",
     no_results: "No matching effect.",
@@ -2681,6 +2686,11 @@ const enUS = {
       name: "Posterize",
       desc: "Fewer tone steps per channel",
       params: { levels: "Levels" },
+    },
+    lut: {
+      name: "LUT",
+      desc: "Grade through a .cube lookup table",
+      params: { intensity: "Intensity" },
     },
     dither: {
       name: "Dither",
