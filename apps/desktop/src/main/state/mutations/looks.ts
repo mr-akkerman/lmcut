@@ -29,8 +29,12 @@ export function applyApplyLook(d: Project, idGen: IdGen, layerIds: readonly Uuid
     const ids: Uuid[] = []
     for (const t of templates) {
       const id = idGen()
+      // Field by field: nothing a stored template carries can stand in for
+      // the fresh id or add a field an effect does not have.
       const copy = JSON.parse(JSON.stringify(t)) as EffectTemplate
-      const effect: Effect = { id, ...copy }
+      const effect: Effect = { id, kind: copy.kind, enabled: copy.enabled, params: copy.params }
+      if (copy.asset) effect.asset = copy.asset
+      if (copy.mask) effect.mask = copy.mask
       layer.effects.push(effect)
       ids.push(id)
     }

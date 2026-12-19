@@ -22,8 +22,12 @@ import type { DataRootProgress } from '../shared/data-root'
 // The three fixed data-root buckets (dataRoot.ts layout). `motifs` + `downloads`
 // are copied on a data-root change; `cache` is regenerable and is only created
 // empty at the new root (never copied).
-const COPY_BUCKETS = ['motifs', 'downloads'] as const
+const COPY_BUCKETS = ['motifs', 'downloads', 'filters-library'] as const
 const ALL_BUCKETS = ['motifs', 'cache', 'downloads'] as const
+/** Buckets a data root may lack (a root made before them): copied, verified
+ *  and deleted with the rest when present, never required (ADR 0177's app
+ *  filter library). */
+const OPTIONAL_BUCKETS = ['filters-library'] as const
 
 /**
  * Minimal fs surface — injected so tests run in-memory; node:fs in production.
@@ -241,10 +245,11 @@ export function runCopy(
       ensureDir(destCache)
     }
 
-    const totalFiles = countFiles(srcMotifs, fs, join) + countFiles(srcDownloads, fs, join)
+    const optional = OPTIONAL_BUCKETS.filter((b) => fs.exists(join(oldRoot, b)) && fs.isDirectory(join(oldRoot, b)))
+    const totalFiles = countFiles(srcMotifs, fs, join) + countFiles(srcDownloads, fs, join) + optional.reduce((n, b) => n + countFiles(join(oldRoot, b), fs, join), 0)
     let copiedFiles = 0
     onProgress?.({ phase: 'copy', copiedFiles, totalFiles })
-    const tick = (bucket: 'motifs' | 'downloads') => (): void => {
+    const tick = (bucket: 'motifs' | 'downloads' | 'filters-library') => (): void => {
       copiedFiles += 1
       onProgress?.({ phase: 'copy', bucket, copiedFiles, totalFiles })
     }
@@ -254,6 +259,11 @@ export function runCopy(
     }
     if (fs.exists(srcDownloads) && fs.isDirectory(srcDownloads)) {
       copyTree(srcDownloads, destDownloads, fs, join, tick('downloads'))
+    }
+    for (const b of optional) {
+      const dest = join(newRoot, b)
+      ensureDir(dest)
+      copyTree(join(oldRoot, b), dest, fs, join, tick(b))
     }
 
     onProgress?.({ phase: 'verify', copiedFiles, totalFiles })
@@ -354,6 +364,14 @@ export function verify(
     mismatches.push(`downloads byte size differs (${oldDl.bytes} → ${newDl.bytes})`)
   }
 
+  // Optional buckets (the filter library) — file count + byte size.
+  for (const b of OPTIONAL_BUCKETS) {
+    const o = dirStats(join(oldRoot, b), fs, join)
+    const n = dirStats(join(newRoot, b), fs, join)
+    if (o.files !== n.files) mismatches.push(`${b} file count differs (${o.files} → ${n.files})`)
+    if (o.bytes !== n.bytes) mismatches.push(`${b} byte size differs (${o.bytes} → ${n.bytes})`)
+  }
+
   return { ok: mismatches.length === 0, mismatches }
 }
 
@@ -421,7 +439,7 @@ export function clearMarker(markerPath: string, fs: MigrationFs): void {
 /**
  * Delete the old copy after a confirmed relaunch. When oldPath IS the default
  * `<userData>/data` (entirely app-owned) the whole dir is removed; otherwise
- * only the three app-managed buckets are removed, leaving the user's chosen
+ * only the app-managed buckets are removed, leaving the user's chosen
  * folder (which may hold unrelated files) in place. NEVER deletes userData
  * itself. Idempotent (rm is force) so a crash mid-delete is recoverable.
  */
@@ -436,7 +454,7 @@ export function deleteOldCopy(
     fs.rm(oldPath)
     return
   }
-  for (const bucket of ALL_BUCKETS) {
+  for (const bucket of [...ALL_BUCKETS, ...OPTIONAL_BUCKETS]) {
     fs.rm(join(oldPath, bucket))
   }
 }

@@ -7,9 +7,12 @@ import { groupedProject } from './fixtures/project'
 import { locateLayer } from '../mutations/helpers'
 import { BUILTIN_LOOKS } from '../../../shared/filters/builtinLooks'
 import { VISUAL_EFFECT_PARAMS } from '../../../shared/effects/params'
+import { parseProject, serializeProject } from '../serialize'
+import type { FilterMeta } from '../model'
 
-function mk() {
+function mk(edit?: (p: ReturnType<typeof groupedProject>['p']) => void) {
   const g = groupedProject()
+  edit?.(g.p)
   return { actor: createActor({ initial: g.p, idGen: g.idGen, clock: () => '<TS>' }), layer: g.refLayerId }
 }
 type Actor = ReturnType<typeof mk>['actor']
@@ -85,5 +88,56 @@ describe('looks', () => {
     expect(hit.layer.params.kind).toBe('Adjustment')
     expect(hit.layer.effects.map((e) => e.kind)).toEqual(BUILTIN_LOOKS.noir!.effects.map((t) => t.kind))
     expect(call(actor, 'apply_look', { look_id: 'builtin.nope', layer_ids: [rec.adjustment_layer_id] }).ok).toBe(false)
+  })
+
+  it('list_looks answers templates save_look takes back as they are', () => {
+    const { actor } = mk()
+    const first = json(call(actor, 'save_look', { name: 'Round', meta, effects: [{ kind: 'fade', params: { amount: 10 }, mask: { shape: 'ellipse', feather: 0.2 } }, { kind: 'black_white' }] })) as { look_id: string }
+    const listed = (json(call(actor, 'list_looks', {})) as { looks: Array<{ look_id: string; effects: unknown[] }> }).looks.find((l) => l.look_id === first.look_id)!
+    expect((listed.effects[0] as { mask: Record<string, unknown> }).mask).toMatchObject({ shape: 'ellipse', feather: 0.2 })
+    expect(listed.effects[1]).not.toHaveProperty('params')
+    const again = call(actor, 'save_look', { name: 'Round again', meta, effects: listed.effects })
+    expect(again.ok, JSON.stringify(again)).toBe(true)
+    expect(actor.snapshot().looks[(json(again) as { look_id: string }).look_id]!.effects).toEqual(actor.snapshot().looks[first.look_id]!.effects)
+  })
+
+  it('apply_look refuses an empty look and one whose filter is gone, writing nothing', () => {
+    const lookMeta = { summary: 's', use_for: [], avoid_for: [], tags: [], mood: [], content: [], pairs_with: [], strength_hint: '', created_at: '' } as FilterMeta
+    const empty = '00000000-0000-4000-8000-0000000000e1', orphan = '00000000-0000-4000-8000-0000000000e2'
+    const { actor, layer } = mk((p) => {
+      p.looks[empty] = { name: 'Empty', effects: [], meta: lookMeta }
+      p.looks[orphan] = { name: 'Orphan', effects: [{ kind: 'custom.00000000-0000-4000-8000-0000000000f0', enabled: true, params: {} }], meta: lookMeta }
+    })
+    const before = actor.snapshot()
+    expect(call(actor, 'apply_look', { look_id: empty, layer_ids: [layer] }).ok).toBe(false)
+    expect(call(actor, 'apply_look', { look_id: orphan, adjustment: { t_start_us: 0, t_end_us: 1_000_000 } }).ok).toBe(false)
+    expect(actor.snapshot()).toBe(before)
+  })
+
+  it('apply_look refuses a stored template carrying a field an effect does not have', () => {
+    const lookMeta = { summary: 's', use_for: [], avoid_for: [], tags: [], mood: [], content: [], pairs_with: [], strength_hint: '', created_at: '' } as FilterMeta
+    const id = '00000000-0000-4000-8000-0000000000e3', planted = '00000000-0000-4000-8000-0000000000e4'
+    const { actor, layer } = mk((p) => {
+      p.looks[id] = { name: 'Planted', effects: [{ kind: 'fade', enabled: true, params: {}, id: planted } as never], meta: lookMeta }
+    })
+    const r = call(actor, 'apply_look', { look_id: id, layer_ids: [layer] })
+    expect(r.ok).toBe(false)
+    expect(locateLayer(actor.snapshot(), layer)!.layer.effects.some((e) => e.id === planted)).toBe(false)
+  })
+
+  it('apply_look with adjustment echoes the span as it landed', () => {
+    const { actor } = mk()
+    const rec = json(call(actor, 'apply_look', { look_id: 'builtin.noir', adjustment: { t_start_us: 0, t_end_us: 1_000_000 } })) as Record<string, unknown>
+    const hit = locateLayer(actor.snapshot(), rec.adjustment_layer_id as string)!
+    expect(rec).toMatchObject({ t_start_us: hit.layer.t_start_us, t_end_us: hit.layer.t_end_us, track_id: hit.track.id })
+  })
+
+  it('a saved project whose look holds a broken track does not open', () => {
+    const { actor } = mk()
+    call(actor, 'save_look', { name: 'Ok', meta, effects: [{ kind: 'fade', params: { amount: 10 } }] })
+    const wire = JSON.parse(JSON.stringify(serializeProject(actor.snapshot()))) as { looks: Record<string, { effects: Array<{ params: Record<string, unknown> }> }> }
+    expect(() => parseProject(JSON.parse(JSON.stringify(wire)))).not.toThrow()
+    Object.values(wire.looks)[0]!.effects[0]!.params.amount = { mode: 'Keyframed', value: [{ t_us: 0, value: 10 }] }
+    expect(() => parseProject(JSON.parse(JSON.stringify(wire)))).toThrow(/looks\[/)
   })
 })

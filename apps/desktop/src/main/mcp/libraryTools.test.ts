@@ -82,4 +82,18 @@ describe('library tools', () => {
     expect(r.isError).toBe(true)
     expect(Object.keys(a.actor.snapshot().filters)).toEqual([filter.filter_id])
   })
+
+  it('checks the look cap before importing any LUT, so a refusal leaves no Lut item behind', async () => {
+    const library = new FilterLibrary(join(tmp(), 'lib'), { trash: async () => {} })
+    const a = harness(tmp())
+    const lut = await a.importer.importGenerated('warm.cube', writeCube(2, (r, g, b) => [r, g, b * 0.8]))
+    const look = ok(call(a.actor, 'save_look', { name: 'Warm', meta, effects: [{ kind: 'lut', asset: { media_id: lut.mediaId } }] }))
+    const saved = json(await runLibraryTool('save_to_library', { look_id: look.look_id }, host(a.actor, a.importer, library)))
+    const b = harness(tmp())
+    for (let i = 0; i < 64; i++) ok(call(b.actor, 'save_look', { name: `L${i}`, meta, effects: [{ kind: 'fade', params: { amount: 1 } }] }))
+    const pool = Object.keys(b.actor.snapshot().media_pool).length
+    const r = await runLibraryTool('use_from_library', { entry_id: saved.entry_id }, host(b.actor, b.importer, library)) as { isError?: boolean }
+    expect(r.isError).toBe(true)
+    expect(Object.keys(b.actor.snapshot().media_pool)).toHaveLength(pool)
+  })
 })

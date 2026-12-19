@@ -48,6 +48,37 @@ describe('FilterLibrary', () => {
     await expect(library.read(entry.entry_id)).rejects.toThrow(/filter entry holds one filter/)
   })
 
+  it('skips an entry whose template track or meta is not exactly what the app writes', async () => {
+    const { root, library } = lib()
+    const entry = await library.save(lookDraft, [cube])
+    const file = join(root, entry.entry_id, 'entry.json')
+    const good = readFileSync(file, 'utf8')
+    const bad = (edit: (v: any) => void) => { const v = JSON.parse(good); edit(v); writeFileSync(file, JSON.stringify(v)) }
+    // A keyed track without its extrapolate and key records: a project holding
+    // it would not open again.
+    bad((v) => { v.look.effects[0].params.amount = { mode: 'Keyframed', value: [{ t_us: 0, value: 10 }] } })
+    expect((await library.list()).unreadable).toBe(1)
+    bad((v) => { delete v.meta.tags })
+    expect((await library.list()).unreadable).toBe(1)
+    bad((v) => { v.look.effects[0].mask = { shape: 'rect', x: { mode: 'Static', value: 0 }, y: { mode: 'Static', value: 0 }, w: { mode: 'Static', value: 9 }, h: { mode: 'Static', value: 1 }, rotation: { mode: 'Static', value: 0 }, feather: { mode: 'Static', value: 0 }, invert: { mode: 'Static', value: 0 } } })
+    expect((await library.list()).unreadable).toBe(1)
+    bad((v) => { v.filters.f0.params.amount.step = 'x' })
+    expect((await library.list()).unreadable).toBe(1)
+    writeFileSync(file, good)
+    expect((await library.list()).unreadable).toBe(0)
+  })
+
+  it('refuses a library folder that is a link', async () => {
+    const { root } = lib()
+    const elsewhere = mkdtempSync(join(tmpdir(), 'lmcut-library-target-'))
+    dirs.push(elsewhere)
+    const linked = join(root, 'linked')
+    symlinkSync(elsewhere, linked)
+    const library = new FilterLibrary(linked, { trash: async () => {} })
+    await expect(library.list()).rejects.toThrow(/not a plain folder/)
+    await expect(library.save(filterDraft, [])).rejects.toThrow(/not a plain folder/)
+  })
+
   it('refuses a linked entry folder and a linked file, and ids that are not uuids', async () => {
     const { root, library } = lib()
     const real = await library.save(filterDraft, [])
@@ -70,7 +101,7 @@ describe('FilterLibrary', () => {
 
   it('refuses a draft whose look names a filter or LUT it does not carry', async () => {
     const { library } = lib()
-    await expect(library.save({ ...lookDraft, filters: {} }, [cube])).rejects.toThrow(/does not hold/)
+    await expect(library.save({ ...lookDraft, filters: {} }, [cube])).rejects.toThrow(/names a filter that is not here/)
     await expect(library.save(lookDraft, [])).rejects.toThrow(/needs its table/)
   })
 

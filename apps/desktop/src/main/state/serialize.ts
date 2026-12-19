@@ -524,10 +524,11 @@ export function parseProject(json: unknown, opts: ParseProjectOptions = {}): Pro
   // Schema 6 (ADR 0174, 0177): the migration step adds both maps, so a file at
   // this version without them is malformed, not old. Each entry's frame is
   // checked here (schema6Shapes.ts); a filter's source is the compiler's to
-  // judge, a look's chain is checked again when it is applied.
+  // judge. A look's templates are held as strictly as a layer's effects,
+  // since apply_look copies them onto layers.
   requireObject('filters')
   requireObject('looks')
-  const libraryProblem = filtersProblem(o.filters as Record<string, unknown>) ?? looksProblem(o.looks as Record<string, unknown>) ?? lutMetaProblems(o.media_pool as Record<string, unknown>)
+  const libraryProblem = filtersProblem(o.filters as Record<string, unknown>) ?? looksProblem(o.looks as Record<string, unknown>, o.filters as Record<string, unknown>) ?? lutMetaProblems(o.media_pool as Record<string, unknown>)
   if (libraryProblem) throw new Error(`parseProject: ${libraryProblem}`)
   // The composition container. REQUIRED, no default: a file without it is the
   // flat pre-container shape and must fail here, loudly, rather than open as an

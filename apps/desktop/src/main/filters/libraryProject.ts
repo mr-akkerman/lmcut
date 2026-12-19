@@ -1,7 +1,8 @@
 // Between a project and the app's filter library (ADR 0177): what a project
 // filter or look becomes as a self-contained library entry, and what an entry
 // becomes in a project — fresh filter ids, imported LUTs, remapped templates.
-import { customFilterId, CUSTOM_KIND_PREFIX } from '../../shared/filters/contract'
+import { customFilterId, CUSTOM_KIND_PREFIX, filterStoredSpecs } from '../../shared/filters/contract'
+import { LibraryError } from './library'
 import type { CustomFilter, EffectTemplate, Look, Project } from '../state/model'
 import type { LibraryDraft, LibraryEntry, LibraryFilter, LibraryTemplate } from './library'
 
@@ -28,13 +29,17 @@ export function draftOfLook(p: Project, lookId: string): { draft: LibraryDraft; 
     let kind = t.kind
     const fid = customFilterId(t.kind)
     if (fid !== null) {
-      const f = p.filters[fid]
-      if (!f) throw new Error(`look ${lookId} uses filter ${fid}, which the project does not hold`)
+      const f = Object.hasOwn(p.filters, fid) ? p.filters[fid]! : null
+      if (!f) throw new LibraryError('invalid', `look ${lookId} uses filter ${fid}, which the project does not hold`)
       let key = filterKeys.get(fid)
       if (key === undefined) { key = `f${filterKeys.size}`; filterKeys.set(fid, key); filters[key] = libraryFilter(f) }
       kind = CUSTOM_KIND_PREFIX + key
     }
-    const out: LibraryTemplate = { kind, enabled: t.enabled, params: copy(t.params) }
+    // A value under a key the filter no longer declares is ignored where it
+    // is; the library keeps only what draws.
+    const declared = fid !== null ? filterStoredSpecs(p.filters[fid]!.params) : null
+    const params = Object.fromEntries(Object.entries(copy(t.params)).filter(([k]) => !declared || Object.hasOwn(declared, k)))
+    const out: LibraryTemplate = { kind, enabled: t.enabled, params }
     if (t.asset) {
       let n = lutIndex.get(t.asset.media_id)
       if (n === undefined) { n = lutMedia.length; lutIndex.set(t.asset.media_id, n); lutMedia.push(t.asset.media_id) }
@@ -47,10 +52,13 @@ export function draftOfLook(p: Project, lookId: string): { draft: LibraryDraft; 
   return { draft: { type: 'look', name: look.name, meta: copy(look.meta), filters, look: { effects }, luts }, lutMedia }
 }
 
+/** A LUT's name in the library: its file name without `.cube`, cleaned to a
+ *  name the library accepts, or `LUT`. */
 function lutName(p: Project, mediaId: string): string {
-  const item = p.media_pool[mediaId]
-  const base = item?.path_rel?.split(/[\\/]/).pop()?.replace(/\.cube$/i, '') || 'LUT'
-  return base.slice(0, 80)
+  const item = Object.hasOwn(p.media_pool, mediaId) ? p.media_pool[mediaId]! : null
+  const file = (item?.path_rel ?? item?.path_abs ?? '').split(/[\\/]/).pop() ?? ''
+  const clean = file.replace(/\.cube$/i, '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, 80).trim()
+  return clean || 'LUT'
 }
 
 /** What `use_from_library` writes: the entry's filters under fresh ids and its

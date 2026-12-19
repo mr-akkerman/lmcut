@@ -45,9 +45,9 @@ test('a built-in look grades through an Adjustment layer; a filter travels throu
         return [d[0]!, d[1]!, d[2]!]
       }, b64)
     }
-    const colorLayer = async () => {
+    const colorLayer = async (color: { r: number; g: number; b: number }) => {
       const trackId = JSON.parse(((await client!.readResource({ uri: 'project://tracks' })).contents[0] as { text: string }).text)[0].track_id as string
-      const placed = await call('add_layers', { layers: [{ track_id: trackId, t_start_us: 0, t_end_us: 1_000_000, content: { kind: 'color', color: { r: 200, g: 60, b: 40, a: 255 } } }] })
+      const placed = await call('add_layers', { layers: [{ track_id: trackId, t_start_us: 0, t_end_us: 1_000_000, content: { kind: 'color', color: { ...color, a: 255 } } }] })
       return placed.layers[0].layer_id as string
     }
 
@@ -56,7 +56,7 @@ test('a built-in look grades through an Adjustment layer; a filter travels throu
 
     await call('create_project', { parent_folder: tmpDir('lmcut-looks-a-'), name: 'Looks A', width: 640, height: 360, fps: { num: 30, den: 1 } })
     await waitForHook(page, 'exportTimeline')
-    const layerId = await colorLayer()
+    await colorLayer({ r: 200, g: 60, b: 40 })
 
     // Noir over everything: the red frame turns grey.
     const noir = await call('apply_look', { look_id: 'builtin.noir', adjustment: { t_start_us: 0, t_end_us: 1_000_000 } })
@@ -69,20 +69,20 @@ test('a built-in look grades through an Adjustment layer; a filter travels throu
     const filter = await call('create_filter', { name: 'Red wash', category: 'color', source_wgsl: RED, params: { amount: { kind: 'number', default: 1, range: [0, 1] } }, meta: META })
     const saved = await call('save_to_library', { filter_id: filter.filter_id })
     expect(saved).toMatchObject({ type: 'filter', name: 'Red wash', written_by: 'library' })
-    void layerId
 
     // ...comes back into another project as its own.
     await call('create_project', { parent_folder: tmpDir('lmcut-looks-b-'), name: 'Looks B', width: 640, height: 360, fps: { num: 30, den: 1 } })
     await waitForHook(page, 'exportTimeline')
-    const target = await colorLayer()
+    // A blue layer: only the copied filter can turn it red.
+    const target = await colorLayer({ r: 40, g: 60, b: 200 })
     const used = await call('use_from_library', { entry_id: saved.entry_id })
     const copy = used.filters[0]
     expect(copy.filter_id).not.toBe(filter.filter_id)
     await call('add_effect', { layer_id: target, kind: copy.kind })
     const [rr, gg, bb] = await centre('render_frames', { t_us: [500_000], sheet: false, width: 320 })
-    expect(rr).toBeGreaterThan(200)
-    expect(gg).toBeLessThan(60)
-    expect(bb).toBeLessThan(60)
+    expect(rr).toBeGreaterThan(230)
+    expect(gg).toBeLessThan(25)
+    expect(bb).toBeLessThan(25)
 
     await call('delete_from_library', { entry_id: saved.entry_id })
     expect((await call('list_library', { tags: ['e2e-red'] })).entries).toHaveLength(before.length)

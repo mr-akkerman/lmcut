@@ -6,6 +6,9 @@
 import { MASK_TRACKS } from './mutations/animated'
 import { canonicalString } from './canonical'
 import { parseFilterCategory, parseFilterMeta, parseFilterName, parseFilterParams } from '../filters/filterDefinition'
+import { MASK_RANGES, type MaskField } from '../../shared/effects/mask'
+import { effectParamSpecs } from '../../shared/effects/params'
+import { isAudioKind } from '../../shared/audioEffects/catalog'
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -68,8 +71,6 @@ export function nestsDeeperThan(v: unknown, max: number): boolean {
   return false
 }
 
-const metaProblem = (meta: unknown): string | null => (isObj(meta) ? null : 'meta must be an object')
-
 /** Why the `filters` map is malformed, or null: each entry a custom filter
  *  with a name, a source within its cap, at most 24 params and a meta. The
  *  source itself is the compiler's to judge. */
@@ -102,26 +103,150 @@ export function filtersProblem(filters: Record<string, unknown>): string | null 
   return null
 }
 
-/** Why the `looks` map is malformed, or null: each entry a name, a list of
- *  effect templates (kind, params, valid asset and mask) and a meta. */
-export function looksProblem(looks: Record<string, unknown>): string | null {
+const EXTRAPOLATES = new Set(['Hold', 'Loop', 'PingPong', 'Offset', 'Continue'])
+const EASE_DIRS = new Set(['In', 'Out', 'InOut'])
+const KEY_FIELDS = new Set(['id', 't_us', 'time_fraction', 'value', 'in', 'out', 'continuity', 'segment'])
+const exactKeys = (o: Record<string, unknown>, keys: readonly string[]) => Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k))
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function segmentProblem(s: unknown): string | null {
+  if (!isObj(s)) return 'segment must be an object'
+  switch (s.kind) {
+    case 'Spline': case 'Hold': case 'Linear': return exactKeys(s, ['kind']) ? null : 'segment has an unknown field'
+    case 'Bounce': return exactKeys(s, ['kind', 'dir']) && EASE_DIRS.has(s.dir as string) ? null : 'segment Bounce needs dir In | Out | InOut'
+    case 'Elastic': return exactKeys(s, ['kind', 'dir', 'amplitude', 'period']) && EASE_DIRS.has(s.dir as string) && finite(s.amplitude) && s.amplitude >= 1 && finite(s.period) && s.period > 0
+      ? null : 'segment Elastic needs dir, amplitude >= 1 and period > 0'
+    default: return 'segment kind must be Spline | Hold | Linear | Elastic | Bounce'
+  }
+}
+
+/** Why `track` is not a stored `Animated<number>` exactly as the app writes
+ *  it — every key record whole, keys in time order, values within `range` —
+ *  or null. For tracks carried outside a layer (a look's templates, a library
+ *  entry), which the layer walkers in `parseProject` never see. */
+export function storedTrackProblem(track: unknown, range?: readonly [number, number]): string | null {
+  if (!isObj(track)) return 'is not a track object'
+  const inRange = (v: number) => !range || (v >= range[0] && v <= range[1])
+  if (track.mode === 'Static') {
+    if (!exactKeys(track, ['mode', 'value']) || !finite(track.value)) return 'must be { mode: Static, value: <finite number> }'
+    return inRange(track.value) ? null : 'is outside its range'
+  }
+  if (track.mode !== 'Keyframed' || !exactKeys(track, ['mode', 'value', 'extrapolate'])) return 'must be a Static or Keyframed track'
+  const ex = track.extrapolate
+  if (!isObj(ex) || !exactKeys(ex, ['before', 'after']) || !EXTRAPOLATES.has(ex.before as string) || !EXTRAPOLATES.has(ex.after as string)) return 'has an invalid extrapolate'
+  if (!Array.isArray(track.value) || track.value.length === 0 || track.value.length > 10_000) return 'is Keyframed without keys'
+  let prev = -Infinity
+  for (const k of track.value) {
+    if (!isObj(k)) return 'has a key that is not an object'
+    for (const f of Object.keys(k)) if (!KEY_FIELDS.has(f)) return `has a key with an unknown field ${f}`
+    if (typeof k.id !== 'string' || !UUID.test(k.id)) return 'has a key without a uuid id'
+    if (!Number.isSafeInteger(k.t_us)) return 'has a key whose t_us is not an integer'
+    let t = k.t_us as number
+    if (k.time_fraction !== undefined) {
+      const tf = k.time_fraction
+      if (!isObj(tf) || !exactKeys(tf, ['num', 'den']) || !Number.isSafeInteger(tf.num) || !Number.isSafeInteger(tf.den) || (tf.den as number) <= 0 || (tf.num as number) < 0 || (tf.num as number) >= (tf.den as number))
+        return 'has a key with an invalid time_fraction'
+      t += (tf.num as number) / (tf.den as number)
+    }
+    if (t <= prev) return 'has keys out of time order'
+    prev = t
+    if (!finite(k.value) || !inRange(k.value)) return 'has a key value that is not finite or outside its range'
+    for (const side of ['in', 'out'] as const) {
+      const tg = k[side]
+      if (!isObj(tg) || !exactKeys(tg, ['x', 'y', 'mode']) || !finite(tg.x) || !finite(tg.y) || (tg.mode !== 'Auto' && tg.mode !== 'Free')) return `has a key with an invalid ${side} tangent`
+    }
+    if (k.continuity !== 'Smooth' && k.continuity !== 'Broken') return 'has a key with an invalid continuity'
+    const sp = segmentProblem(k.segment)
+    if (sp) return `has a key whose ${sp}`
+  }
+  return null
+}
+
+/** How a template's references resolve where it is stored: the param specs
+ *  of a `custom.` kind (`undefined` when the store cannot tell, null when it
+ *  holds no such filter) and whether its asset is well formed. */
+export interface TemplateRefs {
+  customSpecs: (filterRef: string) => Record<string, { range: readonly [number, number] }> | null | undefined
+  assetProblem: (asset: unknown) => string | null
+  /** Refuse a kind no catalog of this build knows. */
+  knownKindsOnly: boolean
+}
+
+/** Why `t` is not an effect template as a look stores it — `{ kind, enabled,
+ *  params, asset?, mask? }`, a picture kind, every param one of its kind's
+ *  within range, every track whole — or null. */
+export function effectTemplateProblem(t: unknown, refs: TemplateRefs): string | null {
+  if (!isObj(t)) return 'must be an object'
+  for (const k of Object.keys(t)) if (!['kind', 'enabled', 'params', 'asset', 'mask'].includes(k)) return `has an unknown field ${k}`
+  if (typeof t.kind !== 'string' || typeof t.enabled !== 'boolean' || !isObj(t.params)) return 'needs kind, enabled and params'
+  if (isAudioKind(t.kind)) return `kind ${t.kind} is an audio effect, not a picture grade`
+  let specs: Record<string, { range: readonly [number, number] }> | null | undefined
+  if (t.kind.startsWith('custom.')) {
+    specs = refs.customSpecs(t.kind.slice('custom.'.length))
+    if (specs === null) return 'names a filter that is not here'
+  } else {
+    specs = effectParamSpecs(t.kind) ?? undefined
+    if (specs === undefined && refs.knownKindsOnly) return `kind ${t.kind} is not a picture effect`
+  }
+  for (const [pk, track] of Object.entries(t.params)) {
+    const spec = specs?.[pk]
+    if (specs && !spec) return `params.${pk} is not a param of ${t.kind}`
+    const p = storedTrackProblem(track, spec?.range)
+    if (p) return `params.${pk} ${p}`
+  }
+  if (t.kind === 'lut') {
+    if (t.asset == null) return 'kind lut needs its asset'
+    const a = refs.assetProblem(t.asset)
+    if (a) return a
+  } else if (t.asset !== undefined && t.asset !== null) return 'only kind lut reads an asset'
+  if (t.mask != null) {
+    const m = t.mask
+    if (!isObj(m) || (m.shape !== 'rect' && m.shape !== 'ellipse')) return 'mask shape must be rect or ellipse'
+    if (!exactKeys(m, ['shape', ...MASK_TRACKS])) return 'mask must hold shape and its seven tracks, nothing else'
+    for (const f of MASK_TRACKS) {
+      const p = storedTrackProblem(m[f], MASK_RANGES[f as MaskField])
+      if (p) return `mask.${f} ${p}`
+    }
+  }
+  return null
+}
+
+/** A look holds at most this many effects, and a project this many looks
+ *  (ADR 0177). */
+export const LOOK_EFFECTS_MAX = 16
+export const LOOKS_MAX = 64
+const LOOK_FIELDS = ['name', 'effects', 'meta']
+
+/** Why the `looks` map is malformed, or null: each entry a bounded name, up
+ *  to 16 effect templates held to `effectTemplateProblem` (a project filter
+ *  one of `filters`), and a meta as `save_look` writes it. */
+export function looksProblem(looks: Record<string, unknown>, filters: Record<string, unknown> = {}): string | null {
+  if (Object.keys(looks).length > LOOKS_MAX) return `a project holds at most ${LOOKS_MAX} looks`
+  const refs: TemplateRefs = {
+    // Present is enough: update_filter may change a filter's params after a
+    // look was saved, and values under keys it no longer declares are
+    // ignored, as on a layer.
+    customSpecs: (id) => (Object.hasOwn(filters, id) ? undefined : null),
+    assetProblem: effectAssetProblem,
+    knownKindsOnly: false,
+  }
   for (const [id, l] of Object.entries(looks)) {
     const at = `looks[${id}]`
+    if (!UUID.test(id) || id !== id.toLowerCase()) return `${at}: a look id is a lowercase uuid`
     if (!isObj(l)) return `${at} must be an object`
+    for (const k of Object.keys(l)) if (!LOOK_FIELDS.includes(k)) return `${at} has an unknown field ${k}`
     if (nestsDeeperThan(l, LIBRARY_RECORD_MAX_DEPTH)) return `${at} nests too deep`
-    if (typeof l.name !== 'string') return `${at}.name must be a string`
-    if (!Array.isArray(l.effects)) return `${at}.effects must be an array`
+    if (!Array.isArray(l.effects) || l.effects.length > LOOK_EFFECTS_MAX) return `${at}.effects must be a list of at most ${LOOK_EFFECTS_MAX}`
     for (const [i, e] of l.effects.entries()) {
-      if (!isObj(e) || typeof e.kind !== 'string' || !isObj(e.params)) return `${at}.effects[${i}] needs a kind and params`
-      for (const [k, t] of Object.entries(e.params)) {
-        const p = numberTrackProblem(t)
-        if (p) return `${at}.effects[${i}].params.${k} ${p}`
-      }
-      const p = effectAssetProblem(e.asset) ?? effectMaskProblem(e.mask)
-      if (p) return `${at}.effects[${i}]: ${p}`
+      const p = effectTemplateProblem(e, refs)
+      if (p) return `${at}.effects[${i}] ${p}`
     }
-    const m = metaProblem(l.meta)
-    if (m) return `${at}.${m}`
+    try {
+      if (parseFilterName(l.name) !== l.name) return `${at}.name is untrimmed`
+      if (canonicalString(parseFilterMeta(l.meta, () => new Date(0), undefined, true)) !== canonicalString(l.meta)) return `${at}.meta lacks a field or holds one untrimmed`
+    } catch (e) {
+      return `${at}: ${e instanceof Error ? e.message : String(e)}`
+    }
   }
   return null
 }

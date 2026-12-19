@@ -142,13 +142,16 @@ a prompt, because nothing in it reaches script or the file system:
   and looks live in `filters-library/` under the app data root
   (`main/filters/library.ts`, ADR 0177), one folder per entry named by uuid:
   `entry.json`, the LUTs a look carries (`lut-<n>.cube`) and an optional
-  `thumb.jpg`. An entry id that is not a uuid never becomes a path; an entry
-  folder or file that is a link is refused (`lstat`, `O_NOFOLLOW`), and each
-  file is read through one descriptor within its cap (entry 2 MB, LUT 8 MB,
-  thumbnail 512 KB). Every entry read back is checked as strictly as an
-  agent's input — names and meta bounded, params parsed, templates against the
-  catalog and the entry's own filters, LUTs parsed — and one that fails is
-  skipped as unreadable. `use_from_library` compiles every source again
+  `thumb.jpg`. An entry id that is not a uuid never becomes a path; a library
+  folder, entry folder or file that is a link is refused (`lstat` before
+  `open`, the descriptor checked to be that same file, and `O_NOFOLLOW` where
+  the OS has it), and each file is read through one descriptor within its cap
+  (entry 2 MB, LUT 8 MB, thumbnail 512 KB, a JPEG). Every entry read back must
+  be exactly what the app writes — every record what its parser answers, each
+  template held as strictly as a layer's effect in a project load (whole
+  keyframe records, values in range, the entry's own filters and LUTs) — so
+  what `use_from_library` copies in is what the project's own load accepts;
+  one that fails is skipped as unreadable, and a LUT is parsed when read. `use_from_library` compiles every source again
   before it reaches the project and imports LUTs as new pool items; a project
   never references the library. Writes are serialised, staged in a sibling
   folder and moved in whole; the library holds at most 500 entries and

@@ -2,7 +2,7 @@
 // agent or the user applies in one step. Each is plain data in the template
 // shape a project look stores, so `apply_look` copies one exactly as it copies
 // a project's own. Values stay inside each kind's catalog range
-// (`builtinLooks.test.ts` checks them against `VISUAL_EFFECT_PARAMS`).
+// (`main/state/__tests__/looks.test.ts` checks them against `VISUAL_EFFECT_PARAMS`).
 
 /** A built-in look's id prefix: `builtin.<key>`. A project look's id is a
  *  uuid, so the two never collide. */

@@ -10,9 +10,8 @@ import { McpArgError, checkEffectPatchAgainst, parseAddEffectParams, parseEffect
 import { mergedMask, type EffectMaskPatch } from '../state/mutations/effects'
 import { CommandFailure } from '../state/errors'
 
-/** A look holds at most this many effects, and a project this many looks. */
-export const LOOK_EFFECTS_MAX = 16
-export const LOOKS_MAX = 64
+export { LOOK_EFFECTS_MAX, LOOKS_MAX } from '../state/schema6Shapes'
+import { effectTemplateProblem, LOOK_EFFECTS_MAX, type TemplateRefs } from '../state/schema6Shapes'
 
 /** A template as an agent sends it, shape-checked; the project checks are
  *  `resolveLookTemplates`'s. */
@@ -74,6 +73,28 @@ export function resolveLookTemplates(p: Project, args: readonly LookTemplateArg[
   })
 }
 
+/** Refuses a look that cannot be applied to project `p` as it stands: one
+ *  with no effects (a forced delete_filter or delete_media can empty it), or
+ *  a template whose filter or Lut item the project no longer holds, or whose
+ *  shape a layer's effect could not take. */
+export function checkLookAppliable(p: Project, lookId: string, look: Look): void {
+  if (look.effects.length === 0) throw new McpArgError(`look '${lookId}' holds no effects — save_look it again or delete_look it`, 'look_id')
+  const refs: TemplateRefs = {
+    // A filter's params may have changed since the look was saved; values
+    // under keys it no longer declares stay and are ignored, as on a layer.
+    customSpecs: (id) => (Object.hasOwn(p.filters, id) ? undefined : null),
+    assetProblem: (a) => {
+      const id = (a as { media_id?: unknown }).media_id
+      return typeof id === 'string' && Object.hasOwn(p.media_pool, id) && p.media_pool[id]!.kind === 'Lut' ? null : 'reads a LUT that is not a Lut item of this project'
+    },
+    knownKindsOnly: true,
+  }
+  for (const [i, t] of look.effects.entries()) {
+    const problem = effectTemplateProblem(t, refs)
+    if (problem) throw new McpArgError(`look '${lookId}': effects[${i}] ${problem}`, 'look_id')
+  }
+}
+
 /** A layer's chain as templates: each effect without its id, tracks copied
  *  as they are (a keyed param keeps its keys, layer-local). */
 export function templatesOfChain(effects: readonly Effect[]): EffectTemplate[] {
@@ -112,9 +133,9 @@ export function allLooks(p: Project): Array<{ look_id: string; look: Look; writt
 /** Whether `meta` matches a `query` (in name, summary or any list) and holds
  *  every tag of `tags`, case ignored. */
 export function metaMatches(name: string, meta: { summary: string; tags: readonly string[] } & Record<string, unknown>, query: string | undefined, tags: readonly string[] | undefined): boolean {
-  const lower = (s: string) => s.toLocaleLowerCase()
+  const lower = (s: unknown) => (typeof s === 'string' ? s.toLocaleLowerCase() : '')
   if (tags && tags.length) {
-    const have = new Set(meta.tags.map(lower))
+    const have = new Set((Array.isArray(meta.tags) ? meta.tags : []).map(lower))
     if (!tags.every((t) => have.has(lower(t)))) return false
   }
   if (!query) return true

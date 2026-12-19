@@ -245,6 +245,32 @@ describe('runCopy', () => {
   })
 })
 
+describe('the filter library bucket (ADR 0177)', () => {
+  it('is copied and verified when present, and deleted with the old copy', () => {
+    const m = memFs()
+    seedOldRoot(m)
+    m.write('/old/filters-library/00000000-0000-4000-8000-000000000001/entry.json', '{"x":1}')
+    m.write('/old/filters-library/00000000-0000-4000-8000-000000000001/lut-0.cube', 'LUT_3D_SIZE 2')
+    runCopy('/old', '/new', m.fs, join)
+    expect(m.files.get('/new/filters-library/00000000-0000-4000-8000-000000000001/lut-0.cube')).toBe('LUT_3D_SIZE 2')
+    expect(verify('/old', '/new', m.fs, join).ok).toBe(true)
+    m.write('/new/filters-library/00000000-0000-4000-8000-000000000001/extra', 'x')
+    expect(verify('/old', '/new', m.fs, join).mismatches.some((x) => x.startsWith('filters-library'))).toBe(true)
+    m.write('/old/notes.txt', 'USER NOTE')
+    deleteOldCopy('/old', '/default', m.fs, join)
+    expect([...m.files.keys()].some((k) => k.startsWith('/old/filters-library/'))).toBe(false)
+    expect(m.files.get('/old/notes.txt')).toBe('USER NOTE')
+  })
+
+  it('is optional: a root made before it copies and verifies as before', () => {
+    const m = memFs()
+    seedOldRoot(m)
+    runCopy('/old', '/new', m.fs, join)
+    expect(m.dirs.has('/new/filters-library')).toBe(false)
+    expect(verify('/old', '/new', m.fs, join).ok).toBe(true)
+  })
+})
+
 describe('verify', () => {
   it('detects same-size resource corruption without an HTML change', () => {
     const m = memFs()

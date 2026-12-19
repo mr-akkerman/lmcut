@@ -154,9 +154,15 @@ without ids — and `meta`, [ADR 0177](adr/0177-looks-and-the-filter-library.md)
 choosing one, never instructions. Both maps are required at schema 6 (the
 step adds them). Load checks each entry's frame: a name and a meta object,
 nesting at most 24 levels; a filter's `source_wgsl` at most 64 KB and at most
-24 `params`, an integer `revision`; a look's templates each a `kind`, number
-tracks as `params` and a valid `asset` / `mask`. What a source means is the
-shader compiler's to judge, what a chain draws is checked when it is applied.
+24 `params`, an integer `revision`; at most 64 looks, each at most 16
+templates held as strictly as a layer's effect (`effectTemplateProblem`:
+exactly `kind`, `enabled`, `params`, `asset?`, `mask?`; a picture kind, a
+catalogued kind's params within range, a `custom.` kind naming a filter of the
+map, every track whole with uuid keys in time order, a `lut` template's flat
+asset, a mask's seven tracks within range) and a name and meta as `save_look`
+writes them. A look may be empty after a forced filter or LUT delete;
+`apply_look` refuses it, and refuses a template whose filter or Lut item is
+gone. What a source means is the shader compiler's to judge.
 Rust keeps them opaque.
 
 ## Composition
@@ -811,7 +817,8 @@ renderer's `fs:*` allow-list.
 <dataRoot>/
 ├── motifs/      user-authored Motifs — user content
 ├── cache/       app-level backend cache — regenerable (not <workspace>/Cache)
-└── downloads/   downloaded engines and models — <itemId>/<version>/…, manifest.json written last
+├── downloads/   downloaded engines and models — <itemId>/<version>/…, manifest.json written last
+└── filters-library/  the app filter library (ADR 0177) — user content, created on first save
 ```
 
 Downloads are speech engines, models and the Qwen3-VL set
@@ -831,8 +838,9 @@ silent fallback.
 
 **Changing the data root** (Settings → Data location;
 `src/main/dataRootMigration.ts`): a folder that already is a data root is
-**adopted** as-is; otherwise `motifs/` and `downloads/` are **copied** (not
-`cache/`), verified (Motifs by content hash, downloads by count + size), and
+**adopted** as-is; otherwise `motifs/`, `downloads/` and `filters-library/`
+(when present) are **copied** (not `cache/`), verified (Motifs by content hash,
+the others by count + size), and
 rolled back on failure with `data_root` unchanged. Same, nested or ancestor
 targets are rejected. Success writes `data_root` and relaunches. A userData
 marker (`data-root-migration.json`) lets Settings offer to delete the old copy

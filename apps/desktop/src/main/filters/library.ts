@@ -14,14 +14,12 @@ import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isInside } from '../fsGuard'
-import { EFFECT_KINDS, effectParamSpecs } from '../../shared/effects/params'
-import { isAudioKind } from '../../shared/audioEffects/catalog'
 import { filterStoredSpecs } from '../../shared/filters/contract'
 import { CUBE_MAX_BYTES, parseCube } from '../../shared/look/cube'
 import type { CustomFilter, FilterMeta, EffectMask } from '../state/model'
-import { effectMaskProblem, numberTrackProblem } from '../state/schema6Shapes'
+import { effectTemplateProblem, LIBRARY_RECORD_MAX_DEPTH, LOOK_EFFECTS_MAX, nestsDeeperThan, type TemplateRefs } from '../state/schema6Shapes'
+import { canonicalString } from '../state/canonical'
 import { parseFilterCategory, parseFilterMeta, parseFilterName, parseFilterParams, parseFilterSource } from './filterDefinition'
-import { LOOK_EFFECTS_MAX } from './lookDefinition'
 
 export const LIBRARY_ENTRIES_MAX = 500
 export const LIBRARY_BYTES_MAX = 256 * 1024 * 1024
@@ -70,18 +68,23 @@ export class LibraryError extends Error {
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
-/** Why `v` is not a library entry stored in folder `id`, or null. */
+/** Why `v` is not a library entry stored in folder `id`, or null. An entry
+ *  passes only as the app writes it: every record is what its parser would
+ *  answer (canonical), every template whole (`effectTemplateProblem`), so
+ *  what `use_from_library` copies into a project is what that project's own
+ *  load would accept. */
 export function libraryEntryProblem(v: unknown, id: string): string | null {
   try {
     if (!isObj(v)) return 'is not an object'
     const fields = ['format', 'entry_id', 'type', 'name', 'meta', 'saved_at', 'filters', 'look', 'luts']
     for (const k of Object.keys(v)) if (!fields.includes(k)) return `has an unknown field ${k}`
+    if (nestsDeeperThan(v, LIBRARY_RECORD_MAX_DEPTH + 4)) return 'nests too deep'
     if (v.format !== LIBRARY_ENTRY_FORMAT) return `format must be ${LIBRARY_ENTRY_FORMAT}`
     if (v.entry_id !== id) return 'entry_id does not match its folder'
     if (v.type !== 'filter' && v.type !== 'look') return 'type must be filter or look'
-    parseFilterName(v.name)
-    parseFilterMeta(v.meta, () => new Date(0), undefined, true)
-    if (typeof v.saved_at !== 'string' || v.saved_at.length > 60) return 'saved_at must be a short string'
+    if (parseFilterName(v.name) !== v.name) return 'name is untrimmed'
+    if (!canonicalMeta(v.meta)) return 'meta lacks a field or holds one untrimmed'
+    if (typeof v.saved_at !== 'string' || !ISO_TIME.test(v.saved_at)) return 'saved_at must be an ISO time'
     if (!isObj(v.filters)) return 'filters must be an object'
     const keys = Object.keys(v.filters)
     if (keys.length > LOOK_EFFECTS_MAX) return `holds at most ${LOOK_EFFECTS_MAX} filters`
@@ -89,13 +92,15 @@ export function libraryEntryProblem(v: unknown, id: string): string | null {
       const f = v.filters[k]
       if (!FILTER_KEY.test(k) || !isObj(f)) return `filters.${k} is malformed`
       for (const fk of Object.keys(f)) if (!['name', 'category', 'source_wgsl', 'params', 'meta'].includes(fk)) return `filters.${k} has an unknown field ${fk}`
-      parseFilterName(f.name); parseFilterCategory(f.category); parseFilterSource(f.source_wgsl)
-      parseFilterParams(f.params); parseFilterMeta(f.meta, () => new Date(0), undefined, true)
+      if (parseFilterName(f.name) !== f.name) return `filters.${k}.name is untrimmed`
+      if (typeof f.category !== 'string' || parseFilterCategory(f.category) !== f.category) return `filters.${k}.category is not a category`
+      parseFilterSource(f.source_wgsl)
+      if (!isObj(f.params) || canonicalString(parseFilterParams(f.params)) !== canonicalString(f.params)) return `filters.${k}.params holds a field or value its kind does not take`
+      if (!canonicalMeta(f.meta)) return `filters.${k}.meta lacks a field or holds one untrimmed`
     }
     if (!Array.isArray(v.luts) || v.luts.length > LOOK_EFFECTS_MAX) return `luts must be a list of at most ${LOOK_EFFECTS_MAX}`
     for (const [i, l] of v.luts.entries()) {
-      if (!isObj(l) || Object.keys(l).length !== 1) return `luts[${i}] must be { name }`
-      parseFilterName(l.name)
+      if (!isObj(l) || Object.keys(l).length !== 1 || parseFilterName(l.name) !== l.name) return `luts[${i}] must be { name }`
     }
     if (v.type === 'filter') {
       if (v.look !== null || keys.length !== 1 || v.luts.length !== 0) return 'a filter entry holds one filter, no look and no LUT'
@@ -104,39 +109,26 @@ export function libraryEntryProblem(v: unknown, id: string): string | null {
     if (!isObj(v.look) || Object.keys(v.look).length !== 1 || !Array.isArray(v.look.effects)) return 'look must be { effects }'
     const effects = v.look.effects
     if (effects.length === 0 || effects.length > LOOK_EFFECTS_MAX) return `look.effects holds 1..${LOOK_EFFECTS_MAX} templates`
+    const filters = v.filters
+    const luts = v.luts.length
+    const refs: TemplateRefs = {
+      customSpecs: (key) => (Object.hasOwn(filters, key) ? filterStoredSpecs((filters[key] as LibraryFilter).params) : null),
+      assetProblem: (a) => (isObj(a) && Object.keys(a).length === 1 && Number.isInteger(a.lut) && (a.lut as number) >= 0 && (a.lut as number) < luts ? null : 'asset must be { lut } naming one of luts'),
+      knownKindsOnly: true,
+    }
     for (const [i, t] of effects.entries()) {
-      const at = `look.effects[${i}]`
-      if (!isObj(t)) return `${at} must be an object`
-      for (const tk of Object.keys(t)) if (!['kind', 'enabled', 'params', 'asset', 'mask'].includes(tk)) return `${at} has an unknown field ${tk}`
-      if (typeof t.kind !== 'string' || typeof t.enabled !== 'boolean' || !isObj(t.params)) return `${at} needs kind, enabled and params`
-      let specs
-      if (t.kind.startsWith('custom.')) {
-        const key = t.kind.slice('custom.'.length)
-        if (!Object.hasOwn(v.filters, key)) return `${at} names a filter the entry does not hold`
-        specs = filterStoredSpecs((v.filters[key] as LibraryFilter).params)
-      } else {
-        if (!EFFECT_KINDS.includes(t.kind) || isAudioKind(t.kind)) return `${at}.kind is not a picture effect`
-        specs = effectParamSpecs(t.kind)
-      }
-      for (const [pk, track] of Object.entries(t.params)) {
-        const p = numberTrackProblem(track)
-        if (p) return `${at}.params.${pk} ${p}`
-        const spec = specs?.[pk]
-        if (!spec) return `${at}.params.${pk} is not a param of ${t.kind}`
-        const tr = track as { mode: string; value: number | Array<{ value: number }> }
-        const values = tr.mode === 'Static' ? [tr.value as number] : (tr.value as Array<{ value: number }>).map((k) => k.value)
-        if (values.some((x) => x < spec.range[0] || x > spec.range[1])) return `${at}.params.${pk} is outside its range`
-      }
-      if (t.kind === 'lut') {
-        if (!isObj(t.asset) || Object.keys(t.asset).length !== 1 || !Number.isInteger(t.asset.lut) || (t.asset.lut as number) < 0 || (t.asset.lut as number) >= v.luts.length) return `${at}.asset must be { lut } naming one of luts`
-      } else if (t.asset !== undefined) return `${at}: only kind lut reads an asset`
-      if (t.mask !== undefined) { const m = effectMaskProblem(t.mask); if (m) return `${at}.mask: ${m}` }
+      if (isObj(t) && (t.asset === null || t.mask === null)) return `look.effects[${i}]: omit an absent asset or mask`
+      const p = effectTemplateProblem(t, refs)
+      if (p) return `look.effects[${i}] ${p}`
     }
     return null
   } catch (e) {
     return e instanceof Error ? e.message : String(e)
   }
 }
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
+const canonicalMeta = (m: unknown) => isObj(m) && canonicalString(parseFilterMeta(m, () => new Date(0), undefined, true)) === canonicalString(m)
 
 export interface LibraryDeps {
   /** Moves a folder to the system trash. */
@@ -210,6 +202,7 @@ export class FilterLibrary {
       const adding = Buffer.byteLength(json, 'utf8') + lutTexts.reduce((n, t) => n + Buffer.byteLength(t, 'utf8'), 0)
       if (bytes + adding > LIBRARY_BYTES_MAX) throw new LibraryError('full', `the library holds at most ${LIBRARY_BYTES_MAX / 1048576} MB — delete_from_library an entry first`)
       await mkdir(this.root, { recursive: true })
+      await this.rootExists()
       // Written aside, then moved in whole: a crash leaves no half entry.
       const staging = join(this.root, `.staging-${randomUUID()}`)
       await mkdir(staging)
@@ -240,25 +233,47 @@ export class FilterLibrary {
       if (jpeg.byteLength > LIBRARY_THUMB_MAX || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new LibraryError('invalid', 'a thumbnail is a JPEG of at most 512 KB')
       const dir = this.entryDir(id)
       await this.readEntry(id)
+      const { bytes } = await this.usage()
+      if (bytes + jpeg.byteLength > LIBRARY_BYTES_MAX) throw new LibraryError('full', `the library holds at most ${LIBRARY_BYTES_MAX / 1048576} MB`)
       const tmp = join(dir, `.${THUMB_FILE}-${randomUUID()}`)
-      await writeFile(tmp, jpeg, { flag: 'wx' })
-      await rename(tmp, join(dir, THUMB_FILE))
+      try {
+        await writeFile(tmp, jpeg, { flag: 'wx' })
+        await rename(tmp, join(dir, THUMB_FILE))
+      } catch (e) {
+        await rm(tmp, { force: true })
+        throw e
+      }
     })
   }
 
   async readThumbnail(id: string): Promise<Buffer | null> {
     const dir = this.entryDir(id)
     await this.checkDir(id, dir)
-    try { return await readBounded(join(dir, THUMB_FILE), LIBRARY_THUMB_MAX) } catch { return null }
+    try {
+      const jpeg = await readBounded(join(dir, THUMB_FILE), LIBRARY_THUMB_MAX)
+      return jpeg[0] === 0xff && jpeg[1] === 0xd8 ? jpeg : null
+    } catch { return null }
+  }
+
+  /** The root as a real folder, or false when it does not exist yet. A root
+   *  replaced by a link is refused: every path below would leave the data
+   *  folder. */
+  private async rootExists(): Promise<boolean> {
+    let st
+    try { st = await lstat(this.root) } catch { return false }
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new LibraryError('invalid', 'the filter library folder is not a plain folder')
+    return true
   }
 
   private async entryNames(): Promise<string[]> {
+    if (!(await this.rootExists())) return []
     let names: string[]
     try { names = await readdir(this.root) } catch { return [] }
     return names.filter((n) => UUID.test(n))
   }
 
   private async checkDir(id: string, dir: string): Promise<void> {
+    if (!(await this.rootExists())) throw new LibraryError('not_found', `no library entry '${id}' — list_library names them`)
     let st
     try { st = await lstat(dir) } catch { throw new LibraryError('not_found', `no library entry '${id}' — list_library names them`) }
     if (st.isSymbolicLink() || !st.isDirectory()) throw new LibraryError('invalid', `library entry ${id} is not a folder`)
@@ -303,12 +318,17 @@ export class FilterLibrary {
 /** A regular file read through one descriptor, never through a link, refused
  *  past `max` bytes or when it grows while read. */
 async function readBounded(path: string, max: number): Promise<Buffer> {
+  // O_NOFOLLOW does not exist on Windows, so the path is also lstat'ed and
+  // the descriptor must be that same file.
+  const before = await lstat(path, { bigint: true })
+  if (before.isSymbolicLink() || !before.isFile()) throw new LibraryError('invalid', 'not a regular file')
   const fh = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
-    const st = await fh.stat()
+    const st = await fh.stat({ bigint: true })
     if (!st.isFile()) throw new LibraryError('invalid', 'not a regular file')
-    if (st.size > max) throw new LibraryError('invalid', `a file is over ${max} bytes`)
-    const buf = Buffer.alloc(st.size + 1)
+    if (before.ino !== 0n && (st.ino !== before.ino || st.dev !== before.dev)) throw new LibraryError('invalid', 'a file changed while it was read')
+    if (st.size > BigInt(max)) throw new LibraryError('invalid', `a file is over ${max} bytes`)
+    const buf = Buffer.alloc(Number(st.size) + 1)
     let got = 0
     for (;;) {
       const { bytesRead } = await fh.read(buf, got, buf.length - got, got)

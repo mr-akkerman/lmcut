@@ -9,7 +9,8 @@ import { toolRecord } from '../state/mcp-results'
 import type { FilterParamDef, Project } from '../state/model'
 import { FilterLibrary, LibraryError, type LibraryDraft, type LibraryEntry } from '../filters/library'
 import { draftOfFilter, draftOfLook } from '../filters/libraryProject'
-import { metaMatches } from '../filters/lookDefinition'
+import { LOOKS_MAX, metaMatches } from '../filters/lookDefinition'
+import { FILTERS_MAX } from '../state/schema6Shapes'
 import { toolErrorResult } from './toolResult'
 
 export interface LibraryToolHost {
@@ -32,7 +33,7 @@ export interface LibraryToolHost {
 const err = (code: McpToolErrorJson['code'], message: string, data?: Record<string, unknown>) => toolErrorResult({ code, message, ...(data ? { data } : {}) } as McpToolErrorJson)
 
 /** An entry as `list_library` answers it. */
-export function libraryRecord(entry: LibraryEntry, extra: { bytes?: number; thumbnail?: boolean } = {}): Record<string, unknown> {
+export function libraryRecord(entry: LibraryEntry, extra: { thumbnail?: boolean } = {}): Record<string, unknown> {
   return {
     entry_id: entry.entry_id, type: entry.type, name: entry.name, written_by: 'library', meta: entry.meta, saved_at: entry.saved_at,
     filters: Object.values(entry.filters).map((f) => ({ name: f.name, category: f.category, params: f.params })),
@@ -46,7 +47,7 @@ export function libraryRecord(entry: LibraryEntry, extra: { bytes?: number; thum
 export async function libraryListing(library: FilterLibrary, f: { query?: string; tags?: string[]; type?: 'filter' | 'look' } = {}): Promise<Record<string, unknown>> {
   const { entries, unreadable } = await library.list()
   const kept = entries.filter(({ entry }) => (!f.type || entry.type === f.type) && metaMatches(entry.name, entry.meta as unknown as Parameters<typeof metaMatches>[1], f.query, f.tags))
-  return { entries: kept.map(({ entry, bytes, thumbnail }) => libraryRecord(entry, { bytes, thumbnail })), ...(unreadable ? { unreadable } : {}) }
+  return { entries: kept.map(({ entry, thumbnail }) => libraryRecord(entry, { thumbnail })), ...(unreadable ? { unreadable } : {}) }
 }
 
 export async function runLibraryTool(name: string, args: Record<string, unknown>, host: LibraryToolHost): Promise<ServerResult> {
@@ -74,6 +75,9 @@ export async function runLibraryTool(name: string, args: Record<string, unknown>
 async function saveToLibrary(library: FilterLibrary, a: Record<string, unknown>, host: LibraryToolHost): Promise<ServerResult> {
   const p = host.snapshot()
   if (!p) return err('invalid_params', 'no project is open')
+  // The LUT files are read from the open project after awaits: one that was
+  // closed or replaced meanwhile is refused, never read in its place.
+  const check = host.stillCurrent()
   let draft: LibraryDraft, lutMedia: string[] = []
   if (a.filter_id !== undefined) {
     const d = draftOfFilter(p, a.filter_id as string)
@@ -90,9 +94,11 @@ async function saveToLibrary(library: FilterLibrary, a: Record<string, unknown>,
     const refused = await host.compile(f.source_wgsl, f.params)
     if (refused) return refused
   }
+  check()
   const texts: string[] = []
   for (const id of lutMedia) {
     const t = await host.lutText(id)
+    check()
     if (t === null) return err('invalid_params', `the look reads LUT ${id}, whose file is missing or no longer a usable .cube`)
     texts.push(t)
   }
@@ -104,6 +110,11 @@ async function useFromLibrary(library: FilterLibrary, id: string, host: LibraryT
   if (!host.snapshot()) return err('invalid_params', 'no project is open')
   const check = host.stillCurrent()
   const { entry, luts } = await library.read(id)
+  // The caps first: the LUT imports below are their own steps and would
+  // stay behind a refusal. importEntry checks them again.
+  const p = host.snapshot()!
+  if (Object.keys(p.filters).length + Object.keys(entry.filters).length > FILTERS_MAX) return err('invalid_params', `the project would hold more than ${FILTERS_MAX} filters — delete_filter some it no longer uses`)
+  if (entry.look && Object.keys(p.looks).length >= LOOKS_MAX) return err('invalid_params', `a project holds at most ${LOOKS_MAX} looks — delete_look one it no longer uses`)
   // A library file is the user's folder, not this app's write: its sources
   // compile again before any reaches the project.
   for (const f of Object.values(entry.filters)) {

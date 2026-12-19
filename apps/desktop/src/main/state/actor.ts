@@ -51,7 +51,7 @@ import { applyCreateFilter, applyDeleteFilter, applyUpdateFilter, filterUses } f
 import { applyApplyLook, applySaveLook, applyDeleteLook } from './mutations/looks'
 import { projectPartsOfEntry } from '../filters/libraryProject'
 import type { LibraryEntry } from '../filters/library'
-import { LOOKS_MAX, LOOK_EFFECTS_MAX, allLooks, lookById, metaMatches, resolveLookTemplates, templatesOfChain, type LookTemplateArg } from '../filters/lookDefinition'
+import { LOOKS_MAX, LOOK_EFFECTS_MAX, allLooks, checkLookAppliable, lookById, metaMatches, resolveLookTemplates, templatesOfChain, type LookTemplateArg } from '../filters/lookDefinition'
 import { customFilterId } from '../../shared/filters/contract'
 import { FILTERS_MAX } from './schema6Shapes'
 import { applyAddTransition, applyRemoveTransition, applyUpdateTransition, type TransitionBounce } from './mutations/transitions'
@@ -2233,6 +2233,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
             if (hit.layer.effects.length > LOOK_EFFECTS_MAX) throw new McpArgError(`a look holds at most ${LOOK_EFFECTS_MAX} effects; layer ${p.layer_id} has ${hit.layer.effects.length}`, 'layer_id')
             effects = templatesOfChain(hit.layer.effects)
           } else effects = resolveLookTemplates(snap, p.effects!)
+          checkLookAppliable(snap, p.layer_id ?? 'new', { name: p.name, effects, meta: p.meta })
           const id = idGen()
           commit(HISTORY_SUMMARY.lookSave, [], { kind: 'Coarse' }, (d) => applySaveLook(d, id, { name: p.name, effects, meta: { ...p.meta, created_at: clock() } }))
           return { ok: true, result: toolRecord(lookRecord(id, current().looks[id]!, 'project')) }
@@ -2242,6 +2243,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
           const snap = current()
           const found = lookById(snap, p.look_id)
           if (!found) throw new McpArgError(`unknown look '${p.look_id}' — list_looks names them`, 'look_id')
+          checkLookAppliable(snap, p.look_id, found.look)
           const templates = found.look.effects
           if (p.layer_ids) {
             const applied = commit(HISTORY_SUMMARY.lookApply, layerRefs(p.layer_ids), { kind: 'Coarse' }, (d) => applyApplyLook(d, idGen, p.layer_ids!, templates))
@@ -2254,9 +2256,13 @@ export function createActor(opts: ActorOptions): ActorHandle {
             const track = applyAddTrack(d, idGen, null, topPictureLane(scopeComposition(d, scope.id)) + 1, scope.id)
             const layer = applyAddLayer(d, idGen, track, plan.params!, plan.t0, plan.t1!)
             if (plan.label !== null) requireLayer(d, layer).layer.label = plan.label
-            return { layer, applied: applyApplyLook(d, idGen, [layer], templates) }
+            return { layer, track, applied: applyApplyLook(d, idGen, [layer], templates) }
           })
-          return { ok: true, result: toolRecord({ look_id: p.look_id, applied: r.applied, adjustment_layer_id: r.layer }) }
+          const made = requireLayer(current(), r.layer).layer
+          return { ok: true, result: toolRecord({
+            look_id: p.look_id, applied: r.applied, adjustment_layer_id: r.layer, track_id: r.track, t_start_us: made.t_start_us, t_end_us: made.t_end_us,
+            adjusted: adjusted([['t_start_us', adj.t_start_us, made.t_start_us], ['t_end_us', adj.t_end_us, made.t_end_us]]),
+          }) }
         }
         case 'list_looks': {
           const p = mcpDef('list_looks').parseDedicated!(a) as { query?: string; tags?: string[] }

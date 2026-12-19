@@ -418,6 +418,14 @@ One line per tool with a near neighbour: why both exist (convention 6).
   agent writes as text; both answer a `Lut` media record.
 - `create_lut` vs `match_look`: a table the agent computes itself vs one the
   host fits from a reference picture and applies to a layer.
+- `save_look` vs `save_to_library`: a look kept in this project vs a filter or
+  look copied into the app library for every project.
+- `apply_look` vs `add_effect`: a saved chain appended at once (or as one
+  Adjustment layer) vs one effect.
+- `list_looks` vs `list_library`: what this project can apply now (built-ins
+  and its own) vs what the app keeps, which `use_from_library` copies in.
+- `use_from_library` vs `apply_look`: brings an entry into the project as its
+  own filters and look vs puts a look on layers.
 - `update_marker` vs `set_marker_anchor`: a marker's time, range, label, note,
   colour vs whether it follows a clip.
 - `add_marker` vs `create_tacks`: the user's saved content, only when asked vs
@@ -856,7 +864,9 @@ id: `kind`, `enabled`, `params`, `asset?`, `mask?`. `list_looks { query?,
 tags? }` answers the built-ins (`builtin.<key>`, `written_by: "app"`: teal and
 orange, bleach bypass, noir, warm film, cold thriller, VHS 90s, faded summer,
 night city) and the project's own (`written_by: "project"`), each `{ look_id,
-name, effects, meta }` with params in `add_effect`'s shape; `query` matches the
+name, effects, meta }`, templates in the effect record's shape (a static param
+or mask field its number, a keyed one its track with `local_t_us`, no `params`
+when none is set — an all-static look goes back to `save_look` as it came); `query` matches the
 name, summary and meta lists, `tags` must all match, case ignored. `save_look
 { name, meta, layer_id | effects }` copies a visual layer's chain (keyed
 params keep their layer-local keys) or checks templates as `add_effect`
@@ -867,7 +877,9 @@ appends a copy of the chain, fresh effect ids, to visual layers (an Audio
 layer refuses the call), or makes one Adjustment layer over `adjustment {
 t_start_us, t_end_us, composition_id? }` on a fresh lane above the pictures and
 grades everything beneath it; it answers `applied: [{ layer_id, effect_ids }]`
-and `adjustment_layer_id`. `delete_look { look_id }` removes a project look
+and, with `adjustment`, `adjustment_layer_id`, `track_id`, `t_start_us`,
+`t_end_us` as landed and `adjusted`. An empty look, or one whose filter or Lut
+item the project no longer holds, is refused. `delete_look { look_id }` removes a project look
 (the layers keep their effects; a built-in refuses). Each write is one undo
 step.
 
@@ -876,7 +888,8 @@ The app's filter library (ADR 0177) is a folder in the app data root
 `list_library { query?, tags?, type? }` (both with no project open) answer
 `{ entries: [{ entry_id, type: filter | look, name, meta, written_by:
 "library", saved_at, filters, effects, luts }] }`, newest first, and
-`unreadable` when an entry on disk fails its checks. `save_to_library
+`unreadable` when an entry on disk fails its checks; `thumbnail` says whether
+the entry has a picture. `save_to_library
 { filter_id | look_id }` saves a project filter or look; a look takes the
 project filters and LUTs it uses along, so an entry is self-contained. Every
 source compiles and every LUT parses again first; the library holds at most
@@ -885,8 +898,9 @@ the entry back under the same checks as an agent's input (`LibraryEntryInvalid`
 for one edited outside the app), compiles its sources, imports its LUTs as
 Lut items (as `create_lut` does, its own step) and then writes its filters
 under fresh ids and its look, remapped onto them, in one undo step; it answers
-`filters` (filter records), `look` (a look record or null) and
-`lut_media_ids`. A project never references the library. `delete_from_library
+`entry_id`, `filters` (filter records), `look` (a look record or null) and
+`lut_media_ids`. The filter and look caps are checked before any LUT is
+imported. A project never references the library. `delete_from_library
 { entry_id }` moves the entry to the system trash. Library changes are outside
 the project's undo.
 

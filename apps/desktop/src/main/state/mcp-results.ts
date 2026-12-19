@@ -21,7 +21,7 @@ import { MASK_FIELDS } from '../../shared/effects/mask'
 import { filterStoredSpecs } from '../../shared/filters/contract'
 import type { LutMeta } from '../../shared/look/cube'
 import { readFontMeta, type MediaFontMetadata } from '../../shared/pooledFont'
-import type { Composition, Layer, Look, Project, Uuid } from './model'
+import type { Animated, Composition, Layer, Look, Project, Uuid } from './model'
 import { stitchIdOf } from './mutations/stitch'
 import { eachLayer, videoDisplaySize } from './model'
 import type { HistoryOpRef, HistoryStatus } from './history'
@@ -155,18 +155,28 @@ export function filterRecord(p: Project, id: string): Record<string, unknown> | 
   }
 }
 
-/** A look as MCP answers it (ADR 0177): its templates in add_effect's shape
- *  (a static param its number, a keyed one its track), meta marked with who
- *  wrote it. */
+/** A look as MCP answers it (ADR 0177): its templates in effectRecord's
+ *  shape — a static param or mask field its number, a keyed one its track
+ *  with `local_t_us`, no `params` when none is set — so an all-static look
+ *  goes back to save_look as it came; meta marked with who wrote it. */
 export function lookRecord(lookId: string, look: Look, writtenBy: 'app' | 'project'): Record<string, unknown> {
+  const wire = (v: Animated<number>) => (v.mode === 'Static' ? v.value : localKeyTimes(v))
   return {
     look_id: lookId, name: look.name, written_by: writtenBy, meta: look.meta,
-    effects: look.effects.map((t) => ({
-      kind: t.kind, enabled: t.enabled,
-      params: Object.fromEntries(Object.entries(t.params).map(([k, v]) => [k, v.mode === 'Static' ? v.value : v])),
-      ...(t.asset ? { asset: t.asset } : {}),
-      ...(t.mask ? { mask: t.mask } : {}),
-    })),
+    effects: look.effects.map((t) => {
+      const params = Object.entries(t.params)
+      let mask: Record<string, unknown> | undefined
+      if (t.mask) {
+        mask = { shape: t.mask.shape }
+        for (const f of MASK_FIELDS) mask[f] = wire(t.mask[f])
+      }
+      return {
+        kind: t.kind, enabled: t.enabled,
+        ...(params.length ? { params: Object.fromEntries(params.map(([k, v]) => [k, wire(v)])) } : {}),
+        ...(t.asset ? { asset: { media_id: t.asset.media_id } } : {}),
+        ...(mask ? { mask } : {}),
+      }
+    }),
   }
 }
 

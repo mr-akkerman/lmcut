@@ -25,7 +25,7 @@ export interface DataRootCurrent {
 export interface DataRootProgress {
   phase: 'copy' | 'verify' | 'done'
   /** The bucket currently being copied (copy phase only). */
-  bucket?: 'motifs' | 'downloads'
+  bucket?: 'motifs' | 'downloads' | 'filters-library'
   /** Files copied so far across all copied buckets. */
   copiedFiles: number
   /** Total files to copy across all copied buckets (0 until counted). */

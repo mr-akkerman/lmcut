@@ -77,12 +77,14 @@ function richProject(): Project {
     params: { amount: { kind: 'number', default: 50, range: [0, 100] }, tint: { kind: 'color3', default: [1, 0.8, 0.6], range: [0, 1] } },
     meta, revision: 1,
   }
-  p.looks['dusk'] = { name: 'Dusk', effects: [{ kind: 'exposure', enabled: true, params: { stops: k(-0.3) } }], meta: { ...meta, source_request: 'make it feel like dusk' } }
+  p.looks[DUSK] = { name: 'Dusk', effects: [{ kind: 'exposure', enabled: true, params: { stops: k(-0.3) } }], meta: { ...meta, source_request: 'make it feel like dusk' } }
   return p
 }
 
 /** The warm split filter's id: filters are keyed by uuid. */
 const WARM = '00000000-0000-4000-8000-0000000000f1'
+/** The dusk look's id: looks are keyed by uuid too. */
+const DUSK = '00000000-0000-4000-8000-0000000000d5'
 
 describe('schema 6 shapes', () => {
   it('validate, save and reopen byte-identically', () => {
@@ -93,7 +95,7 @@ describe('schema 6 shapes', () => {
     expect(reopened.upgradedFrom).toBeNull()
     expect(() => validate(reopened.project)).not.toThrow()
     expect(serializeProjectToJson(reopened.project)).toBe(saved)
-    expect(reopened.project.looks.dusk!.meta.source_request).toBe('make it feel like dusk')
+    expect(reopened.project.looks[DUSK]!.meta.source_request).toBe('make it feel like dusk')
   })
 
   it('refuses an effect whose asset is not in the pool', () => {
@@ -145,11 +147,11 @@ describe('schema 6 shapes', () => {
     ;(deepFilter.filters[WARM]!.meta as unknown as Record<string, unknown>).extra = root
     expect(() => parseProjectJson(serializeProjectToJson(deepFilter))).toThrow(`filters[${WARM}] nests too deep`)
     const nameless = richProject()
-    delete (nameless.looks.dusk as unknown as Record<string, unknown>).name
-    expect(() => parseProjectJson(serializeProjectToJson(nameless))).toThrow(/looks\[dusk\]\.name/)
+    delete (nameless.looks[DUSK] as unknown as Record<string, unknown>).name
+    expect(() => parseProjectJson(serializeProjectToJson(nameless))).toThrow(`looks[${DUSK}]: name must be a nonempty string`)
     const badTrack = richProject()
-    ;(badTrack.looks.dusk!.effects[0]!.params as Record<string, unknown>).stops = { mode: 'Static', value: 'NaN' }
-    expect(() => parseProjectJson(serializeProjectToJson(badTrack))).toThrow(/params\.stops needs a finite number/)
+    ;(badTrack.looks[DUSK]!.effects[0]!.params as Record<string, unknown>).stops = { mode: 'Static', value: 'NaN' }
+    expect(() => parseProjectJson(serializeProjectToJson(badTrack))).toThrow(/params\.stops must be \{ mode: Static/)
     const bigSource = richProject()
     bigSource.filters[WARM]!.source_wgsl = 'x'.repeat(64 * 1024 + 1)
     expect(() => parseProjectJson(serializeProjectToJson(bigSource))).toThrow(/at most 64 KB/)
@@ -190,7 +192,7 @@ describe('schema 6 shapes', () => {
     const plain = Object.values(p.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers.flatMap((l) => l.effects))).find((e) => !e.asset && !e.mask)!
     plain.asset = null
     plain.mask = null
-    p.looks.dusk!.effects[0]!.asset = null
+    p.looks[DUSK]!.effects[0]!.asset = null
     const wire = JSON.stringify(serializeProject(p))
     expect(wire).not.toMatch(/"asset":null|"mask":null/)
     expect(wire).toMatch(/"asset":\{"media_id"/)
@@ -216,17 +218,17 @@ describe('schema 6 shapes', () => {
   it('counts a LUT read by effects and looks as in use; force removes those, never their layers or looks', () => {
     const LUT = '00000000-0000-0000-0000-0000000000cb'
     const initial = richProject()
-    initial.looks.dusk!.effects.push({ kind: 'lut', enabled: true, params: {}, asset: { media_id: LUT } })
+    initial.looks[DUSK]!.effects.push({ kind: 'lut', enabled: true, params: {}, asset: { media_id: LUT } })
     const host = Object.values(initial.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers)).find((l) => l.effects.some((e) => e.asset))!
     const a = createActor({ initial, idGen: seededGen(), clock: () => '<TS>' })
     const r = a.dispatch('remove_media', { media: LUT, force: false })
-    expect(!r.ok && r.error).toMatchObject({ error: 'MediaInUse', referenced_by: [host.id], effects: ['00000000-0000-0000-0000-0000000000e1'], looks: ['dusk'] })
+    expect(!r.ok && r.error).toMatchObject({ error: 'MediaInUse', referenced_by: [host.id], effects: ['00000000-0000-0000-0000-0000000000e1'], looks: [DUSK] })
     expect(a.dispatch('remove_media', { media: LUT, force: true }).ok).toBe(true)
     const after = a.snapshot()
     expect(after.media_pool[LUT]).toBeUndefined()
     const kept = Object.values(after.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers)).find((l) => l.id === host.id)!
     expect(kept.effects.map((e) => e.kind)).toEqual(['exposure'])
-    expect(after.looks.dusk!.effects.map((e) => e.kind)).toEqual(['exposure'])
+    expect(after.looks[DUSK]!.effects.map((e) => e.kind)).toEqual(['exposure'])
     a.dispatch('undo', {})
     expect(a.snapshot().media_pool[LUT]).toBeDefined()
   })
