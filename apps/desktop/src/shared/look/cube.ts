@@ -112,7 +112,7 @@ export function parseCube(text: string): CubeParse {
     // The shader holds the domain as 32-bit floats: both ends and the span
     // must stay finite there.
     const lo = Math.fround(min[c]!), hi = Math.fround(max[c]!)
-    if (!(hi > lo) || !Number.isFinite(hi - lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return fail(0, 'DOMAIN_MAX must exceed DOMAIN_MIN on every channel, within 32-bit float range')
+    if (!(hi > lo) || !Number.isFinite(Math.fround(hi - lo)) || !Number.isFinite(lo) || !Number.isFinite(hi)) return fail(0, 'DOMAIN_MAX must exceed DOMAIN_MIN on every channel, within 32-bit float range')
   }
   return { ok: true, lut: { dims, size, title, domain_min: min, domain_max: max, data } }
 }

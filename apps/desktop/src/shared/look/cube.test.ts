@@ -111,6 +111,7 @@ describe('parseCube bounds the GPU holds', () => {
   it('refuses a table value past the half-float range and a domain a 32-bit float cannot span', () => {
     expect(parseCube('LUT_1D_SIZE 2\n0 0 0\n70000 1 1\n')).toMatchObject({ ok: false, message: expect.stringMatching(/line 3: 70000 is past ±65504/) })
     expect(parseCube('LUT_1D_SIZE 2\nDOMAIN_MIN -1e39 0 0\n0 0 0\n1 1 1\n')).toMatchObject({ ok: false, message: expect.stringMatching(/32-bit/) })
+    expect(parseCube('LUT_1D_SIZE 2\nDOMAIN_MIN -3e38 0 0\nDOMAIN_MAX 3e38 1 1\n0 0 0\n1 1 1\n')).toMatchObject({ ok: false, message: expect.stringMatching(/32-bit/) })
     expect(parseCube('LUT_1D_SIZE 2\n0 0 0\n65504 1 1\n').ok).toBe(true)
   })
 

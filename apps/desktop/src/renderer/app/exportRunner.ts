@@ -426,6 +426,13 @@ export function createExportRunner(deps: {
             setExportState({ kind: "error", detail: cannotDrawDetail(refusal), code: "renderer_cannot_draw", fault: refusal });
             return;
           }
+          // A LUT the picture reads that is gone stops it here too, before
+          // any wait, mix or sink (runExport reads the tables themselves).
+          const goneLut = unavailableExportLut(drawn);
+          if (goneLut !== null) {
+            setExportState({ kind: "error", detail: t("export_dialog.lut_unavailable", { name: goneLut }) });
+            return;
+          }
         }
       }
 
@@ -664,13 +671,6 @@ export function createExportRunner(deps: {
             codec: settings.codec.toUpperCase(),
           }),
         });
-        return;
-      }
-      // A LUT the export reads that is gone stops it here, before any audio
-      // is mixed or a sink starts (runExport reads the tables themselves).
-      const goneLut = unavailableExportLut(summary);
-      if (goneLut !== null) {
-        setExportState({ kind: "error", detail: t("export_dialog.lut_unavailable", { name: goneLut }) });
         return;
       }
       // `let`, not `const`: a native sink-start failure under `auto` can flip

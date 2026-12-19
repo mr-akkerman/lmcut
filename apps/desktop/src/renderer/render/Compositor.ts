@@ -922,6 +922,9 @@ export class Compositor {
   /// touch the Application — the host owns its lifecycle.
   dispose(): void {
     this.stopLutWatch();
+    // The tables are textures of this renderer: a later one (the same
+    // project reopened) reads them again rather than reuse dead ones.
+    syncLutMedia([]);
     this.stopObservingSubmit?.();
     this.stopObservingSubmit = null;
     this.readOutputClock = null;

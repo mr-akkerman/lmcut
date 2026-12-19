@@ -63,11 +63,14 @@ describe("the LUT cache", () => {
     expect(await ensureLutTextures(["a"])).toEqual([]);
   });
 
-  it("keeps the tables an export loaded before its first sync", async () => {
-    setLutLoader(async () => table());
-    await ensureLutTextures(["a"]);
-    syncLutMedia([item("a", "/home/u/a.cube")]);
+  it("keeps the tables an export loaded before its first sync, and reads a failed one again", async () => {
+    let fail = true;
+    setLutLoader(async (id) => (id === "b" && fail ? null : table()));
+    expect(await ensureLutTextures(["a", "b"])).toEqual(["b"]);
+    fail = false;
+    syncLutMedia([item("a", "/home/u/a.cube"), item("b", "/home/u/b.cube")]);
     expect(lutTexture("a")).not.toBeNull();
+    expect(await ensureLutTextures(["b"])).toEqual([]);
     syncLutMedia([]);
     expect(lutTexture("a")).toBeNull();
   });

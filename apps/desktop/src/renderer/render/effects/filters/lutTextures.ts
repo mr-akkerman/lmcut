@@ -39,6 +39,7 @@ function defaultLoader(): ((mediaId: string) => Promise<CubeLut | null>) | null 
  *  stub in tests). Clears what an earlier loader fetched. */
 export function setLutLoader(load: ((mediaId: string) => Promise<CubeLut | null>) | null): void {
   loader = load;
+  known = new Map();
   clearLutTextures();
 }
 
@@ -128,7 +129,9 @@ export function syncLutMedia(media: readonly { id: string; kind: string; path: s
   for (const id of [...entries.keys()]) {
     const key = known.get(id);
     const from = readFrom.get(id);
-    if (key !== undefined && from === null) { readFrom.set(id, key); continue; }
+    // A table loaded before any sync is adopted, unless its read failed: a
+    // missing one is read again now that the pool says what the file is.
+    if (key !== undefined && from === null && entries.get(id)?.state !== "missing") { readFrom.set(id, key); continue; }
     if (key === undefined || from !== key) { clearLutTextures(id); for (const fn of listeners) fn(id); }
   }
 }
