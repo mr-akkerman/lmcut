@@ -216,9 +216,11 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
       {saveLookOpen && selected && (
         <SaveLookDialog
           onClose={() => setSaveLookOpen(false)}
-          onSave={(name, lookSummary, useFor) => {
+          onSave={async (name, lookSummary, useFor) => {
+            await filtersUi("save_look", { name, layer_id: selected.id, meta: { summary: lookSummary, use_for: useFor } });
             setSaveLookOpen(false);
-            run(t("filters_panel.saved_look", { name }), () => filtersUi("save_look", { name, layer_id: selected.id, meta: { summary: lookSummary, use_for: useFor } }), refreshLooks);
+            ok(t("filters_panel.saved_look", { name }));
+            refreshLooks();
           }}
         />
       )}
@@ -283,22 +285,40 @@ function FilterRow({ row, onApply }: { row: Row; onApply: (p: FilterDragPayload)
 
 /** The selected clip's chain as a project look: a name and the two meta
  *  fields a look needs (what it does, what it is for). */
-function SaveLookDialog({ onClose, onSave }: { onClose: () => void; onSave: (name: string, summary: string, useFor: string[]) => void }) {
+/// What `save_look`'s meta takes (ADR 0177): checked here so the form says
+/// what is wrong before a round trip.
+const USE_FOR_MAX = 12;
+const USE_FOR_ITEM_MAX = 60;
+
+/// Stays open until `save_look` answers: a refusal is shown in the dialog,
+/// with what the user typed still there.
+function SaveLookDialog({ onClose, onSave }: { onClose: () => void; onSave: (name: string, summary: string, useFor: string[]) => Promise<void> }) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
   const [useFor, setUseFor] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const list = useFor.split(",").map((s) => s.trim()).filter(Boolean);
-  const valid = name.trim() !== "" && summary.trim() !== "" && list.length > 0;
+  const listProblem = list.length > USE_FOR_MAX || list.some((s) => s.length > USE_FOR_ITEM_MAX)
+    ? t("filters_panel.use_for_limits", { max: USE_FOR_MAX, chars: USE_FOR_ITEM_MAX })
+    : null;
+  const valid = name.trim() !== "" && summary.trim() !== "" && list.length > 0 && listProblem === null && !busy;
+  const submit = () => {
+    setBusy(true);
+    setErr(null);
+    onSave(name.trim(), summary.trim(), list).catch((e) => setErr(refusalText(e))).finally(() => setBusy(false));
+  };
   return (
     <AppDialog title={t("filters_panel.save_look_title")} onClose={onClose} panelClassName="settings-panel filters-save-look-panel">
-      <form className="filters-save-look" onSubmit={(e) => { e.preventDefault(); if (valid) onSave(name.trim(), summary.trim(), list); }}>
+      <form className="filters-save-look" onSubmit={(e) => { e.preventDefault(); if (valid) submit(); }}>
         <label className="filters-field"><span>{t("filters_panel.look_name")}</span>
           <AppInput value={name} onValueChange={setName} maxLength={80} data-testid="filters-look-name" /></label>
         <label className="filters-field"><span>{t("filters_panel.look_summary")}</span>
           <AppInput value={summary} onValueChange={setSummary} maxLength={300} data-testid="filters-look-summary" /></label>
         <label className="filters-field"><span>{t("filters_panel.look_use_for")}</span>
           <AppInput value={useFor} onValueChange={setUseFor} data-testid="filters-look-use-for" /></label>
+        {(listProblem ?? err) && <p className="settings-error" data-testid="filters-look-error">{listProblem ?? err}</p>}
         <div className="filters-save-look-actions">
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>{t("filters_panel.cancel")}</Button>
           <Button type="submit" size="sm" disabled={!valid} data-testid="filters-look-save">{t("filters_panel.save")}</Button>

@@ -217,7 +217,11 @@ function EffectRow({
   // entry: nothing draws it and there is no source to show.
   const filterMissing = filterId !== null && descriptor === null;
   const cacheProblem = useCustomFilterProblem(effect.kind);
-  const problem = filterMissing ? t("effects.filter_missing") : cacheProblem;
+  const problem = filterMissing
+    ? t("effects.filter_missing")
+    : cacheProblem !== null && Object.hasOwn(CACHE_REASON_KEYS, cacheProblem)
+      ? t(CACHE_REASON_KEYS[cacheProblem]!)
+      : cacheProblem;
   const [sourceOpen, setSourceOpen] = useState(false);
   const run = (fn: () => Promise<unknown>) => () => {
     setErr(null);
@@ -458,6 +462,16 @@ function EffectRow({
 
 /// Why a project filter is not drawn now (its compile error, a lost device),
 /// or null; follows the renderer's filter cache.
+/// The filter cache's own reasons (`customFilters.ts`), by their words; a
+/// compiler's message is passed through as it is.
+const CACHE_REASON_KEYS: Readonly<Record<string, string>> = {
+  "disabled after the GPU device was lost": "effects.filter_gpu_lost",
+  "the project holds no such filter": "effects.filter_missing",
+  "the filter changed while it compiled": "effects.filter_changed",
+  "it does not compile": "effects.filter_no_compile",
+  "no filter loader": "effects.filter_no_loader",
+};
+
 const subscribeCustomFilters = (notify: () => void): (() => void) => onCustomFilterChange(notify);
 
 function useCustomFilterProblem(kind: string): string | null {

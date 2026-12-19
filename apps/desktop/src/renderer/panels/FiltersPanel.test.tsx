@@ -87,6 +87,30 @@ describe("FiltersPanel", () => {
     await waitFor(() => expect(ipc.filtersUi).toHaveBeenCalledWith("apply_look", { look_id: "builtin.noir", layer_ids: ["pic"] }));
   });
 
+  it("keeps Save look open with what was typed when save_look refuses, and checks use_for first", async () => {
+    const graded = { ...layer("pic", "Color"), effects: [{ id: "e1", kind: "contrast", enabled: true, params: {} }] } as unknown as LayerSummary;
+    useProjectStore.getState().apply(summaryFixture({
+      root: { tracks: [{ id: "t1", kind: "Video", label: "t1", enabled: true, locked: false, muted: false, solo: false, role: null, transient: false, layers: [graded] }] as never },
+    }));
+    ipc.filtersUi.mockImplementation(async (tool: string) => {
+      if (tool === "save_look") throw new Error("a look named Teal exists");
+      return tool === "list_looks" ? { looks: [] } : {};
+    });
+    render(<FiltersPanel selectedLayerId="pic" visible />);
+    tab(/looks/i);
+    fireEvent.click(screen.getByTestId("filters-save-look"));
+    fireEvent.change(screen.getByTestId("filters-look-name"), { target: { value: "Teal" } });
+    fireEvent.change(screen.getByTestId("filters-look-summary"), { target: { value: "Teal shadows." } });
+    // Thirteen uses is past the meta's limit: the form says so and will not send.
+    fireEvent.change(screen.getByTestId("filters-look-use-for"), { target: { value: Array.from({ length: 13 }, (_, i) => `u${i}`).join(", ") } });
+    expect(screen.getByTestId("filters-look-error")).toBeTruthy();
+    expect(screen.getByTestId("filters-look-save")).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByTestId("filters-look-use-for"), { target: { value: "night" } });
+    fireEvent.click(screen.getByTestId("filters-look-save"));
+    await waitFor(() => expect(screen.getByTestId("filters-look-error").textContent).toContain("Teal exists"));
+    expect((screen.getByTestId("filters-look-name") as HTMLInputElement).value).toBe("Teal");
+  });
+
   it("shows a library entry's meta and adds it to the project", async () => {
     render(<FiltersPanel selectedLayerId={null} visible />);
     tab(/library/i);

@@ -1210,6 +1210,7 @@ const enUS = {
     // WebGL2) cannot draw something on screen (rendererCapability.ts).
     renderer_limit: "Not all drawn",
     before_after: "Before / after: show the frame without effects",
+    before_after_no_effects: "Effects are switched off for the preview",
     before_after_on: "Showing the frame without effects (before). Click to show it with them.",
     renderer_limit_hint:
       "This computer draws the preview with the {{renderer}} fallback (no WebGPU or WebGL2), which cannot draw the {{features}} here, so those clips show without them. Exports and frame checks refuse such frames. To fix, turn on hardware acceleration or use a computer with a working GPU driver.",
@@ -2559,6 +2560,7 @@ const enUS = {
     save_look_title: "Save look",
     look_name: "Name",
     look_summary: "What it does",
+    use_for_limits: "At most {{max}} uses, each up to {{chars}} characters.",
     look_use_for: "Use for (comma-separated)",
     save: "Save",
     cancel: "Cancel",
@@ -2609,6 +2611,10 @@ const enUS = {
     lut_table: "LUT",
     lut_choose: "Choose a LUT",
     lut_none: "Import a .cube file to use it here",
+    filter_gpu_lost: "disabled after the GPU device was lost",
+    filter_changed: "the filter changed while it compiled",
+    filter_no_compile: "it does not compile",
+    filter_no_loader: "the filter could not be loaded",
     filter_missing: "the project holds no such filter",
     custom_filter: "Custom filter",
     view_source: "View shader source",

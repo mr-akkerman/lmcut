@@ -5,6 +5,7 @@ import { SplitSquareHorizontal } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
 import { setPreviewBefore, useBeforeAfterStore } from "./beforeAfter";
+import { useAppSettingsStore } from "../settings/appSettingsStore";
 
 export function BeforeAfterToggle() {
   const { t } = useTranslation();
@@ -12,12 +13,15 @@ export function BeforeAfterToggle() {
   // The compare lives only while its button is on screen: leaving Editing or
   // closing the project unmounts it, and no other player shows the button.
   useEffect(() => () => setPreviewBefore(false), []);
-  const label = t(before ? "preview.before_after_on" : "preview.before_after");
+  // With effects off in the preview there is no "after" to compare.
+  const effects = useAppSettingsStore((s) => s.settings.preview_effects_enabled);
+  const label = t(!effects ? "preview.before_after_no_effects" : before ? "preview.before_after_on" : "preview.before_after");
   return (
     <button
       type="button"
       className={before ? "preview-before-after preview-before-after--on" : "preview-before-after"}
-      aria-pressed={before}
+      aria-pressed={before && effects}
+      disabled={!effects}
       aria-label={label}
       title={label}
       data-testid="preview-before-after"

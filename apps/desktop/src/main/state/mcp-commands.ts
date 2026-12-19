@@ -2708,7 +2708,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       return { name: parseFilterName(a.name), category: parseFilterCategory(a.category), source_wgsl: parseFilterSource(a.source_wgsl), params: parseFilterParams(a.params), meta: parseFilterMeta(a.meta, EPOCH) }
     } },
   { name: 'update_filter', exec: 'dedicated', annotations: ANN_SET,
-    description: "Revise a project filter as a new revision: the fields sent replace the stored ones (meta whole). New source or params compile first; errors carry line and column, nothing written. Layers using it redraw. Returns the record.",
+    description: "Revise a project filter (a new revision): sent fields replace stored ones (meta whole). New source or params compile first (errors carry line and column; nothing written). Its layers redraw; returns the record. New kind: create_filter.",
     inputSchema: { type: 'object', properties: {
       filter_id: ID_SCHEMA('Filter'),
       name: { type: 'string', description: 'At most 80 characters.' },

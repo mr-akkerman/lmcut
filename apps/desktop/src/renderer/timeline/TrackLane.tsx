@@ -42,6 +42,7 @@ import {
   type MediaDropSnapOptions,
 } from "./mediaDrag";
 import { previewTrackId } from "./placement";
+import { useProjectStore } from "../state/projectStore";
 import { applyFilterAsAdjustment, applyFilterToLayer, droppedFilter, endFilterDrag, isFilterDrag, revealDroppedLayer } from "../panels/filterDrag";
 import { tryMutate } from "../errors/tryMutate";
 import { ReviewCuts, ReviewFocusWash, ReviewGhosts, ReviewWasFrames } from "./ReviewMarks";
@@ -319,9 +320,20 @@ export function TrackLane({
   // onto a clip it joins the clip's chain, onto empty lane it lands on a new
   // Adjustment layer. A locked lane takes neither.
   const [filterOver, setFilterOver] = useState(false);
+  // A clip that cannot take a visual effect (audio, locked) refuses the drop
+  // where it is, rather than lighting up and failing on release.
+  const filterTargetRefuses = (target: EventTarget | null): boolean => {
+    const el = target instanceof Element ? target.closest("[data-layer-id]") : null;
+    const id = el?.getAttribute("data-layer-id");
+    const layer = id ? useProjectStore.getState().layerById.get(id) : undefined;
+    return !!layer && (layer.locked || layer.params.kind === "Audio");
+  };
   const onFilterDragOver = (e: React.DragEvent<HTMLDivElement>): boolean => {
     if (!isFilterDrag(e.dataTransfer)) return false;
-    if (track.locked) return true;
+    if (track.locked || filterTargetRefuses(e.target)) {
+      if (filterOver) setFilterOver(false);
+      return true;
+    }
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     if (!filterOver) setFilterOver(true);
@@ -332,7 +344,7 @@ export function TrackLane({
     setFilterOver(false);
     const payload = droppedFilter(e.dataTransfer);
     endFilterDrag();
-    if (!payload || track.locked) return true;
+    if (!payload || track.locked || filterTargetRefuses(e.target)) return true;
     e.preventDefault();
     const target = e.target instanceof Element ? e.target.closest("[data-layer-id]") : null;
     const layerId = target?.getAttribute("data-layer-id") ?? null;
