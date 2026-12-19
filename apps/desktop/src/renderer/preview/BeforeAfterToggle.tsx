@@ -15,12 +15,17 @@ export function BeforeAfterToggle() {
   useEffect(() => () => setPreviewBefore(false), []);
   // With effects off in the preview there is no "after" to compare.
   const effects = useAppSettingsStore((s) => s.settings.preview_effects_enabled);
+  // Switching effects off ends a compare, so turning them back on shows them.
+  useEffect(() => {
+    if (!effects) setPreviewBefore(false);
+  }, [effects]);
+  const active = before && effects;
   const label = t(!effects ? "preview.before_after_no_effects" : before ? "preview.before_after_on" : "preview.before_after");
   return (
     <button
       type="button"
-      className={before ? "preview-before-after preview-before-after--on" : "preview-before-after"}
-      aria-pressed={before && effects}
+      className={active ? "preview-before-after preview-before-after--on" : "preview-before-after"}
+      aria-pressed={active}
       disabled={!effects}
       aria-label={label}
       title={label}

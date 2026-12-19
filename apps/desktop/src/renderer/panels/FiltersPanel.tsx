@@ -310,7 +310,7 @@ function SaveLookDialog({ onClose, onSave }: { onClose: () => void; onSave: (nam
     onSave(name.trim(), summary.trim(), list).catch((e) => setErr(refusalText(e))).finally(() => setBusy(false));
   };
   return (
-    <AppDialog title={t("filters_panel.save_look_title")} onClose={onClose} panelClassName="settings-panel filters-save-look-panel">
+    <AppDialog title={t("filters_panel.save_look_title")} onClose={busy ? undefined : onClose} panelClassName="settings-panel filters-save-look-panel">
       <form className="filters-save-look" onSubmit={(e) => { e.preventDefault(); if (valid) submit(); }}>
         <label className="filters-field"><span>{t("filters_panel.look_name")}</span>
           <AppInput value={name} onValueChange={setName} maxLength={80} data-testid="filters-look-name" /></label>
@@ -320,7 +320,7 @@ function SaveLookDialog({ onClose, onSave }: { onClose: () => void; onSave: (nam
           <AppInput value={useFor} onValueChange={setUseFor} data-testid="filters-look-use-for" /></label>
         {(listProblem ?? err) && <p className="settings-error" data-testid="filters-look-error">{listProblem ?? err}</p>}
         <div className="filters-save-look-actions">
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>{t("filters_panel.cancel")}</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>{t("filters_panel.cancel")}</Button>
           <Button type="submit" size="sm" disabled={!valid} data-testid="filters-look-save">{t("filters_panel.save")}</Button>
         </div>
       </form>
