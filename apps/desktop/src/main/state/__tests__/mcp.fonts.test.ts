@@ -87,6 +87,8 @@ describe('the font-unavailable audit', () => {
     const available = fontAvailability(p, new Set())
     expect(available('Nowhere Grotesk, sans-serif')).toBe(true)
     expect(available('"Nowhere Grotesk", Monospace')).toBe(true)
+    // Quoted, it is a face of that literal name, not the generic family.
+    expect(available('Nowhere Grotesk, "monospace"')).toBe(false)
     expect(available('Nowhere Grotesk')).toBe(false)
   })
 })

@@ -20,14 +20,23 @@ describe("FontSelect", () => {
   it("starts a search with a letter typed on the closed field", async () => {
     getFamilies.mockResolvedValue([]);
     loadLibrary.mockResolvedValue(undefined);
-    render(<FontSelect value={DEFAULT_CAPTION_FONT_FAMILY} onValueChange={vi.fn()} ariaLabel="Font" />);
+    const onValueChange = vi.fn();
+    render(<FontSelect value={DEFAULT_CAPTION_FONT_FAMILY} onValueChange={onValueChange} ariaLabel="Font" />);
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    // Open and close once, so the list's labels are known to Base UI's own
+    // closed-trigger typeahead, which would commit a match on the keystroke.
+    fireEvent.click(screen.getByRole("combobox"));
+    await screen.findByRole("option", { name: "Lobster" });
+    fireEvent.keyDown(screen.getByPlaceholderText("fonts.search"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByPlaceholderText("fonts.search")).toBeNull());
+    await new Promise((done) => setTimeout(done, 10));
     screen.getByRole("combobox").focus();
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "L" });
     const search = await screen.findByPlaceholderText("fonts.search");
     expect((search as HTMLInputElement).value).toBe("L");
     expect(await screen.findByRole("option", { name: "Lobster" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Montserrat" })).toBeNull();
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 
   it("loads the current value's face for the closed field, before the list is opened", async () => {

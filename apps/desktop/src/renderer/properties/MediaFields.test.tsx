@@ -199,7 +199,8 @@ describe("the media branch of the Attribute panel", () => {
 
   it("shows a font's Text layers as its usage, and no decode rows", async () => {
     const font: MediaSummary = { ...MEDIA, id: "f-1", label: "Brand.ttf", path: "/media/Brand.ttf", kind: "Font",
-      codec: null, pix_fmt: null, font: { family: "Brand Sans", weight: [400, 700], italic: false } } as MediaSummary;
+      decode_route: { route: "bypass", quick_proxy: null }, codec: "ttf", pix_fmt: "none",
+      font: { family: "Brand Sans", weight: [400, 700], italic: false } } as MediaSummary;
     const text = (id: string, label: string, family: string) => ({
       ...audioLayer(id, label, 1_000_000), kind: "Text",
       params: { kind: "Text", font_family: family, content: "x" },
@@ -214,8 +215,21 @@ describe("the media branch of the Attribute panel", () => {
     expect(await screen.findByText("Title")).toBeTruthy();
     expect(screen.queryByText("Other")).toBeNull();
     expect(screen.queryByText("Not used on any timeline.")).toBeNull();
-    expect(screen.queryByText("hevc")).toBeNull();
-    expect(screen.queryByText(/proxy/)).toBeNull();
+    expect(screen.queryByText("Decode")).toBeNull();
+    expect(screen.queryByText("Codec")).toBeNull();
+    expect(screen.queryByText("Pixel format")).toBeNull();
+  });
+
+  it("lists no usage for a project font of a core family, which never draws", async () => {
+    const font = { ...MEDIA, id: "f-2", label: "Core.ttf", kind: "Font", decode_route: { route: "bypass", quick_proxy: null },
+      font: { family: "Liberation Sans", weight: [400, 400], italic: false } } as MediaSummary;
+    const text = { ...audioLayer("t-1", "Title", 0), kind: "Text", params: { kind: "Text", font_family: "Liberation Sans", content: "x" } } as unknown as LayerSummary;
+    useProjectStore.getState().apply(summaryFixture({ media: [font], root: { tracks: [trackWith("track-1", "Titles", [text])] } }));
+    setMediaSelection("f-2");
+    renderPanel();
+
+    expect(await screen.findByText("Not used on any timeline.")).toBeTruthy();
+    expect(screen.queryByText("Title")).toBeNull();
   });
 
   it("falls back to the empty placeholder when the media leaves the pool", () => {

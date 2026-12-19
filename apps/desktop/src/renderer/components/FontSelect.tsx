@@ -104,10 +104,12 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
       disabled={disabled}
     >
       <Combobox.Trigger className="app-select" aria-label={ariaLabel} onKeyDown={(e) => {
-        // Typing on the closed field starts a search with that letter, as a
-        // native select jumps to it.
-        if (open || e.key.length !== 1 || e.key === " " || e.metaKey || e.ctrlKey || e.altKey) return;
+        // Typing on the closed field starts a search with that letter. Base
+        // UI's own closed-trigger typeahead would instead commit the first
+        // match at once, restyling a layer (or every caption) on a keystroke.
+        if (open || disabled || e.key.length !== 1 || e.key === " " || e.metaKey || e.ctrlKey || e.altKey) return;
         e.preventDefault();
+        e.preventBaseUIHandler();
         setQuery(e.key);
         setOpen(true);
       }}>

@@ -44,7 +44,8 @@ export interface TasteView {
   /** Graphic role → the style's example Motifs for it (or TASTE.md's):
    *  a starting point an agent uses, forks or departs from, not a template. */
   motifs: Record<string, TasteRoleMotifs>
-  /** Font slot → which of its families this machine has (with the host's
+  /** Font slot → which of its families draw here: core, the open project's
+   *  fonts, the library, a generic family or installed (with the host's
    *  installed list; absent without one). */
   fonts?: Record<string, { wanted: string[]; resolved: string | null; missing: string[] }>
   /** Dotted token path → the layer that set it. */
@@ -216,8 +217,8 @@ export function tasteView(dirs: StyleDirs, projectDir: string | null, opts: { mo
   const tokens = unflatten(flat)
   const installed = opts.fonts
   const fonts = installed && tokens.fonts ? Object.fromEntries(Object.entries(tokens.fonts).map(([slot, wanted]) => {
-    // Every source the renderer draws from (core, project, library) when the
-    // host knows them; else this machine's installed fonts alone.
+    // Every source the renderer draws from (core, project, library, generic,
+    // installed) when the host gives them; else installed fonts alone.
     const has = opts.drawable ?? ((f: string) => installed.has(f.toLowerCase()))
     return [slot, { wanted, resolved: wanted.find(has) ?? null, missing: wanted.filter((f) => !has(f)) }]
   })) : undefined

@@ -4,7 +4,7 @@
 // replaced leaves the document. docs/captions.md § Fonts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadFontsIntoFaceSet } from "./loadFontsIntoFaceSet";
-import { settleShadowedLibraryFaces, syncPooledFontsIntoDocument } from "./registry";
+import { loadLibraryFamilyIntoDocument, settleShadowedLibraryFaces, syncPooledFontsIntoDocument } from "./registry";
 
 class FakeFace {
   constructor(public family: string, public bytes: ArrayBuffer, public descriptors: FontFaceDescriptors = {}) {}
@@ -30,6 +30,17 @@ describe("syncPooledFontsIntoDocument", () => {
     await syncPooledFontsIntoDocument([]);
     vi.unstubAllGlobals();
     if (savedFonts) Object.defineProperty(document, "fonts", savedFonts); else delete (document as { fonts?: unknown }).fonts;
+  });
+
+  it("loads one family's library faces for a closed picker, and none a project font shadows", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([5]))));
+    await loadLibraryFamilyIntoDocument("Nowhere Grotesk");
+    expect(families(fonts)).toEqual([]);
+    await loadLibraryFamilyIntoDocument('"pacifico", sans-serif');
+    expect(families(fonts)).toEqual(["Pacifico:5"]);
+    await syncPooledFontsIntoDocument([face("Neucha", "a", "h1")]);
+    await loadLibraryFamilyIntoDocument("Neucha");
+    expect(families(fonts)).toEqual(["Neucha:1", "Pacifico:5"]);
   });
 
   it("shadows the library face of a project font's family, also when the library lands later", async () => {

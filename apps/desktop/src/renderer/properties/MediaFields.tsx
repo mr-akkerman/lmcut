@@ -12,6 +12,9 @@ import { jumpToLayer } from "../state/navigation";
 import { useGroupOrdinals, useProjectSummary } from "../state/projectStore";
 import { Field } from "./Field";
 import { PropSection } from "./PropSection";
+import { BUNDLED_FONT_FAMILIES } from "../../shared/fonts";
+
+const CORE_FAMILIES = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()));
 
 /// What a field prints when the summary carries no answer. A dash, not a blank
 /// row: "we don't know" and "the row isn't there" are different statements.
@@ -61,7 +64,11 @@ export function MediaFields({
   const summary = useProjectSummary();
   const ordinals = useGroupOrdinals();
   const references = useMemo(
-    () => mediaReferencesFor(media.font ? { fontFamily: media.font.family } : media.id, summary, ordinals, t),
+    // A project font of a core family never draws (core is looked up first),
+    // so no layer uses it.
+    () => media.font && CORE_FAMILIES.has(media.font.family.toLowerCase())
+      ? []
+      : mediaReferencesFor(media.font ? { fontFamily: media.font.family } : media.id, summary, ordinals, t),
     [media.id, media.font, summary, ordinals, t],
   );
 

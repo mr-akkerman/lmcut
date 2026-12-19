@@ -99,7 +99,8 @@ Agents see them all through `list_fonts`:
   document when its list first opens, so each row shows in its own face.
   A library file that fails to load fails the export rather than
   rendering a different face (it ships with the app, so that is a broken
-  build); the preview keeps the fallback and retries on the next snapshot.
+  build); the preview keeps the fallback and asks for that family again on a snapshot
+  at least 30 s later; other families are not held back.
   A variable face registers with its weight range, so every weight
   between draws without synthesis; italic is synthesized. Text measured
   before a face landed is laid out again (`TextSprite` keys its layout on

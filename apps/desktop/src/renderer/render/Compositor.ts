@@ -45,7 +45,7 @@ import { TenBitIngest } from "./tenbit/TenBitIngest";
 import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, settleShadowedLibraryFaces, syncPooledFontsIntoDocument } from "./fonts/registry";
 import { fontGeneration, loadFontsIntoFaceSet, type FontSource } from "./fonts/loadFontsIntoFaceSet";
 import { installCjkLineBreaking } from "./fonts/lineBreak";
-import { familyLeaves, libraryFamily } from "../../shared/fontLibrary";
+import { PreviewFontRequests } from "./fonts/previewFontRequests";
 import type { TextFit } from "./textBox";
 import { STAGE, stageAdd, stageRecord } from "./perf/stageTimers";
 import {
@@ -402,15 +402,9 @@ export class Compositor {
     }
   }
 
-  /// Library families the preview has asked for, by their catalog name, so a
-  /// new snapshot of the same project does not fetch them again; asked afresh
-  /// whenever the project's own fonts change which families they shadow.
-  private previewFamilies = new Set<string>();
-  private previewShadowKey = "";
-  /// After a failed library load, snapshots before this time do not ask
-  /// again: every edit makes a snapshot, and a missing build asset would
-  /// otherwise be refetched on each one.
-  private previewRetryAfterMs = 0;
+  /// Library families the preview still has to ask for, with a per-family
+  /// wait after a failed load.
+  private previewFonts = new PreviewFontRequests(PREVIEW_FONT_RETRY_MS);
 
   /// Preview only: keep the project's own fonts in the document (every one,
   /// so the font picker can show them) and register the library faces
@@ -420,36 +414,26 @@ export class Compositor {
   private loadPreviewFonts(summary: ProjectSummary): void {
     if (this.mode !== "preview" || typeof document === "undefined") return;
     const pooled = pooledFontFamilies(summary.media);
-    const shadowKey = [...pooled].sort().join("\u0000");
-    if (shadowKey !== this.previewShadowKey) {
-      this.previewShadowKey = shadowKey;
-      this.previewFamilies.clear();
-    }
     void syncPooledFontsIntoDocument(summary.media).then((changed) => {
       if (changed) this.scheduleRepaint();
     }).catch((err: unknown) => {
       console.warn("[fonts] project font sync failed", err);
     });
-    if (Date.now() < this.previewRetryAfterMs) return;
-    const fresh: string[] = [];
+    const values: string[] = [];
     for (const comp of Object.values(summary.compositions)) {
       for (const track of comp.tracks) for (const layer of track.layers) {
-        if (layer.params.kind !== "Text" || !layer.params.font_family) continue;
-        for (const leaf of familyLeaves(layer.params.font_family)) {
-          const family = libraryFamily(leaf)?.family;
-          if (!family || pooled.has(family.toLowerCase()) || this.previewFamilies.has(family)) continue;
-          this.previewFamilies.add(family);
-          fresh.push(family);
-        }
+        if (layer.params.kind === "Text" && layer.params.font_family) values.push(layer.params.font_family);
       }
     }
-    if (fresh.length === 0) return;
-    void libraryFontSources(fresh, pooled).then((faces) => this.adoptPreviewFonts(faces)).catch((err: unknown) => {
-      // Forget them, so a later snapshot retries; the text keeps its fallback.
-      for (const f of fresh) this.previewFamilies.delete(f);
-      this.previewRetryAfterMs = Date.now() + PREVIEW_FONT_RETRY_MS;
-      console.warn("[fonts] library font load failed", err);
-    });
+    const fresh = this.previewFonts.take(values, pooled);
+    // One load per family, so a broken family holds back only itself.
+    for (const family of fresh) {
+      void libraryFontSources([family], pooled).then((faces) => this.adoptPreviewFonts(faces)).catch((err: unknown) => {
+        // A later snapshot asks again after the wait; the text keeps its fallback.
+        this.previewFonts.failed([family]);
+        console.warn("[fonts] library font load failed", err);
+      });
+    }
   }
 
   private async adoptPreviewFonts(faces: FontSource[]): Promise<void> {

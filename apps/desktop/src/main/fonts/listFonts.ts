@@ -40,6 +40,12 @@ export function listFonts(project: Pick<Project, 'media_pool'>, installed: reado
 const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui',
   'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong'])
 
+/** Whether a chain names a generic family. Only unquoted: a quoted
+ *  `"monospace"` is looked up as a face of that literal name. */
+function genericIn(value: string): boolean {
+  return value.split(',').some((leaf) => GENERIC_FAMILIES.has(leaf.trim().toLowerCase()))
+}
+
 /** Whether some family a `font.family` chain names can be drawn here: core,
  *  the project's own fonts (with `present`, those whose file is there), the
  *  library, a CSS generic family, or (when the scan is known) a font installed on this machine. An
@@ -50,10 +56,10 @@ export function fontAvailability(project: Pick<Project, 'media_pool'>, installed
   // A project font whose file is gone: a chain naming it fails the export
   // (docs/captions.md § Fonts), whatever else the chain names.
   const lost = new Set(projectFonts(project).map((f) => f.family.toLowerCase()).filter((f) => !own.has(f) && !core.has(f)))
-  return (value) => !familyLeaves(value).some((leaf) => lost.has(leaf.toLowerCase())) && familyLeaves(value).some((leaf) => {
+  return (value) => !familyLeaves(value).some((leaf) => lost.has(leaf.toLowerCase())) && (genericIn(value) || familyLeaves(value).some((leaf) => {
     const key = leaf.toLowerCase()
-    return core.has(key) || own.has(key) || GENERIC_FAMILIES.has(key) || libraryFamily(leaf) !== undefined || installed === null || installed.has(key)
-  })
+    return core.has(key) || own.has(key) || libraryFamily(leaf) !== undefined || installed === null || installed.has(key)
+  }))
 }
 
 /** What `fontAvailability` answers from, as one string for an audit's

@@ -1126,7 +1126,8 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
       return tasteView(deps.styleDirs!, opened?.dir ?? null, {
         motif: (id) => motifCatalog.get(id) ?? null,
         fonts: installed,
-        drawable: installed === null ? undefined : fontAvailability(actor.snapshot(), installed, present),
+        // With no project open the actor still holds the last one: none of its fonts count.
+        drawable: installed === null ? undefined : opened === null ? fontAvailability({ media_pool: {} }, installed) : fontAvailability(actor.snapshot(), installed, present),
       })
     } } : {}),
     audits: new AuditStore((id) => motifCatalog.get(id) ?? null, {
