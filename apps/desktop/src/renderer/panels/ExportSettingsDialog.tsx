@@ -179,6 +179,16 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     }
   };
   const outputExtension = settings ? exportOutputExtension(settings) : '';
+  const captionsFormat = settings?.captionsFile ?? 'none';
+  /// Whether exporting under this name would replace a file: the video, or
+  /// the subtitle file written beside it. Both are replaced only with
+  /// overwrite on (docs/export.md § Captions).
+  const nameTaken = async (videoPath: string): Promise<boolean> => {
+    if (await invoke<boolean>('export_job_path_exists', {path: videoPath})) return true;
+    if (captionsFormat === 'none') return false;
+    const sidecar = videoPath.replace(/\.[^./\\]+$/, `.${captionsFormat}`);
+    return invoke<boolean>('export_job_path_exists', {path: sidecar});
+  };
   useEffect(() => {
     let stale = false;
     setPathCheck('checking');
@@ -186,7 +196,7 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     if (!location || !filename.trim() || !outputExtension) return;
     void join(location, `${filename.trim()}.${outputExtension}`)
       .then(async path => {
-        const exists = await invoke<boolean>('export_job_path_exists', {path});
+        const exists = await nameTaken(path);
         if (stale) return;
         setPathCheck(exists ? 'exists' : 'free');
         if (exists) {
@@ -198,7 +208,8 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
       })
       .catch(() => { if (!stale) setPathCheck('error'); });
     return () => { stale = true; };
-  }, [location, filename, outputExtension, pathCheckRevision]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- nameTaken reads captionsFormat, listed.
+  }, [location, filename, outputExtension, captionsFormat, pathCheckRevision]);
   /// True once a one-frame WebCodecs smoke-encode confirms the current
   /// codec/dims/fps combo actually encodes; false if it fails; null while
   /// checking. Purely informational (which branch encodes is decided by
@@ -428,7 +439,7 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     try {
       const ext = exportOutputExtension(settings);
       const out = await join(location, `${filename.trim()}.${ext}`);
-      if (await invoke<boolean>('export_job_path_exists', {path:out}) && !overwrite) {
+      if (await nameTaken(out) && !overwrite) {
         setPathCheck('exists'); setPathCheckRevision(revision => revision + 1);
         submittingRef.current = false; return;
       }
@@ -1465,7 +1476,7 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                   </CardGroupRow>
                   {settings.captionsFile !== "none" && (
                     <p className="settings-card-note">
-                      {t("export_dialog.captions_file_note", { name: `${filename}.${settings.captionsFile}` })}
+                      {t("export_dialog.captions_file_note", { name: `${filename.trim()}.${settings.captionsFile}` })}
                     </p>
                   )}
                 </CardGroup>

@@ -1135,8 +1135,8 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   and writes them together (one `update` change plus the default in one
   settings write). Built-ins (`builtin:match`, `builtin:hd`, `builtin:fullhd`,
   `builtin:uhd`) are read-only apart from `default: true` and adapt to the
-  project; names are unique, ≤ 40 chars; presets store no engines, paths or
-  ranges. The settings schema is in the tools' input schemas, not in results.
+  project; names are unique, ≤ 40 chars; presets store no engines, paths,
+  ranges or caption outputs. The settings schema is in the tools' input schemas, not in results.
 - Jobs: `get_export_options`, `start_export`, `get_export_status`,
   `retry_export` (an `awaiting_retry` finalization), `cancel_export`. With
   `preset_id`, its values then per-job `settings`; otherwise saved project
@@ -1158,7 +1158,7 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   (`srt`/`vtt`) also writes the captions that play beside the video, named
   after it; the job then carries `captions_path`, or `captions_error` when it
   was not written (the video is unaffected; an agent's job never overwrites
-  one). `settings.burn_captions: false` leaves captions out of the picture
+  one). `render_frames` always draws captions. `settings.burn_captions: false` leaves captions out of the picture
   ([export.md § Captions](export.md#captions)). Export locks
   editing and project switching until terminal; closing MCP does not affect
   the job; jobs do not survive an app restart.

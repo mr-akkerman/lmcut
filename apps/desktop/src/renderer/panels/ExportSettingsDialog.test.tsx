@@ -540,4 +540,18 @@ describe("export dialog subtitles", () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalled());
     expect(confirmedSettings()).toMatchObject({ captionsFile: "srt", burnCaptions: false });
   });
+
+  it("counts the subtitle file beside the video as a name collision", async () => {
+    const user = userEvent.setup();
+    await renderDialog(user);
+    await user.click(screen.getByRole("tab", { name: "Subtitle" }));
+    const pane = screen.getByRole("tabpanel", { name: "Subtitle" });
+    await user.click(within(within(pane).getByRole("radiogroup", { name: "Subtitle file" })).getByRole("radio", { name: "SRT" }));
+    await user.click(screen.getByRole("tab", { name: "General" }));
+    vi.mocked(invoke).mockImplementation(async (channel, args) =>
+      channel === "export_job_path_exists" && String(args?.path).endsWith("/cut.srt"));
+    fireEvent.change(screen.getByLabelText("File name"), { target: { value: "cut" } });
+    await screen.findByText("A file with this name exists");
+    expect(exportButton().disabled).toBe(true);
+  });
 });

@@ -327,8 +327,8 @@ export function createExportRunner(deps: {
             resourcePlan: reservation.plan,
             encoderConfig: { codec: "", width: comp.width, height: comp.height, bitrate: 1, framerate: comp.fps_num / comp.fps_den },
             outputFps: { num: comp.fps_num, den: comp.fps_den },
-            // Frames look as this project's export would.
-            burnCaptions: request.settings.burnCaptions,
+            // Captions are always drawn: an agent reads these frames to check
+            // the picture, captions included, whatever burn-in a job chooses.
             ...range,
             writeChunk: async () => { },
             signal,

@@ -142,8 +142,8 @@ before these fields existed must still read as complete.
 
 - **`burnCaptions`** (default on). Off, the export draws the project without
   its caption-role tracks, in the root and in every Group
-  (`render/captionBurn.ts`); `render_frames` follows the same setting, so its
-  frames look as the export will.
+  (`render/captionBurn.ts`). `render_frames` always draws captions: an agent
+  reads its frames to check the picture, captions included.
 - **`captionsFile`** — `none` (default), `srt` or `vtt`. The captions that
   play in the export are written beside the published video, named after it
   (`cut.mp4` → `cut.srt`): Text layers on enabled caption-role tracks of the
@@ -152,10 +152,12 @@ before these fields existed must still read as complete.
   the serializers `export_captions` uses). The cues are read when the job is
   admitted, while editing is locked, so the file matches the picture.
   The file is written after publication, under the published name, as a temp
-  file renamed or hard-linked into place, so it is whole or absent. The UI
-  replaces a file of that name; an agent's job never does: under
-  `on_conflict: fail` a collision is refused before the job exists, otherwise
-  the job reports it. A subtitle failure never fails the export: the job
+  file renamed or hard-linked into place, so it is whole or absent. An
+  existing file of that name is replaced only under the overwrite consent
+  that also lets the video replace its namesake (the UI's auto-overwrite;
+  MCP never has it). The dialog's name check counts the subtitle file as a
+  collision; under `on_conflict: fail` it is refused before the job exists,
+  otherwise the job reports it. A subtitle failure never fails the export: the job
   completes with `captions_error` (`no_captions` when nothing plays in the
   range, `captions_conflict`, `captions_write_failed`) instead of
   `captions_path`, and the panel says which.
@@ -197,7 +199,8 @@ frozen while a job is active or awaiting retry (ADR 0111).
 
 An export preset is a named, versioned copy of portable output values
 (`src/shared/export-presets.ts`): `ExportSettings` minus `encoderEngine`,
-`decodeEngine` and `hwAccel`. Paths, conflict policy and range are never part
+`decodeEngine`, `hwAccel` and the caption outputs (`burnCaptions`,
+`captionsFile`; [§ Captions](#captions)). Paths, conflict policy and range are never part
 of a preset. Built-ins (`builtin:match`, `builtin:hd` 720p, `builtin:fullhd`
 1080p, `builtin:uhd` 2160p) are read-only and seed explicit bitrates for
 standard and high frame rates. Personal presets and `default_export_preset_id`

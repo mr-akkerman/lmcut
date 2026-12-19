@@ -425,6 +425,10 @@ export function mergeSettings(
   if (!EXPORT_DECODE_ENGINES.includes(merged.decodeEngine)) {
     merged.decodeEngine = "auto";
   }
+  // The caption outputs, repaired the same way: a hand-edited value outside
+  // the schema must not refuse every export.
+  if (!CAPTIONS_FILE_FORMATS.includes(merged.captionsFile)) merged.captionsFile = "none";
+  if (typeof merged.burnCaptions !== "boolean") merged.burnCaptions = true;
   // Rate-control numbers: a non-positive or non-finite peak/buffer is not a
   // weaker constraint, it is an ffmpeg launch failure (`-maxrate 0`), so an
   // old or hand-edited blob snaps back to "unset" rather than reaching the

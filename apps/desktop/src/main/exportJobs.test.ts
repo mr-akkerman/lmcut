@@ -311,10 +311,13 @@ it('an agent\'s export never overwrites a subtitle file: refused up front under 
   expect(await fs.readFile(path.join(s.dir, 'cut.srt'), 'utf8')).toBe('theirs');
 });
 
-it('the UI\'s export replaces a subtitle file of the video\'s name, and says when there were no captions to write', async () => {
+it('the UI replaces a subtitle file of the video\'s name only with overwrite, and says when there were no captions to write', async () => {
   const s = await setup(); addCaption(s.project, 'Hello');
   await fs.writeFile(path.join(s.dir, 'cut.vtt'), 'old');
-  const ui = await complete(s, { output_path: path.join(s.dir, 'cut.mp4'), settings: { ...mergeSettings(null), captionsFile: 'vtt' } }, false);
+  const strict = await s.jobs.start({ output_path: path.join(s.dir, 'cut.mp4'), on_conflict: 'fail', settings: { ...mergeSettings(null), captionsFile: 'vtt' } }, false);
+  expect(strict).toMatchObject({ state: 'failed', error: { code: 'output_conflict' } });
+  expect(await fs.readFile(path.join(s.dir, 'cut.vtt'), 'utf8')).toBe('old');
+  const ui = await complete(s, { output_path: path.join(s.dir, 'cut.mp4'), on_conflict: 'overwrite', settings: { ...mergeSettings(null), captionsFile: 'vtt' } }, false);
   expect(ui.captions_path).toBe(path.join(s.dir, 'cut.vtt'));
   expect(await fs.readFile(ui.captions_path!, 'utf8')).toBe('WEBVTT\n\n00:00:00.200 --> 00:00:00.700\nHello\n');
   const empty = await setup();

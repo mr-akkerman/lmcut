@@ -722,8 +722,8 @@ main: `app_settings.json`, `keybindings.json`, `shell.json`,
 - `app_settings.json` also holds export presets: `export_presets` entries
   `{ id, name, version: 1, values }` and `default_export_preset_id` (a personal
   or `builtin:*` id; deleting the default restores `builtin:match`). `values`
-  copies the `ExportSettings` output fields except the encoder/decode engine and
-  `hwAccel`. A project's own `export.json` wins over the default
+  copies the `ExportSettings` output fields except the encoder/decode engine,
+  `hwAccel` and the caption outputs (`burnCaptions`, `captionsFile`). A project's own `export.json` wins over the default
   ([export.md § Export presets](export.md#export-presets)).
 - `shell.json` holds the shell's zone geometry (sizes, collapsed flags, the
   Editing drawer's tab) and the last mode, and **never a composition id**

@@ -105,7 +105,7 @@ export function validateExportPresetValues(input: unknown): ExportPresetValues {
 /** Patch portable fields without a project; omitted fields retain the recipe's values. */
 export function patchExportPresetValues(baseValues: ExportPresetValues, patch: unknown): ExportPresetValues {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new ExportValidationError('Preset settings must be an object');
-  if (Object.keys(patch).some(key => !Object.hasOwn(base, key))) throw new ExportValidationError('Preset settings may contain only portable output fields; engines, paths and ranges are excluded');
+  if (Object.keys(patch).some(key => !Object.hasOwn(base, key))) throw new ExportValidationError('Preset settings may contain only portable output fields; engines, paths, ranges and caption outputs are excluded');
   const next = { ...baseValues, ...patch };
   const height = next.resolutionHeight ?? 1080;
   const fps = next.fps ?? 30;

@@ -51,6 +51,7 @@ stay in the project nor be placed at a time.
   not, and fall back to the bundled chain (never tofu).
 - Video export is burn-in only; `export_captions` returns an SRT/VTT body to
   an agent, and no soft-subtitle mux exists.
+  (Amended by ADR 0171: an export may also write a sidecar subtitle file.)
 - No partial apply: a document for an untrimmed clip lands whole. An agent
   holding text writes a file first; one holding cue data uses
   `apply_transcripts`.

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { seededGen } from './ids'
 import type { Composition, Layer, Project, Track } from './model'
-import { cuesInRange, playedCaptions } from './playedCaptions'
+import { CaptionWalkTooLarge, cuesInRange, playedCaptions } from './playedCaptions'
 import { mkComposition, mkProject, root } from './__tests__/fixtures/project'
 
 const gen = seededGen()
@@ -72,5 +72,35 @@ describe('cuesInRange', () => {
       { start_us: 0, end_us: 500_000, text: 'edge' },
       { start_us: 1_000_000, end_us: 1_500_000, text: 'in' },
     ])
+  })
+})
+
+describe('playedCaptions over a deep nest', () => {
+  // Each level places the one below twice, one after the other: rendering it
+  // is cheap per frame, but visiting every path is 2^depth.
+  function chain(depth: number): Project {
+    const leaf = mkComposition(gen)
+    leaf.tracks = [track('Caption', [text(0, 1_000, 'deep')])]
+    const comps = [leaf]
+    let below = leaf, span = 1_000
+    for (let i = 0; i < depth; i++) {
+      const c = mkComposition(gen)
+      c.tracks = [track(null, [group(below.id, 0, span, 0, span), group(below.id, span, 2 * span, 0, span)])]
+      comps.push(c); below = c; span *= 2
+    }
+    return project([track(null, [group(below.id, 0, span, 0, span)])], comps)
+  }
+
+  it('enters only the Groups that play inside the range', () => {
+    const p = chain(20)
+    const range = { t_start_us: 0, t_end_us: 2_000 }
+    expect(cuesInRange(playedCaptions(p, range), range)).toEqual([
+      { start_us: 0, end_us: 1_000, text: 'deep' },
+      { start_us: 1_000, end_us: 2_000, text: 'deep' },
+    ])
+  })
+
+  it('gives up with a typed error instead of walking without bound', () => {
+    expect(() => playedCaptions(chain(20))).toThrow(CaptionWalkTooLarge)
   })
 })
