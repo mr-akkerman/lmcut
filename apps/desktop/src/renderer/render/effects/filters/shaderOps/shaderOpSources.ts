@@ -19,7 +19,8 @@
 // effect's frame), `fuv` (that position over the frame, 0..1, y down) and
 // `res` (frame size in pixels); a timed op also reads `u_seed` (per effect
 // instance) and `u_tick` (layer time in ms, wrapped), so its noise is the same
-// in preview and export.
+// in preview and export: its noise is an integer hash of whole-number inputs
+// (cell, tick, seed), bit-identical on every backend.
 //
 // Stored params are not range-checked (ADR 0027) and keyframe extrapolation
 // can leave the catalog range, so every body stays finite for any finite
@@ -82,6 +83,10 @@ function hslBody(): string {
   return lines.join("\n");
 }
 
+/// Twice the catalog's lens-blur maximum: room for keyframe overshoot while
+/// bounding each tap's reach (and the texture cache misses it costs).
+export const DISC_MAX_RADIUS = 100;
+
 /// Taps of the lens-blur disc: a Vogel spiral, evenly covering the unit disc.
 export const DISC_TAPS: ReadonlyArray<readonly [number, number]> = Array.from({ length: 48 }, (_, i) => {
   const r = Math.sqrt((i + 0.5) / 48);
@@ -89,10 +94,12 @@ export const DISC_TAPS: ReadonlyArray<readonly [number, number]> = Array.from({ 
   return [Number((r * Math.cos(t)).toFixed(5)), Number((r * Math.sin(t)).toFixed(5))] as const;
 });
 
+/// Below a hundredth of a pixel the disc is the source: skip its 48 taps
+/// (tilt-shift's sharp band, a radius keyed to zero).
 function discBody(radius: string): string {
-  const lines = ["vec4 acc = vec4(0.0);", `float rad = ${radius};`];
+  const lines = [`float rad = ${radius};`, "if (rad > 0.01) {", "vec4 acc = vec4(0.0);"];
   for (const [x, y] of DISC_TAPS) lines.push(`acc = acc + tapP(uv, vec2(${x.toFixed(5)}, ${y.toFixed(5)}) * rad);`);
-  lines.push(`prem = acc * ${(1 / DISC_TAPS.length).toFixed(8)};`);
+  lines.push(`prem = acc * ${(1 / DISC_TAPS.length).toFixed(8)};`, "}");
   return lines.join("\n");
 }
 
@@ -193,7 +200,7 @@ rgb = vec3(m);`,
     body: `
 vec2 d = abs(fuv - vec2(0.5)) * 2.0;
 float rnd = clamp(u_roundness * 0.01, -1.0, 1.0);
-vec2 q = d * vec2(mix(1.0, res.x / max(res.y, 1.0), max(rnd, 0.0)), 1.0);
+vec2 q = d * mix(vec2(1.0), res / max(min(res.x, res.y), 1.0), max(rnd, 0.0));
 float n = 2.0 + 4.0 * max(-rnd, 0.0);
 float dist = pow(pow(q.x, n) + pow(q.y, n), 1.0 / n);
 float mid = 0.2 + clamp(u_midpoint, 0.0, 100.0) * 0.012;
@@ -208,9 +215,9 @@ rgb = mix(rgb, mix(rgb * (1.0 + a), mix(rgb, vec3(1.0), a), step(0.0, a)), w);`,
     params: ["amount", "size", "roughness"],
     neutral: { amount: 0 },
     body: `
-vec2 cell = floor(px / clamp(u_size, 0.5, 64.0));
-float fine = hash3(vec3(cell, u_seed + u_tick)) - 0.5;
-float coarse = hash3(vec3(floor(cell * 0.5), u_seed + u_tick + 17.0)) - 0.5;
+vec2 cell = floor(floor(px) / clamp(u_size, 0.5, 64.0));
+float fine = hash4(vec4(cell, u_tick, u_seed)) - 0.5;
+float coarse = hash4(vec4(floor(cell * 0.5), u_tick, u_seed + 100003.0)) - 0.5;
 float g = mix(coarse, fine, clamp(u_roughness * 0.01, 0.0, 1.0));
 float y = dot(rgb, LUMA);
 rgb = rgb + vec3(g * clamp(u_amount, 0.0, 100.0) * 0.004 * (0.3 + 4.0 * y * (1.0 - y)));`,
@@ -260,7 +267,7 @@ rgb = mix(rgb, q, clamp(u_amount * 0.01, 0.0, 1.0));`,
     mode: "premultiplied",
     params: ["radius"],
     neutral: { radius: 0 },
-    body: discBody("clamp(u_radius, 0.0, 200.0)"),
+    body: discBody(`clamp(u_radius, 0.0, ${DISC_MAX_RADIUS.toFixed(1)})`),
   },
   tilt_shift: {
     category: "blur",
@@ -271,7 +278,7 @@ rgb = mix(rgb, q, clamp(u_amount * 0.01, 0.0, 1.0));`,
 float ang = radians(u_angle);
 float dist = abs(dot(fuv - vec2(0.5, u_center), vec2(0.0 - sin(ang), cos(ang))));
 float hw = clamp(u_width, 0.0, 1.0) * 0.5;
-float rr = clamp(u_radius, 0.0, 200.0) * smoothstep(hw, hw + clamp(u_feather, 0.001, 1.0), dist);
+float rr = clamp(u_radius, 0.0, ${DISC_MAX_RADIUS.toFixed(1)}) * smoothstep(hw, hw + clamp(u_feather, 0.001, 1.0), dist);
 ${discBody("rr")}`,
   },
 };
@@ -281,10 +288,11 @@ const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 vec4 tapP(vec2 c, vec2 offPx) {
   return textureLod(uTexture, clamp(c + offPx * uInputSize.zw, uInputClamp.xy, uInputClamp.zw), 0.0);
 }
-float hash3(vec3 p) {
-  vec3 q = fract(p * 0.1031);
-  q = q + vec3(dot(q, q.yzx + vec3(33.33)));
-  return fract((q.x + q.y) * q.z);
+float hash4(vec4 p) {
+  uvec4 q = uvec4(ivec4(p));
+  uint h = q.x * 1664525u + q.y * 22695477u + q.z * 2891336453u + q.w * 3812015801u;
+  h = h ^ (h >> 16u); h = h * 2246822519u; h = h ^ (h >> 13u); h = h * 3266489917u; h = h ^ (h >> 16u);
+  return float(h >> 8u) * (1.0 / 16777216.0);
 }
 float bayer2(vec2 a) { return a.x * 2.0 + a.y * 3.0 - 4.0 * a.x * a.y; }
 float bayer4(vec2 p) {
@@ -345,10 +353,11 @@ const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
 fn tapP(c: vec2<f32>, offPx: vec2<f32>) -> vec4<f32> {
   return textureSampleLevel(uTexture, uSampler, clamp(c + offPx * gfu.uInputSize.zw, gfu.uInputClamp.xy, gfu.uInputClamp.zw), 0.0);
 }
-fn hash3(p: vec3<f32>) -> f32 {
-  var q = fract(p * 0.1031);
-  q = q + vec3<f32>(dot(q, q.yzx + vec3<f32>(33.33)));
-  return fract((q.x + q.y) * q.z);
+fn hash4(p: vec4<f32>) -> f32 {
+  let q = vec4<u32>(vec4<i32>(p));
+  var h = q.x * 1664525u + q.y * 22695477u + q.z * 2891336453u + q.w * 3812015801u;
+  h = h ^ (h >> 16u); h = h * 2246822519u; h = h ^ (h >> 13u); h = h * 3266489917u; h = h ^ (h >> 16u);
+  return f32(h >> 8u) * (1.0 / 16777216.0);
 }
 fn bayer2(a: vec2<f32>) -> f32 { return a.x * 2.0 + a.y * 3.0 - 4.0 * a.x * a.y; }
 fn bayer4(p: vec2<f32>) -> f32 {

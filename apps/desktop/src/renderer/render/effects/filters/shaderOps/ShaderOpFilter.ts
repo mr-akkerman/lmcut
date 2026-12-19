@@ -15,7 +15,7 @@ export class ShaderOpFilter extends Filter {
 
   constructor(readonly kind: string, defaults: Readonly<Record<string, number>>) {
     const op = SHADER_OPS[kind];
-    if (!op) throw new Error(`unknown colour op ${kind}`);
+    if (!op) throw new Error(`unknown shader op ${kind}`);
     const uniforms: Record<string, { value: number; type: "f32" }> = {};
     for (const name of shaderOpUniformNames(kind)) uniforms[name] = { value: 0, type: "f32" };
     const shaderOpUniforms = new UniformGroup(uniforms);
@@ -42,13 +42,15 @@ export class ShaderOpFilter extends Filter {
     super.destroy(destroyPrograms);
   }
 
-  /// Feed a timed op its per-instance seed and the layer time, wrapped to a
-  /// whole millisecond count f32 holds exactly.
+  /// Feed a timed op its per-instance seed and the layer time as a whole
+  /// millisecond count f32 holds exactly. Rounded, not floored: two frame
+  /// times one microsecond apart on either side of a millisecond (a range
+  /// export's frame grid against the preview's) must draw the same grain.
   setFrame(seed: number, tInLayerUs: number): void {
     const u = this.shaderOpUniforms.uniforms as Record<string, number>;
     if (!("u_tick" in u)) return;
-    u.u_seed = seed;
-    u.u_tick = (((Math.floor(tInLayerUs / 1000) % 65536) + 65536) % 65536);
+    u.u_seed = Number.isFinite(seed) ? Math.trunc(seed) : 0;
+    u.u_tick = Number.isFinite(tInLayerUs) ? (((Math.round(tInLayerUs / 1000) % 65536) + 65536) % 65536) : 0;
   }
 
   /// A non-finite value (a hand-edited project, a runaway extrapolation) is

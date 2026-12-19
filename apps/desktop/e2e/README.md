@@ -357,8 +357,8 @@ effects-f16-parity/  the effect catalog's shader gate — one phase per filter.
                      highlights and every single-pass shader op (grades,
                      stylise, optics), each compared pixel for pixel with its
                      CPU reference over a whole image (loaded by
-                     shaderOps.cjs; film grain by its statistics; glow's
-                     passes run on WebGL only),
+                     shaderOps.cjs; film grain exactly too, its hash is
+                     integer), plus glow's two WGSL passes around Pixi's blur,
                      chromakey's WGSL is still unexecuted (wgsl.cjs +
                      wgsl.html, its own host because WebGPU needs
                      --enable-features=Vulkan on Linux and that switch also moves

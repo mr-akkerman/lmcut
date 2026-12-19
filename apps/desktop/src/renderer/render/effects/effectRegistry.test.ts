@@ -6,7 +6,7 @@ import { ChromaKeyFilter } from "./filters/ChromaKeyFilter";
 import { SharpenFilter } from "./filters/SharpenFilter";
 import { HighlightsFilter } from "./filters/HighlightsFilter";
 import { ShaderOpFilter } from "./filters/shaderOps/ShaderOpFilter";
-import { BloomFilter } from "./filters/BloomFilter";
+import { BLOOM_MAX_RADIUS, BloomFilter } from "./filters/BloomFilter";
 import { SHADER_OPS } from "./filters/shaderOps/shaderOpSources";
 import { writeBrightness, writeContrast, writeSaturation } from "./filters/colorMatrices";
 
@@ -206,12 +206,28 @@ describe("glow and halation", () => {
     expect(d.category).toBe("stylize");
     const f = d.create() as BloomFilter;
     expect(f).toBeInstanceOf(BloomFilter);
+    // Idle (strength 0, the default) it asks for no padding at any radius.
     d.params.radius!.apply(f, 40);
+    expect(f.padding).toBe(0);
+    d.params.strength!.apply(f, 50);
     const wide = f.padding;
+    expect(wide).toBeGreaterThan(0);
     d.params.radius!.apply(f, 4);
     expect(f.padding).toBeLessThan(wide);
+    // A radius past the catalog maximum spreads no further than the maximum.
+    d.params.radius!.apply(f, BLOOM_MAX_RADIUS);
+    const max = f.padding;
+    d.params.radius!.apply(f, 10 * BLOOM_MAX_RADIUS);
+    expect(f.padding).toBe(max);
     d.params.strength!.apply(f, Number.NaN);
+    expect(f.padding).toBe(0);
     d.params.threshold!.apply(f, 2);
+    const group = (name: string) => (f as unknown as Record<string, { uniforms: Record<string, unknown> }>)[name]!.uniforms;
+    expect(group("brightUniforms").uThreshold).toBe(1);
+    d.params.strength!.apply(f, 5000);
+    expect(group("compositeUniforms").uStrength).toBe(1000);
+    // Glow is white light, halation the red-orange of a film's halo.
+    expect(Array.from(group("compositeUniforms").uTint as Float32Array)).toEqual(kind === "glow" ? [1, 1, 1] : [1, Math.fround(0.3), Math.fround(0.1)]);
   });
 });
 
@@ -229,6 +245,8 @@ describe("timed shader ops", () => {
     expect(u.u_seed).toBe(seedA);
     d.frame!(f, { effectId: "a", tInLayerUs: 70_000_000 });
     expect(u.u_tick).toBe(70_000 % 65_536);
+    d.frame!(f, { effectId: "a", tInLayerUs: Number.NaN });
+    expect(u.u_tick).toBe(0);
     expect(getDescriptor("vignette")!.frame).toBeUndefined();
   });
 });

@@ -8,7 +8,7 @@
 //
 // No imports beyond shaderOpSources: the gate transpiles and evaluates both.
 
-import { DISC_TAPS, SHADER_OPS, HSL_BAND_CENTERS, shaderOpIsIdentity } from "./shaderOpSources";
+import { DISC_MAX_RADIUS, DISC_TAPS, SHADER_OPS, HSL_BAND_CENTERS, shaderOpIsIdentity } from "./shaderOpSources";
 
 type Rgb = [number, number, number];
 type Params = Readonly<Record<string, number>>;
@@ -83,13 +83,17 @@ export interface RefImage {
   data: ArrayLike<number>;
 }
 
-const fract3 = (v: number[]) => v.map(fract);
-
-function hash3(p: [number, number, number]): number {
-  let q = fract3(p.map((v) => v * 0.1031));
-  const d = q[0]! * (q[1]! + 33.33) + q[1]! * (q[2]! + 33.33) + q[2]! * (q[0]! + 33.33);
-  q = q.map((v) => v + d);
-  return fract((q[0]! + q[1]!) * q[2]!);
+/// The shaders' integer hash: inputs truncated to i32 and read as u32, every
+/// product and sum wrapping at 2^32, 24 bits out.
+function hash4(p: readonly [number, number, number, number]): number {
+  const u = (v: number) => (Math.trunc(v) | 0) >>> 0;
+  let h = (Math.imul(u(p[0]), 1664525) + Math.imul(u(p[1]), 22695477) + Math.imul(u(p[2]), 2891336453 | 0) + Math.imul(u(p[3]), 3812015801 | 0)) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  h = Math.imul(h, 2246822519 | 0) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 3266489917 | 0) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return (h >>> 8) / 16777216;
 }
 
 function bayer4(x: number, y: number): number {
@@ -167,7 +171,9 @@ const OPS: Record<string, (rgb: Rgb, p: Params, ctx: FragmentContext) => Rgb> = 
   vignette: (rgb, p, { px, res }) => {
     const d = [Math.abs(px[0] / res[0] - 0.5) * 2, Math.abs(px[1] / res[1] - 0.5) * 2];
     const rnd = Math.min(1, Math.max(-1, p.roundness! / 100));
-    const q = [d[0]! * (1 + (res[0] / Math.max(res[1], 1) - 1) * Math.max(rnd, 0)), d[1]!];
+    // Round means round on the frame: both axes scaled to the short side.
+    const short = Math.max(Math.min(res[0], res[1]), 1);
+    const q = [0, 1].map((i) => d[i]! * (1 + (res[i]! / short - 1) * Math.max(rnd, 0)));
     const n = 2 + 4 * Math.max(-rnd, 0);
     const dist = Math.pow(Math.pow(q[0]!, n) + Math.pow(q[1]!, n), 1 / n);
     const mid = 0.2 + Math.min(100, Math.max(0, p.midpoint!)) * 0.012;
@@ -181,9 +187,9 @@ const OPS: Record<string, (rgb: Rgb, p: Params, ctx: FragmentContext) => Rgb> = 
   },
   film_grain: (rgb, p, { px, seed, tick }) => {
     const size = Math.min(64, Math.max(0.5, p.size!));
-    const cell: [number, number] = [Math.floor(px[0] / size), Math.floor(px[1] / size)];
-    const fine = hash3([cell[0], cell[1], seed + tick]) - 0.5;
-    const coarse = hash3([Math.floor(cell[0] / 2), Math.floor(cell[1] / 2), seed + tick + 17]) - 0.5;
+    const cell: [number, number] = [Math.floor(Math.floor(px[0]) / size), Math.floor(Math.floor(px[1]) / size)];
+    const fine = hash4([cell[0], cell[1], tick, seed]) - 0.5;
+    const coarse = hash4([Math.floor(cell[0] * 0.5), Math.floor(cell[1] * 0.5), tick, seed + 100003]) - 0.5;
     const g = coarse + (fine - coarse) * Math.min(1, Math.max(0, p.roughness! / 100));
     const y = dot(rgb, LUMA);
     const k = g * Math.min(100, Math.max(0, p.amount!)) * 0.004 * (0.3 + 4 * y * (1 - y));
@@ -214,6 +220,7 @@ function sampleAt(img: RefImage, x: number, y: number): number[] {
 }
 
 function disc(img: RefImage, px: [number, number], radius: number): number[] {
+  if (!(radius > 0.01)) return sampleAt(img, px[0], px[1]);
   const acc = [0, 0, 0, 0];
   for (const [dx, dy] of DISC_TAPS) {
     const s = sampleAt(img, px[0] + dx * radius, px[1] + dy * radius);
@@ -234,12 +241,12 @@ const PREMULTIPLIED: Record<string, (img: RefImage, src: number[], p: Params, px
     const s = Math.min(1000, Math.max(1, p.size!));
     return sampleAt(img, (Math.floor(px[0] / s) + 0.5) * s, (Math.floor(px[1] / s) + 0.5) * s);
   },
-  lens_blur: (img, _src, p, px) => disc(img, px, Math.min(200, Math.max(0, p.radius!))),
+  lens_blur: (img, _src, p, px) => disc(img, px, Math.min(DISC_MAX_RADIUS, Math.max(0, p.radius!))),
   tilt_shift: (img, _src, p, px, res) => {
     const ang = (p.angle! * Math.PI) / 180;
     const dist = Math.abs((px[0] / res[0] - 0.5) * -Math.sin(ang) + (px[1] / res[1] - p.center!) * Math.cos(ang));
     const hw = Math.min(1, Math.max(0, p.width!)) / 2;
-    const rr = Math.min(200, Math.max(0, p.radius!)) * smooth(hw, hw + Math.min(1, Math.max(0.001, p.feather!)), dist);
+    const rr = Math.min(DISC_MAX_RADIUS, Math.max(0, p.radius!)) * smooth(hw, hw + Math.min(1, Math.max(0.001, p.feather!)), dist);
     return disc(img, px, rr);
   },
 };

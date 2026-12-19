@@ -374,8 +374,8 @@ void main(){ float v = vUV.x < 0.5 ? 0.4 : 0.6; finalColor=vec4(v,v,v,1.0); }`;
           // kind's GLSL on a hue-and-tone image whose lower half is half
           // transparent, compared pixel for pixel with the CPU reference applied
           // to the image as read back, so the probe measures the shader alone.
-          // Film grain hashes in f32 on the GPU and in f64 on the CPU, so it is
-          // compared by its statistics instead.
+          // Film grain's integer hash is exact on both, so it is compared
+          // pixel for pixel like the rest.
           const CO = require("./shaderOps.cjs");
           const IW = 256, IH = 64;
           const IMAGE_FRAG = `#version 300 es
@@ -442,7 +442,7 @@ finalColor = vec4(c * a, a); }`;
               const neutral = through(kind, CO.neutralParams(kind));
               let identityMaxDiff = 0;
               for (let i = 0; i < neutral.data.length; i++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(neutral.data[i] - sourceImage.data[i]));
-              return { ...result, statistical: !!CO.sources.SHADER_OPS[kind].timed, identity: CO.sources.SHADER_OPS[kind].neutral !== null,
+              return { ...result, identity: CO.sources.SHADER_OPS[kind].neutral !== null,
                 identityMaxDiff, glError: gl.getError() };
             });
           }

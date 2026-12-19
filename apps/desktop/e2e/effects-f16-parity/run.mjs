@@ -26,8 +26,9 @@
 // the gradient and so bands the same whether it ran or not: an exact
 // pass-through at amount 0, and the predicted ring around a hard step.
 //
-// The colour-grading kinds (filters/shaderOps) each get a phase per condition
-// that compares GPU pixels with their CPU reference on a hue-and-tone strip.
+// The single-pass shader ops (filters/shaderOps: grades, stylise, optics) each
+// get a phase per condition that compares GPU pixels with their CPU reference
+// over a whole image; glow's passes get one per condition too.
 //
 // And a third condition, `wgsl-webgpu`, which runs the WGSL half of the
 // dual-source sharpen, highlights and colour grades on a real WebGPU device — the backend the PREVIEW uses,
@@ -276,9 +277,7 @@ for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", 
     // pool's rounding moves a pixel across a step edge, so on that pool it is
     // held to "almost every pixel exact" instead of a max.
     const stepped = label === "default" && shaderOpsGate.stepped.includes(kind);
-    const matchOk = p && (p.statistical
-      ? p.meanDiff <= 0.01 && Math.abs(p.sdGot - p.sdWant) <= 0.01
-      : stepped ? p.offFraction <= 0.03 : p.maxDiff <= limit);
+    const matchOk = p && (stepped ? p.offFraction <= 0.03 : p.maxDiff <= limit);
     const ok = p && !p.error && p.glError === 0 && p.moved > 0.01 && identityOk && matchOk;
     console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} ${name}`, JSON.stringify(p));
     if (!ok) failed = true;
@@ -294,12 +293,17 @@ for (const [label, result, limit] of [["default", defaultResult, 1 / 255], ["f16
   if (!ok) failed = true;
 }
 if (!wgsl.unavailable) {
+  // The bloom passes' WGSL on WebGPU, 8-bit: one step of slack.
+  const p = wgsl.phases?.bloomWgsl;
+  const ok = p && !p.error && p.identityMaxDiff <= 1 && p.darkened <= 1 && p.overAlpha <= 1 && p.meanGain > 1;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU bloomWgsl`, JSON.stringify(p));
+  if (!ok) failed = true;
+}
+if (!wgsl.unavailable) {
   for (const kind of shaderOpsGate.kinds) {
     const name = `shaderOpWgsl:${kind}`;
     const p = wgsl.phases?.[name];
-    const ok = p && !p.error && (p.statistical
-      ? p.meanDiff <= 0.01 && Math.abs(p.sdGot - p.sdWant) <= 0.01
-      : p.maxDiff <= 1);
+    const ok = p && !p.error && p.maxDiff <= 1;
     console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU ${name}`, JSON.stringify(p));
     if (!ok) failed = true;
   }

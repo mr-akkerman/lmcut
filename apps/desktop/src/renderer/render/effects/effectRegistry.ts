@@ -140,13 +140,16 @@ function colorMatrixEffect(
   };
 }
 
-/// A stable seed in [0, 1000) from an effect id, so two instances of a timed
+/// A stable whole-number seed in [0, 100000) from an effect id, so two instances of a timed
 /// kind draw different noise and one instance draws the same noise in
 /// preview and export.
 export function effectSeed(effectId: string): number {
+  // Ids are uuids; a hand-edited file may hold anything, so hash at most a
+  // bounded prefix of its string form.
+  const id = String(effectId).slice(0, 64);
   let h = 2166136261;
-  for (let i = 0; i < effectId.length; i++) h = Math.imul(h ^ effectId.charCodeAt(i), 16777619);
-  return ((h >>> 0) % 100000) / 100;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0) % 100000;
 }
 
 /// The single-pass built-in kinds share one filter class (filters/shaderOps):
@@ -179,7 +182,7 @@ function bloomEffect(kind: "glow" | "halation", tint: readonly [number, number, 
     kind,
     nameI18nKey: `effects.${kind}.name`,
     category: "stylize",
-    create: () => new BloomFilter(tint),
+    create: () => new BloomFilter(tint, { threshold: specs.threshold!.default, strength: specs.strength!.default, radius: specs.radius!.default }),
     params: Object.fromEntries((["threshold", "strength", "radius"] as const).map((name) => [name, {
       ...specs[name]!,
       apply: (f: Filter, v: number) => (f as BloomFilter).applyParam(name, v),

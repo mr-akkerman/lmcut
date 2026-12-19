@@ -5,7 +5,7 @@ import { SHADER_OPS, shaderOpFragGl, shaderOpIsIdentity, shaderOpUniformNames, s
 
 const KINDS = Object.keys(SHADER_OPS);
 
-describe("colour-op sources", () => {
+describe("shader-op sources", () => {
   it("cover exactly the catalog params of each kind, in uniform order", () => {
     for (const kind of KINDS) {
       expect(Object.keys(VISUAL_EFFECT_PARAMS[kind] ?? {}), kind).toEqual([...SHADER_OPS[kind]!.params]);
@@ -45,7 +45,7 @@ describe("colour-op sources", () => {
 
   it("keep to the subset: float literals carry a point and no reserved WGSL word is declared", () => {
     // WGSL reserved words, and GLSL ES 3.00 keywords reserved for future use.
-    const reserved = ["filter", "mod", "set", "target", "smooth", "meta", "pass", "type", "precision", "half", "fixed", "input", "output", "sample", "active", "filter", "common", "partition"];
+    const reserved = ["filter", "mod", "set", "target", "smooth", "meta", "pass", "type", "precision", "half", "fixed", "input", "output", "sample", "active", "common", "partition"];
     for (const kind of KINDS) {
       const body = SHADER_OPS[kind]!.body;
       const declared = [...body.matchAll(/\b(?:float|vec[234])\s+(\w+)\s*=/g)].map((m) => m[1]);

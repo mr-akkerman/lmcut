@@ -71,7 +71,8 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
     blue: { default: 11, range: [-200, 300], step: 1 },
   },
   // Stylise and optics. Single-pass kinds live in filters/shaderOps; glow and
-  // halation are filters/BloomFilter. Lengths are composition pixels.
+  // halation are filters/BloomFilter. Lengths are composition pixels (the
+  // layer as composited, not its source).
   vignette: {
     amount: { default: 0, range: [-100, 100], step: 1 },
     midpoint: { default: 50, range: [0, 100], step: 1 },

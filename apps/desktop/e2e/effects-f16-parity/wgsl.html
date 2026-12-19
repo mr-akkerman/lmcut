@@ -31,7 +31,7 @@
           const {
             autoDetectRenderer, RenderTexture, Sprite, Container, Texture,
             BufferImageSource, Filter, GlProgram, GpuProgram, UniformGroup,
-            defaultFilterVert,
+            defaultFilterVert, BlurFilter,
           } = PIXI;
 
           const W = 1024, H = 4;
@@ -186,7 +186,7 @@
 
           // Single-pass shader ops: each kind's derived WGSL on an 8-bit
           // hue-and-tone image, compared with the CPU reference in 8-bit units
-          // pixel for pixel (film grain by its statistics, as on WebGL).
+          // pixel for pixel.
           const CO = require("./shaderOps.cjs");
           const IW = 128, IH = 32;
           const img = new Uint8Array(IW * IH * 4);
@@ -245,10 +245,55 @@
               }
               const n = IW * IH;
               const sd = (sum, sq) => Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2));
-              return { maxDiff, worst, format, statistical: !!CO.sources.SHADER_OPS[kind].timed,
-                meanDiff: Math.abs(gotSum - wantSum) / n, sdGot: sd(gotSum, gotSq), sdWant: sd(wantSum, wantSq) };
+              return { maxDiff, worst, format, meanDiff: Math.abs(gotSum - wantSum) / n, sdGot: sd(gotSum, gotSq), sdWant: sd(wantSum, wantSq) };
             });
           }
+
+          // Glow's two hand-written WGSL passes, wired as BloomFilter wires
+          // them (bright pass, Pixi's blur, composite), on the 8-bit image.
+          await phaseAsync("bloomWgsl", async () => {
+            const B = CO.bloom;
+            const pass = (wgslSrc, glSrc, resources, input, output) => {
+              const stage = new Container();
+              const sp = new Sprite(input);
+              sp.filters = [new Filter({
+                gpuProgram: GpuProgram.from({ vertex: { source: wgslSrc, entryPoint: "mainVertex" }, fragment: { source: wgslSrc, entryPoint: "mainFragment" } }),
+                glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: glSrc, name: `bloom-wgsl-gate-${resources.bloomBrightUniforms ? "b" : "c"}` }),
+                resources,
+              })];
+              stage.addChild(sp);
+              renderer.render({ container: stage, target: output });
+            };
+            const run = async (strength) => {
+              const brights = RenderTexture.create({ width: IW, height: IH });
+              const blurred = RenderTexture.create({ width: IW, height: IH });
+              const target = RenderTexture.create({ width: IW, height: IH });
+              pass(B.BLOOM_BRIGHT_WGSL, B.BLOOM_BRIGHT_GL, { bloomBrightUniforms: new UniformGroup({ uThreshold: { value: 0.5, type: "f32" } }) }, imgTexture, brights);
+              const blurStage = new Container();
+              const blurSprite = new Sprite(brights);
+              blurSprite.filters = [new BlurFilter({ strength: 8, quality: 4 })];
+              blurStage.addChild(blurSprite);
+              renderer.render({ container: blurStage, target: blurred });
+              pass(B.BLOOM_COMPOSITE_WGSL, B.BLOOM_COMPOSITE_GL, {
+                bloomCompositeUniforms: new UniformGroup({ uStrength: { value: strength, type: "f32" }, uTint: { value: new Float32Array([1, 0.3, 0.1]), type: "vec3<f32>" } }),
+                uBloomTexture: blurred.source, uBloomSampler: blurred.source.style,
+              }, imgTexture, target);
+              return readBytes(target);
+            };
+            const zero = await run(0), lit = await run(150);
+            let identityMaxDiff = 0, darkened = 0, overAlpha = 0, gain = 0;
+            for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) {
+              const src = [img[(y * IW + x) * 4], img[(y * IW + x) * 4 + 1], img[(y * IW + x) * 4 + 2], 255];
+              const z = zero.px(x, y), l = lit.px(x, y);
+              for (let c = 0; c < 4; c++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(z[c] - src[c]));
+              for (let c = 0; c < 3; c++) {
+                darkened = Math.max(darkened, src[c] - l[c]);
+                overAlpha = Math.max(overAlpha, l[c] - l[3]);
+                gain += l[c] - src[c];
+              }
+            }
+            return { identityMaxDiff, darkened, overAlpha, meanGain: gain / (IW * IH * 3) };
+          });
 
           ipcRenderer.send("wgsl-result", out);
         } catch (err) {

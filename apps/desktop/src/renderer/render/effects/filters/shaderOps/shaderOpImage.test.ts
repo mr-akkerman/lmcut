@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { VISUAL_EFFECT_PARAMS } from "../../../../../shared/effects/params";
 import { type RefImage, shaderOpReferenceAt } from "./shaderOpReference";
+import { DISC_MAX_RADIUS } from "./shaderOpSources";
 
 const defaults = (kind: string) => Object.fromEntries(Object.entries(VISUAL_EFFECT_PARAMS[kind]!).map(([k, s]) => [k, s.default]));
 const params = (kind: string, over: Record<string, number>) => ({ ...defaults(kind), ...over });
@@ -84,6 +85,15 @@ describe("spatial shader ops", () => {
     expect(out[32]![5]![0]).toBe(1);
     expect(out[2]![4]![0]).toBeGreaterThan(0.2);
     expect(out[2]![4]![0]).toBeLessThan(0.8);
+  });
+
+  it("a blur radius at or below zero, or past the ceiling, stays bounded", () => {
+    const img = image(16, 16, (x, y) => [x / 15, y / 15, 0.5, 1]);
+    const neg = render("lens_blur", params("lens_blur", { radius: -5 }), img);
+    expect(neg.flat().flat()).toEqual(Array.from(img.data));
+    const huge = render("lens_blur", params("lens_blur", { radius: 1e6 }), img);
+    const ceiling = render("lens_blur", params("lens_blur", { radius: DISC_MAX_RADIUS }), img);
+    expect(huge).toEqual(ceiling);
   });
 
   it("every kind passes the source through at its neutral values", () => {

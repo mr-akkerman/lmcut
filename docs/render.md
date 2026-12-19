@@ -28,9 +28,12 @@ Motif capture and caching: [`motifs.md`](motifs.md).
   GLSL subset and its WGSL twin is derived from it; params at their neutral
   values pass the source through unchanged (black & white has none), and a
   CPU reference backs the tests and the local f16 gate. Spatial kinds read
-  neighbours clamped to the filter's input, and lengths are in the layer's
-  own pixels. Film grain is seeded by the effect id and the layer time, so a
-  frame's grain is the same in preview and every export. Glow and halation
+  neighbours clamped to the filter's input, and lengths are composition
+  pixels (Pixi's logical units, so a reduced preview resolution draws the
+  same sizes; a layer scaled to half keeps the same pixel radius). Film grain
+  is an integer hash of its cell, the layer time in whole milliseconds and a
+  seed from the effect id, so a frame's grain is bit-identical in preview
+  (WebGPU) and every export (WebGL2). Glow and halation
   are one multi-pass filter (`effects/filters/BloomFilter`): a bright pass,
   Pixi's blur and an additive tinted composite, padded by the blur so light
   can spread past the layer's edge.
