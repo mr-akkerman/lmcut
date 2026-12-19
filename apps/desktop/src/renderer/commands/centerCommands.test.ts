@@ -33,7 +33,7 @@ const stat = (value: number): AnimTrack<number> => ({ mode: "Static", value });
 const handlers: HandlerMap = {};
 const menu = {
   addColorLayer: () => {},
-  addTextLayer: () => {},
+  addTextLayer: () => {}, addAdjustmentLayer: () => {},
   openMotifPicker: () => {},
   openAgentPanel: () => {},
   createCheckpoint: () => {},

@@ -24,7 +24,9 @@ import { layerRateNumber, contentAtUs } from '../layerTiming';
 import { CropFilter } from './CropFilter';
 import { cropPreview } from '../state/cropEditingStore';
 import type { Sprite } from 'pixi.js';
-import { Container, Texture } from "pixi.js";
+import { Container, Rectangle, Texture } from "pixi.js";
+import { AdjustmentFilter } from "./effects/filters/AdjustmentFilter";
+import { resolveAnimated } from "./animated";
 import type { InjectedMotifFrames } from "./worker/motifStream";
 import type { MotifReaderDiv } from "../../shared/motifs/readerProtocol";
 import type { Renderer } from "pixi.js";
@@ -388,6 +390,14 @@ interface ActiveColor {
   effects: EffectChain;
 }
 
+/// An Adjustment layer (ADR 0176): the container the picture beneath it is
+/// moved into each frame, and the pass that grades it.
+interface ActiveAdjustment {
+  container: Container;
+  filter: AdjustmentFilter;
+  effects: EffectChain;
+}
+
 interface ActiveText {
   layerId: string;
   sprite: TextSprite;
@@ -438,6 +448,7 @@ export class CompositionNode {
   /// so the export Worker can await all image loads before the frame loop.
   private imageLoadPromises = new Map<string, Promise<void>>();
   private colors = new Map<string, ActiveColor>();
+  private adjustments = new Map<string, ActiveAdjustment>();
   private texts = new Map<string, ActiveText>();
   private activeMotifs = new Map<string, ActiveMotif>();
   /// A repaint at the end of a Motif's hold: a paused preview has no tick to
@@ -540,6 +551,12 @@ export class CompositionNode {
         c.sprite.dispose();
         c.effects.dispose();
         this.colors.delete(layerId);
+      }
+    }
+    for (const [layerId, a] of this.adjustments) {
+      if (!livingLayerIds.has(layerId)) {
+        this.disposeAdjustment(a);
+        this.adjustments.delete(layerId);
       }
     }
     for (const [layerId, t] of this.texts) {
@@ -705,6 +722,9 @@ export class CompositionNode {
           if (!ref) continue;
           this.updateCompositionRef(ref, layer, z++, tInLayerUs, effectOpts);
           this.stageVisual(ref.sprite, ref.effects, layer, tInLayerUs, effectOpts);
+        } else if (kind === "Adjustment") {
+          z++;
+          this.stageAdjustment(layer, tInLayerUs, effectOpts);
         }
       }
     }
@@ -713,6 +733,43 @@ export class CompositionNode {
     // (so any branch's staging is caught) and before the container renders
     // (so the quad samples THIS frame's pixels).
     this.transitionNodes?.finishFrame();
+  }
+
+  /// An Adjustment layer: everything staged so far — the picture beneath it
+  /// in this composition — moves into its container, whose one filter runs
+  /// the layer's chain over the composition frame and mixes the result by
+  /// its opacity. Layers above stage over it as usual; a second Adjustment
+  /// wraps this one in turn.
+  private stageAdjustment(layer: LayerSummary, tInLayerUs: number, effectOpts: EffectOpts): void {
+    if (layer.params.kind !== "Adjustment" || this.container.children.length === 0) return;
+    let adj = this.adjustments.get(layer.id);
+    if (!adj) {
+      adj = { container: new Container(), filter: new AdjustmentFilter(), effects: new EffectChain() };
+      adj.container.filters = [adj.filter];
+      this.adjustments.set(layer.id, adj);
+    }
+    const tEffects = stageNow();
+    const chain = effectsFor(adj.effects, layer, tInLayerUs, { ...effectOpts, fpsNum: this.host.fpsNum(), fpsDen: this.host.fpsDen() });
+    stageAdd(STAGE.Effects, tEffects);
+    adj.filter.set(chain, resolveAnimated(layer.params.opacity, tInLayerUs, 1));
+    // The whole composition frame, so a frame-relative effect (a vignette)
+    // sits on the frame and not on the bounds of what happens to be beneath.
+    const area = adj.container.filterArea ??= new Rectangle(0, 0, this.width, this.height);
+    area.width = this.width;
+    area.height = this.height;
+    adj.container.removeChildren();
+    const beneath = this.container.removeChildren();
+    adj.container.addChild(...beneath);
+    this.container.addChild(adj.container);
+  }
+
+  private disposeAdjustment(a: ActiveAdjustment): void {
+    a.container.removeChildren();
+    a.container.parent?.removeChild(a.container);
+    a.container.filters = null;
+    a.filter.destroy();
+    a.effects.dispose();
+    a.container.destroy();
   }
 
   private canPresentClipsAt(tUs: number): boolean {
@@ -1078,6 +1135,8 @@ export class CompositionNode {
     this.imageLoadPromises.clear();
     for (const c of this.colors.values()) { c.sprite.dispose(); c.effects.dispose(); }
     this.colors.clear();
+    for (const a of this.adjustments.values()) this.disposeAdjustment(a);
+    this.adjustments.clear();
     for (const t of this.texts.values()) { t.sprite.dispose(); t.effects.dispose(); }
     this.texts.clear();
     for (const t of this.activeMotifs.values()) { t.sprite.dispose(); t.effects.dispose(); }

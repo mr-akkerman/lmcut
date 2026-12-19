@@ -14,7 +14,7 @@ import en from "../i18n/locales/en-US";
 
 const noop = () => {};
 const menu = {
-  addColorLayer: noop, addTextLayer: noop, openMotifPicker: noop,
+  addColorLayer: noop, addTextLayer: noop, addAdjustmentLayer: noop, openMotifPicker: noop,
   openAgentPanel: noop, createCheckpoint: noop,
   moveToNewTrack: noop, toggleMarkersVisible: noop,
   applyDefaultTransition: noop, openVoiceoverDialog: noop,

@@ -25,9 +25,10 @@ export interface MatchLookArgs {
   reference: MatchReference
   target: { layer_id: string; t_us?: number[]; rect?: NormRect }
   strength: number
-  /** Where the effect goes; the target layer for now (an adjustment layer
-   *  joins when those draw, ADR 0176). */
-  apply_to: 'layer'
+  /** Where the effect goes: the target layer, or a new Adjustment layer
+   *  over the target's span in its composition (ADR 0176), which grades
+   *  everything beneath it there. */
+  apply_to: 'layer' | 'adjustment'
   /** A `lut` effect already on the target to point at the new table instead
    *  of adding another (a second pass after a first `match_look`). */
   effect_id?: string
@@ -74,14 +75,15 @@ export function parseMatchLookArgs(a: Record<string, unknown>): MatchLookArgs {
   }
   const strength = a.strength === undefined ? MATCH_DEFAULT_STRENGTH : a.strength
   if (typeof strength !== 'number' || !Number.isFinite(strength) || strength < 0 || strength > 1) throw new McpArgError('strength must be a number from 0 to 1', 'strength')
-  if (a.apply_to !== undefined && a.apply_to !== 'layer') throw new McpArgError("apply_to must be 'layer': the effect goes on the target layer", 'apply_to')
+  if (a.apply_to !== undefined && a.apply_to !== 'layer' && a.apply_to !== 'adjustment') throw new McpArgError("apply_to must be 'layer' (the target layer) or 'adjustment' (a new Adjustment layer over the target's span)", 'apply_to')
+  if (a.apply_to === 'adjustment' && a.effect_id !== undefined) throw new McpArgError("effect_id repoints a lut effect on the target layer; with apply_to 'adjustment' a new layer is made, so send one or the other", 'effect_id')
   if (a.effect_id !== undefined && (typeof a.effect_id !== 'string' || !a.effect_id)) throw new McpArgError('effect_id must be the id of a lut effect on the target layer', 'effect_id')
   if (a.name !== undefined && (typeof a.name !== 'string' || !a.name.trim() || a.name.length > LUT_NAME_ARG_MAX)) throw new McpArgError(`name must be a nonempty string of at most ${LUT_NAME_ARG_MAX} characters`, 'name')
   return {
     reference,
     target: { layer_id: tgt.layer_id, ...(tgt.t_us ? { t_us: [...new Set(tgt.t_us as number[])] } : {}), ...(tgt.rect !== undefined ? { rect: parseRect(tgt.rect, 'target.rect')! } : {}) },
     strength,
-    apply_to: 'layer',
+    apply_to: a.apply_to === 'adjustment' ? 'adjustment' : 'layer',
     ...(a.effect_id !== undefined ? { effect_id: a.effect_id as string } : {}),
     ...(a.name !== undefined ? { name: a.name as string } : {}),
   }
@@ -106,6 +108,9 @@ export interface MatchLookRecord extends Record<string, unknown> {
   lut_media_id: string
   effect_id: string
   layer_id: string
+  /** The Adjustment layer made for `apply_to: 'adjustment'`, which holds the
+   *  effect; absent when the effect went on the target. */
+  adjustment_layer_id?: string
   /** `added` a new effect, or `updated` the one `effect_id` named. */
   effect: 'added' | 'updated'
   strength: number
@@ -128,9 +133,9 @@ export class MatchLookRefusal extends Error {
 
 /** Where the target is: its layer and track, and its span when it sits on
  *  the root timeline (a Group's layers have no root span to sample by default). */
-function findTarget(p: Project, id: string): { layer: Layer; track: Track; rootSpan: [number, number] | null } {
+function findTarget(p: Project, id: string): { layer: Layer; track: Track; compositionId: string; rootSpan: [number, number] | null } {
   for (const [compId, comp] of Object.entries(p.compositions)) for (const t of comp.tracks) for (const l of t.layers) {
-    if (l.id === id) return { layer: l, track: t, rootSpan: compId === p.root_id ? [l.t_start_us, l.t_end_us] : null }
+    if (l.id === id) return { layer: l, track: t, compositionId: compId, rootSpan: compId === p.root_id ? [l.t_start_us, l.t_end_us] : null }
   }
   throw new McpArgError(`target.layer_id ${id} is not a layer of this project; read project://tracks for ids`, 'target.layer_id')
 }
@@ -200,7 +205,7 @@ export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<
   // The pictures took seconds: the project, the export state and the target
   // are read again before anything is written.
   deps.assertCurrent()
-  const { effect } = checkTarget(deps.snapshot(), a)
+  const { effect, layer: current, compositionId } = checkTarget(deps.snapshot(), a)
   // A repointed effect keeps its intensity; `after` mixes by a static one,
   // as drawn (a keyframed intensity is reported at full).
   const iv = effect?.params.intensity
@@ -210,6 +215,20 @@ export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<
   const { mediaId } = await deps.importGenerated(`${stem}.cube`, cube)
   deps.assertCurrent()
   const asset = { media_id: mediaId }
+  if (a.apply_to === 'adjustment') {
+    // A fresh lane on top of the target's composition, over the target's span.
+    const placed = deps.mcpCall('add_layers', JSON.stringify({ composition_id: compositionId, layers: [{ t_start_us: current.t_start_us, t_end_us: current.t_end_us, label: stem, content: { kind: 'adjustment' } }] }))
+    if (!placed.ok) throw new MatchLookRefusal({ ...placed.error, message: `the LUT ${mediaId} was made (it stays in the pool), but its Adjustment layer was refused: ${placed.error.message}` })
+    const adjustmentId = (placed.result.structuredContent?.layers as Array<{ layer_id: string }> | undefined)?.[0]?.layer_id
+    if (!adjustmentId) throw new Error('add_layers answered without the new layer id')
+    const added = deps.mcpCall('add_effect', JSON.stringify({ layer_id: adjustmentId, kind: 'lut', asset }))
+    if (!added.ok) throw new MatchLookRefusal({ ...added.error, message: `the LUT ${mediaId} and Adjustment layer ${adjustmentId} were made, but its effect was refused: ${added.error.message}` })
+    return {
+      lut_media_id: mediaId, effect_id: added.result.structuredContent?.effect_id as string, layer_id: layer.id, adjustment_layer_id: adjustmentId, effect: 'added',
+      strength: a.strength, t_target_us: targetFrames.map((f) => f.t_us),
+      reference, before, after, distance: { before: lookDistance(before, reference), after: lookDistance(after, reference) },
+    }
+  }
   // A repointed effect is switched on: a table nobody sees is no match.
   const r = a.effect_id
     ? deps.mcpCall('update_effect', JSON.stringify({ layer_id: layer.id, effect_id: a.effect_id, patch: { asset, enabled: true } }))

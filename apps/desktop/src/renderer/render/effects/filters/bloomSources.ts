@@ -38,7 +38,8 @@ void main() {
 }
 `;
 
-const GLOBALS = `
+/** Pixi's filter globals and vertex stage, shared by this file's shells. */
+export const FILTER_GLOBALS_WGSL = `
 struct GlobalFilterUniforms {
   uInputSize: vec4<f32>,
   uInputPixel: vec4<f32>,
@@ -64,7 +65,7 @@ fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
 }
 `;
 
-export const BLOOM_BRIGHT_WGSL = `${GLOBALS}
+export const BLOOM_BRIGHT_WGSL = `${FILTER_GLOBALS_WGSL}
 struct BloomBrightUniforms { uThreshold: f32, };
 @group(1) @binding(0) var<uniform> bloomBrightUniforms: BloomBrightUniforms;
 @fragment
@@ -78,7 +79,7 @@ fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 }
 `;
 
-export const BLOOM_COMPOSITE_WGSL = `${GLOBALS}
+export const BLOOM_COMPOSITE_WGSL = `${FILTER_GLOBALS_WGSL}
 struct BloomCompositeUniforms { uStrength: f32, uTint: vec3<f32>, };
 @group(1) @binding(0) var<uniform> bloomCompositeUniforms: BloomCompositeUniforms;
 @group(1) @binding(1) var uBloomTexture: texture_2d<f32>;

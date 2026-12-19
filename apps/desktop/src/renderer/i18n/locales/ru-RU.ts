@@ -774,6 +774,7 @@ const ruRU: RussianResources<Resources> = {
     copy_frame_pointer: "Скопировать кадр для агента",
     copy_here_pointer: "Скопировать ссылку для агента",
     add_color_layer: "Цветной клип",
+    add_adjustment_layer: "Корректирующий слой",
     add_text_layer: "Текст",
     select_tool: "Выделение",
     toggle_blade_mode: "Лезвие",

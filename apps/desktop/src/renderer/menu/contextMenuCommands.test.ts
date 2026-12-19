@@ -36,7 +36,7 @@ function catalogue() {
     allHandlers(),
     {
       addColorLayer: noop,
-      addTextLayer: noop,
+      addTextLayer: noop, addAdjustmentLayer: noop,
       openMotifPicker: noop,
       openAgentPanel: noop,
       createCheckpoint: noop,

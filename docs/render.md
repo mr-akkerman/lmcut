@@ -138,6 +138,20 @@ the root and every Group share one shape, so there is one drawing path
   sweep recurses through child nodes instead, because it owns sprites per
   instance.
 
+### Adjustment layers
+
+An Adjustment layer ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md))
+draws nothing of its own. When the sweep reaches one, everything staged so far
+in that composition (the picture beneath it) moves into the layer's container,
+whose one `AdjustmentFilter` runs the layer's effect chain over the whole
+composition frame (`filterArea`, so a frame-relative effect sits on the frame)
+in pooled textures and mixes the result with the untouched input by the
+layer's opacity. Layers above stage over it as usual; a second Adjustment
+layer wraps the first. The pooled textures take the composite's format, so the
+10-bit export grades in `rgba16float`; inside a Group the Group's 8-bit target
+applies. With nothing beneath it the layer is skipped; with no enabled effect
+only the mix pass runs (`adjustment-empty` in the audit).
+
 ### Keyframe easing authoring
 
 User-facing behavior: [`features.md`](features.md#keyframe-curves). Mechanics:

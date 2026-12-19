@@ -65,6 +65,18 @@ describe('match_look', () => {
     expect(cube.ok && [cube.lut.dims, cube.lut.size]).toEqual([3, 33])
   })
 
+  it('with apply_to adjustment puts the lut on a new Adjustment layer over the target\'s span, leaving the target alone', async () => {
+    const { actor, deps } = world()
+    const layer = colorLayer(actor)
+    const r = await run(deps, { reference: { media_id: 'ref' }, target: { layer_id: layer }, apply_to: 'adjustment' })
+    expect(r.layer_id).toBe(layer)
+    expect(layerOf(actor, layer).effects).toEqual([])
+    const adj = layerOf(actor, r.adjustment_layer_id!)
+    expect(adj.params.kind).toBe('Adjustment')
+    expect([adj.t_start_us, adj.t_end_us]).toEqual([layerOf(actor, layer).t_start_us, layerOf(actor, layer).t_end_us])
+    expect(adj.effects.map((e) => [e.id, e.kind, e.asset?.media_id])).toEqual([[r.effect_id, 'lut', r.lut_media_id]])
+  })
+
   it('repoints an existing lut effect on a second pass, rendering the target without it', async () => {
     const { actor, deps, renders } = world()
     const layer = colorLayer(actor)
@@ -157,7 +169,8 @@ describe('match_look', () => {
     bad({ reference: { media_id: 'm', rect: { x: 0.5, y: 0, w: 0.6, h: 1 } }, target }, 'reference.rect')
     bad({ reference: { t_us: 0 }, target: { layer_id: 'l', t_us: [] } }, 'target.t_us')
     bad({ reference: { t_us: 0 }, target, strength: 2 }, 'strength')
-    bad({ reference: { t_us: 0 }, target, apply_to: 'adjustment' }, 'apply_to')
+    bad({ reference: { t_us: 0 }, target, apply_to: 'group' }, 'apply_to')
+    bad({ reference: { t_us: 0 }, target, apply_to: 'adjustment', effect_id: 'e' }, 'effect_id')
     bad({ reference: { t_us: 0 }, target, name: 'n'.repeat(513) }, 'name')
     bad({ reference: { t_us: 0 }, target, extra: 1 }, 'match_look')
     expect(parseMatchLookArgs({ reference: { media_id: 'm' }, target })).toMatchObject({ reference: { media_id: 'm', src_us: 0 }, strength: 0.75, apply_to: 'layer' })

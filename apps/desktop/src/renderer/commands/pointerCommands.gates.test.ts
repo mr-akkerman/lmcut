@@ -23,7 +23,7 @@ const noop = () => {};
 const handlers: HandlerMap = {};
 const menu = {
   addColorLayer: noop,
-  addTextLayer: noop,
+  addTextLayer: noop, addAdjustmentLayer: noop,
   openMotifPicker: noop,
   openAgentPanel: noop,
   createCheckpoint: noop,

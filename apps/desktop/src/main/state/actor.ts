@@ -1770,6 +1770,29 @@ export function createActor(opts: ActorOptions): ActorHandle {
             applyAddLayer(d, idGen, newTrackId, params, t0, t1))
           return { ok: true, value: id }
         }
+        case 'add_adjustment_layer': {
+          // An Adjustment layer grades what lies beneath it (ADR 0176), so it
+          // goes on the top lane that holds pictures (role lanes such as
+          // captions stay above it, ungraded) when that lane is free over the
+          // span, else on a fresh lane right above it.
+          const scope = scopeComposition(current(), wireCompositionId(wireArgs))
+          const t0 = parseNum(wireArgs.tStartUs, 'tStartUs')
+          const t1 = t0 + resolveDurationUs(parseNumOpt(wireArgs.durationUs, 'durationUs'))
+          const params: LayerParams = { kind: 'Adjustment', opacity: { mode: 'Static', value: 1 } }
+          let top = -1
+          scope.tracks.forEach((t, i) => { if (t.role === null) top = i })
+          const lane = top >= 0 ? scope.tracks[top]! : null
+          if (lane && !lane.locked && lane.layers.every((l) => !(t0 < l.t_end_us && l.t_start_us < t1))) {
+            const id = commit(HISTORY_SUMMARY.layerAdd, layerRef, { kind: 'Coarse' }, (d) => applyAddLayer(d, idGen, lane.id, params, t0, t1))
+            return { ok: true, value: id }
+          }
+          // Same two-commit pattern as add_color_layer.
+          const newTrackId = commit(HISTORY_SUMMARY.trackAdd, trackRef, { kind: 'Coarse' }, (d) =>
+            applyAddTrack(d, idGen, null, top + 1, scope.id))
+          const id = commit(HISTORY_SUMMARY.layerAdd, layerRef, { kind: 'Coarse' }, (d) =>
+            applyAddLayer(d, idGen, newTrackId, params, t0, t1))
+          return { ok: true, value: id }
+        }
         case 'add_text_layer': {
           // Same overlay-track logic as add_color_layer.
           const scope = scopeComposition(current(), wireCompositionId(wireArgs))
@@ -2046,6 +2069,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         break
       }
       case 'group': group = c.composition; break
+      case 'adjustment': params = { kind: 'Adjustment', opacity: { mode: 'Static', value: 1 } }; break
     }
     let transform: LayerParamsPatch | null = null
     if (l.transform !== null) {

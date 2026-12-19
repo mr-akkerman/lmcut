@@ -21,6 +21,8 @@ describe('PRODUCTION_OPS', () => {
       'retime_layers', 'set_preserve_pitch',
       'correct_caption_text', 'set_correction_script', 'apply_transcripts',
       'add_color_layer', 'add_demo_color_layer', 'add_demo_text_layer', 'add_effect',
+      // An Adjustment layer from the Insert menu (ADR 0176).
+      'add_adjustment_layer',
       // The media pool's Group drop: an existing composition placed as one layer.
       'add_group_layer',
       // Markers — the renderer's first marker channels.

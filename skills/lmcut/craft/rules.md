@@ -27,5 +27,6 @@ loosens it; caption tokens (`max_chars_per_line`, `max_lines`,
 | `font-unavailable` | warning | — | Every text layer names a font that can be drawn: core, the project's own, the library, or installed here. | A family nothing provides falls back silently, so the export shows another font than the one chosen. |
 | `lut-unavailable` | hard | — | Every enabled LUT effect reads a LUT whose file is there. | An export never draws a frame without its grade, so a missing table stops it. |
 | `filter-invalid` | hard | — | Every enabled custom filter effect names a project filter that compiles. | An export never draws a frame without a filter it was asked for, so a filter that does not compile stops it. |
+| `adjustment-empty` | warning | — | An Adjustment layer carries at least one enabled effect. | Without one it changes nothing: a leftover, or a grade someone meant to add. |
 | `role-inconsistency` | warning | — | Text layers of one graphic role share family, size, weight and colour within a composition. | Two titles in two looks read as two different videos. |
 | `token-drift` | review | — | A layer with a graphic role matches its role's style tokens. | A deliberate departure is fine; an accidental one is the inconsistency a style exists to prevent. |

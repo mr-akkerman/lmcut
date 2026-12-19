@@ -289,6 +289,8 @@ export function checkComposition(project: Project, compositionId: string, taste:
           const users = lutsGone.get(e.asset.media_id) ?? []
           if ((!item || item.kind !== 'Lut' || (opts.filePresent && !opts.filePresent(item))) && !users.some((u) => u.l.id === l.id)) lutsGone.set(e.asset.media_id, [...users, x])
         }
+        if (l.params.kind === 'Adjustment' && !(l.effects ?? []).some((e) => e.enabled))
+          add('adjustment-empty', x, 'adjustment layer has no enabled effect, so it changes nothing', 'add_effect on it (or enable one), or delete the layer')
         const dur = (l.t_end_us - l.t_start_us) / 1e6
         const role = roleOf(l)
         if (role !== null && !known.has(role))

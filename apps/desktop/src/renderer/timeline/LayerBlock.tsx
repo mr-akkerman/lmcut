@@ -12,6 +12,7 @@ import {
   Link2,
   Lock,
   Palette,
+  SlidersHorizontal,
   Sparkles,
   Type,
 } from "lucide-react";
@@ -277,6 +278,9 @@ function LayerKindIcon({ kind }: { kind: LayerSummary["params"]["kind"] }) {
       return <AppIcon icon={Sparkles} {...LAYER_ICON_PROPS} />;
     case "Color":
       return <AppIcon icon={Palette} {...LAYER_ICON_PROPS} />;
+    // An Adjustment layer (ADR 0176) is its effect chain: the grading sliders.
+    case "Adjustment":
+      return <AppIcon icon={SlidersHorizontal} {...LAYER_ICON_PROPS} />;
     // The one glyph that names a container rather than a medium — the same
     // `Group` lucide the Media Pool shows a composition under, so the pool row
     // and the clip carry one mark.

@@ -114,6 +114,7 @@ export function projectHasLayers(): boolean {
 export const MENU_ONLY_COMMAND_IDS = [
   "addColorLayer",
   "addTextLayer",
+  "addAdjustmentLayer",
   "openMotifPicker",
   "openAgentPanel",
   // Checkpoint CREATE only. Restore and Delete are per-row actions with no
@@ -160,6 +161,7 @@ export type MenuCommandDeps = Record<
 const MENU_ONLY_LABEL_KEYS: Record<MenuOnlyCommandId, string> = {
   addColorLayer: "actions.add_color_layer",
   addTextLayer: "actions.add_text_layer",
+  addAdjustmentLayer: "actions.add_adjustment_layer",
   openMotifPicker: "actions.motifs",
   openAgentPanel: "actions.open_agent_panel",
   createCheckpoint: "actions.create_checkpoint",
@@ -587,6 +589,7 @@ export function buildAppCommands(
     "toggleMarkersVisible",
     "addColorLayer",
     "addTextLayer",
+    "addAdjustmentLayer",
     "openMotifPicker",
     "moveToNewTrack",
     "applyDefaultTransition",

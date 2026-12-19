@@ -597,8 +597,11 @@ read without it (one pass with that effect off) and switched on. A locked,
 disabled or Audio target is refused before any frame renders, with the
 command layer's own error (`LayerLocked`, `TrackLocked`); the target is
 checked again, and the project must still be the open one with no export
-running, before anything is written. `apply_to` is `layer` only (adjustment layers, ADR 0176,
-come with their drawing). Answers `lut_media_id`, `effect_id`, `effect`
+running, before anything is written. `apply_to` is `layer` (default) or
+`adjustment`: a new Adjustment layer over the target's span, on a fresh track
+of the target's composition, holds the lut effect and grades everything
+beneath it there (ADR 0176; not with `effect_id`; answered as
+`adjustment_layer_id`, three commits). Answers `lut_media_id`, `effect_id`, `effect`
 (`added` / `updated`), `t_target_us`, Lab summaries `reference`, `before`,
 `after` and `distance { before, after }`; `after` is the target sampled
 through the baked table, mixed by a repointed effect's static intensity
@@ -625,7 +628,11 @@ style's tokens for its `graphic_role`), `color` (the composition's size),
 `motif` (props validated against `props_schema`; omitted props take style
 tokens, then manifest defaults; a `media` prop names `"<media_id>"` or
 `"<media_id>@<t_us>"`) and `group` (another instance of an existing
-composition; refuses root, cycles, empty; `t_end_us` defaults to its length).
+composition; refuses root, cycles, empty; `t_end_us` defaults to its length)
+and `adjustment` (no content: its effects grade everything beneath it in its
+composition during its span, mixed by its opacity, ADR 0176; its `transform`
+takes `opacity` alone, `update_layer_params` patches `{ kind: "Adjustment",
+opacity }`, and a transition on it is refused).
 A layer without `track_id` opens a fresh track inside the same commit, in
 `composition_id` (else the root); with one, `composition_id` cross-checks it.
 Keys outside a kind's arm are refused, not dropped. A layer's envelope is two
@@ -1301,7 +1308,8 @@ confirm. Only rules with a right answer: `undeclared-role`, `text-offscreen`
 (hard); `title-hold`, `lower-third-hold`, `text-pops`, `title-safe`,
 `motif-off-frame`, `captions-covered`, `caption-line-length`, `caption-lines`,
 `caption-cue-min`, `caption-cue-max`, `short-clip`, `font-unavailable`,
-`role-inconsistency` (warning); `token-drift` (review); `lut-unavailable`
+`role-inconsistency`, `adjustment-empty` (warning: an Adjustment layer with no
+enabled effect); `token-drift` (review); `lut-unavailable`
 (hard) is an enabled `lut` effect whose LUT item is gone, not a LUT, or (with
 the host's file check) missing on disk, one finding per LUT listing its layers;
 `filter-invalid` (hard) is an enabled `custom.<filter_id>` effect whose filter

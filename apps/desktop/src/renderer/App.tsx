@@ -198,6 +198,7 @@ import {
 import { useFocusedCompositionId } from "./state/compositionAnchorStore";
 import {
   addColorLayerIn,
+  addAdjustmentLayerIn,
   addMarkerAtIn,
   addTextLayerIn,
 } from "./ipc/compositionScoped";
@@ -1091,6 +1092,16 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     await settle();
   }, [settle]);
 
+  const handleAddAdjustmentLayer = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
+    const layerId = await addAdjustmentLayerIn({
+      compositionId: currentOpenComposition()?.id ?? null,
+      tStartUs: focusedPlayheadUs(),
+    });
+    setPendingRevealLayerId(layerId);
+    await settle();
+  }, [settle]);
+
   const handleAddTextLayer = useCallback(async () => {
     if (switchingOrCreatingRef.current) return;
     const layerId = await addTextLayerIn({
@@ -1166,6 +1177,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
         shortcutHandlers,
         {
           addColorLayer: handleAddColorLayer,
+          addAdjustmentLayer: handleAddAdjustmentLayer,
           addTextLayer: handleAddTextLayer,
           openMotifPicker: () => setMotifPickerOpen(true),
           // Screening's Activity tab is the agent panel's home.

@@ -79,6 +79,11 @@ export async function addMarkerIn(opts: {
   });
 }
 
+/** An Adjustment layer (ADR 0176) at the top picture lane of a composition. */
+export async function addAdjustmentLayerIn(opts: { compositionId: string | null; tStartUs: number; durationUs?: number }): Promise<string> {
+  return invoke<string>("add_adjustment_layer", { tStartUs: opts.tStartUs, durationUs: opts.durationUs, compositionId: opts.compositionId });
+}
+
 export async function addColorLayerIn(opts: {
   compositionId: string | null;
   tStartUs: number;

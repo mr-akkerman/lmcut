@@ -351,11 +351,12 @@ export function parseGraphicRoleOpt(v: unknown, field = 'graphic_role'): string 
 // The wire kinds, one per thing an agent places; each names the fields of its
 // `content` arm. Strict on keys: a field another kind takes (`src_in_us` on an
 // image, `graphic_role` on a video) would otherwise be dropped in silence.
-export const ADD_LAYER_KINDS = ['video', 'image', 'audio', 'text', 'color', 'motif', 'group'] as const
+export const ADD_LAYER_KINDS = ['video', 'image', 'audio', 'text', 'color', 'motif', 'group', 'adjustment'] as const
 export type AddLayerKind = (typeof ADD_LAYER_KINDS)[number]
 const ADD_LAYER_CONTENT_KEYS: Record<AddLayerKind, readonly string[]> = {
   video: ['media_id', 'src_in_us', 'audio'], image: ['media_id', 'graphic_role'], audio: ['media_id', 'src_in_us', 'role'],
   text: ['content', 'graphic_role'], color: ['color'], motif: ['motif_id', 'props', 'graphic_role'], group: ['composition_id'],
+  adjustment: [],
 }
 export const ADD_LAYERS_MAX = 50
 /** `remove_pauses { pauses }`: one detection's worth of reviewed ranges. */
@@ -399,6 +400,7 @@ export type AddLayerContent =
   | { kind: 'color'; color: Rgba }
   | { kind: 'motif'; motif_id: string; props: Record<string, unknown> | null; graphic_role: string | undefined }
   | { kind: 'group'; composition: string }
+  | { kind: 'adjustment' }
 export interface AddLayerTransform { x?: number; y?: number; scale?: number; rotation_deg?: number; opacity?: number }
 export interface AddLayerSpec {
   /** `layers[i]`, the prefix every refusal about this layer names. */
@@ -440,6 +442,7 @@ function parseAddLayerContent(v: unknown, at: string): AddLayerContent {
     case 'color': return { kind, color: parseRgba(c.color, f('color')) }
     case 'motif': return { kind, motif_id: parseStr(c.motif_id, f('motif_id')), props: c.props === undefined ? null : parseObj(c.props, f('props')), graphic_role: parseContentRole(c.graphic_role, f('graphic_role')) }
     case 'group': return { kind, composition: parseUuid(c.composition_id, f('composition_id')) }
+    case 'adjustment': return { kind }
   }
 }
 function parseAddLayerTransform(v: unknown, at: string, kind: AddLayerKind): AddLayerTransform | null {
@@ -448,6 +451,8 @@ function parseAddLayerTransform(v: unknown, at: string, kind: AddLayerKind): Add
   refuseUnknownKeys(o, ADD_LAYER_TRANSFORM_KEYS, at, 'transform')
   if (Object.keys(o).length === 0) throw new McpArgError(`${at} names no field; omit it for the default placement`, at)
   if (kind === 'color' || kind === 'audio') throw new McpArgError(`${at}: a ${kind} layer has no transform`, at)
+  // An Adjustment layer covers the frame: opacity is its only placement.
+  if (kind === 'adjustment' && Object.keys(o).some((k) => k !== 'opacity')) throw new McpArgError(`${at}: an adjustment layer covers the whole frame; only opacity applies`, at)
   if (kind === 'text' && o.scale !== undefined) throw new McpArgError(`${at}.scale: a text layer has no scale; size it with update_layer_params font_size_px or box_w`, `${at}.scale`)
   const t: AddLayerTransform = {}
   for (const k of ADD_LAYER_TRANSFORM_KEYS) if (o[k] !== undefined) t[k as keyof AddLayerTransform] = parseNum(o[k], `${at}.${k}`)
@@ -506,6 +511,7 @@ export const LAYER_PARAMS_KEYS: Readonly<Record<string, readonly string[]>> = {
   Color: keysOf('Color', { color: true, width: true, height: true }),
   Audio: keysOf('Audio', { src_in_us: true, src_out_us: true, gain_db: true, pan: true, fade_in_us: true, fade_out_us: true, mute: true, role: true }),
   CompositionRef: keysOf('CompositionRef', { src_in_us: true, src_out_us: true, x: true, y: true, scale_x: true, scale_y: true, rotation_deg: true, anchor_x: true, anchor_y: true, opacity: true }),
+  Adjustment: keysOf('Adjustment', { opacity: true }),
 }
 export const LAYER_PARAM_KINDS: readonly string[] = Object.keys(LAYER_PARAMS_KEYS)
 /** The kinds whose patch writes `scale_x`/`scale_y` also take `scale_linked`,
@@ -1705,6 +1711,7 @@ const ADD_LAYER_CONTENT_SCHEMA = {
     addLayerArm('group', 'Another instance of an existing composition, windowed from its start. Refused: the root, a cycle, an empty composition.', {
       composition_id: { type: 'string', description: "The composition to place, a Group's id from `project://compositions`." },
     }, ['composition_id']),
+    addLayerArm('adjustment', 'No content: its effects grade what lies beneath it, by its opacity (transform: opacity only).', {}, []),
   ],
 }
 const LAYER_PARAMS_PATCH_SCHEMA = {
@@ -2032,7 +2039,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
     parseArgs: (a) => ({ op: 'compositions_delete', args: { composition: parseUuid(a.composition_id, 'composition_id') } }) },
   // ── table-exec: effects ──────────────────────────────────────────────────
   { name: 'add_effect', exec: 'table', annotations: ANN_WRITE,
-    description: "Append an effect to a layer's chain (applied last), with `params` as plain numbers, and return its record (`effect_id`, `kind`, `index`, `params`). An unset param is its catalog default (`effects://catalog`: every kind's params, defaults and ranges), and can be keyframed at once as `effects[<effect_id>].params[<key>]`. Visual kinds (every non-`audio.` kind: blur, keying, colour grades, stylise and optics; lengths in composition pixels) go on visual layers and default to no change except blur, chromakey (keys green), black_white, lut (intensity 100) and the built-in shader filters (vhs, film_8mm, crt, duotone, glitch, …: amount 100); kind lut needs `asset: { media_id }` of a Lut item (import_media a .cube or create_lut); chromakey's key colour `keyR`/`keyG`/`keyB` is 0..1, not 0..255. `audio.*` kinds go on Audio layers ONLY, params STATIC ONLY (`AudioEffectParamStatic`); a kind on the wrong layer kind is `EffectKindNotApplicable`. \"audio.denoise\" (`strength`, `margin` dB) does nothing until `profile_in_us`/`profile_out_us`, SOURCE-time bounds of a noise-only span ≥ 250000 µs, are set.",
+    description: "Append an effect to a layer's chain (applied last), with `params` as plain numbers, and return its record (`effect_id`, `kind`, `index`, `params`). An unset param is its catalog default (`effects://catalog`: every kind's params, defaults and ranges), and can be keyframed at once as `effects[<effect_id>].params[<key>]`. Visual kinds (every non-`audio.` kind: blur, keying, colour grades, stylise and optics; lengths in composition pixels) go on visual layers and default to no change except blur, chromakey (keys green), black_white, lut and the built-in shader filters (at full strength); kind lut needs `asset: { media_id }` of a Lut item (import_media a .cube or create_lut); chromakey's key colour `keyR`/`keyG`/`keyB` is 0..1, not 0..255. `audio.*` kinds go on Audio layers ONLY, params STATIC ONLY (`AudioEffectParamStatic`); a kind on the wrong layer kind is `EffectKindNotApplicable`. \"audio.denoise\" (`strength`, `margin` dB) does nothing until `profile_in_us`/`profile_out_us`, SOURCE-time bounds of a noise-only span ≥ 250000 µs, are set.",
     inputSchema: { type: 'object', properties: {
       kind: { type: 'string', anyOf: [{ enum: [...EFFECT_KINDS] }, { pattern: CUSTOM_KIND_PATTERN.source }], description: 'Catalog key: visual kinds on visual layers, audio.* on Audio layers; a project filter is custom.<filter_id>.' },
       layer_id: LAYER_ID_SCHEMA,
@@ -2698,7 +2705,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
         layer_id: { type: 'string', description: 'A visual layer.' }, t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: MATCH_TARGET_MAX_TIMES, description: 'Root timeline µs, inside the layer.' }, rect: MATCH_RECT,
       }, required: ['layer_id'] },
       strength: { type: 'number', minimum: 0, maximum: 1, description: `How far toward the reference; default ${MATCH_DEFAULT_STRENGTH}.` },
-      apply_to: { type: 'string', enum: ['layer'], description: 'Where the effect goes: the target layer.' },
+      apply_to: { type: 'string', enum: ['layer', 'adjustment'], description: 'The target layer (default), or a new Adjustment layer over its span grading all beneath it.' },
       effect_id: { type: 'string', description: 'A lut effect on the layer to repoint (a second pass) instead of adding one.' },
       name: { type: 'string', description: 'LUT name; default "Match <reference>".' },
     }, required: ['reference', 'target'] },

@@ -893,6 +893,7 @@ const enUS = {
     copy_frame_pointer: "Copy frame for the agent",
     copy_here_pointer: "Copy link for the agent",
     add_color_layer: "Color clip",
+    add_adjustment_layer: "Adjustment layer",
     add_text_layer: "Text",
     select_tool: "Selection tool",
     toggle_blade_mode: "Blade tool",
