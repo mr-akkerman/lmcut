@@ -1,0 +1,84 @@
+// The app filter library on disk (ADR 0177): an entry saved reads back whole,
+// one edited or planted outside the app is skipped, links are refused, the
+// entry and size caps hold, and a delete goes to the trash.
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FilterLibrary, LIBRARY_ENTRIES_MAX, type LibraryDraft } from './library'
+import { writeCube } from '../../shared/look/cube'
+
+const meta = { summary: 'Test.', use_for: ['tests'], avoid_for: [], tags: ['warm'], mood: [], content: [], pairs_with: [], strength_hint: '', created_at: '2026-01-01T00:00:00.000Z' }
+const filter = { name: 'Tint', category: 'color' as const, source_wgsl: 'fn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }', params: { amount: { kind: 'number' as const, default: 50, range: [0, 100] as [number, number] } }, meta }
+const filterDraft: LibraryDraft = { type: 'filter', name: 'Tint', meta, filters: { f0: filter }, look: null, luts: [] }
+const lookDraft: LibraryDraft = {
+  type: 'look', name: 'Warm', meta, filters: { f0: filter }, luts: [{ name: 'warm' }],
+  look: { effects: [{ kind: 'custom.f0', enabled: true, params: { amount: { mode: 'Static', value: 20 } } }, { kind: 'lut', enabled: true, params: {}, asset: { lut: 0 } }] },
+}
+const cube = writeCube(2, (r, g, b) => [r, g * 0.9, b * 0.8])
+
+const dirs: string[] = []
+function lib(trash = vi.fn(async (p: string) => rmSync(p, { recursive: true }))) {
+  const root = mkdtempSync(join(tmpdir(), 'lmcut-library-'))
+  dirs.push(root)
+  return { root, trash, library: new FilterLibrary(root, { trash, now: () => new Date('2026-02-02T00:00:00Z') }) }
+}
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+
+describe('FilterLibrary', () => {
+  it('saves a look with its filter and LUT, lists it, and reads every part back', async () => {
+    const { library } = lib()
+    const entry = await library.save(lookDraft, [cube])
+    const listed = await library.list()
+    expect(listed.unreadable).toBe(0)
+    expect(listed.entries.map((e) => e.entry.entry_id)).toEqual([entry.entry_id])
+    const back = await library.read(entry.entry_id)
+    expect(back.entry.look?.effects[1]?.asset).toEqual({ lut: 0 })
+    expect(back.luts).toEqual([cube])
+  })
+
+  it('skips an entry edited outside the app and refuses to read it', async () => {
+    const { root, library } = lib()
+    const entry = await library.save(filterDraft, [])
+    const file = join(root, entry.entry_id, 'entry.json')
+    const v = JSON.parse(readFileSync(file, 'utf8'))
+    v.look = { effects: [{ kind: 'audio.denoise', enabled: true, params: {} }] }
+    writeFileSync(file, JSON.stringify(v))
+    expect(await library.list()).toEqual({ entries: [], unreadable: 1 })
+    await expect(library.read(entry.entry_id)).rejects.toThrow(/filter entry holds one filter/)
+  })
+
+  it('refuses a linked entry folder and a linked file, and ids that are not uuids', async () => {
+    const { root, library } = lib()
+    const real = await library.save(filterDraft, [])
+    const linked = '00000000-0000-4000-8000-00000000000a'
+    symlinkSync(join(root, real.entry_id), join(root, linked))
+    await expect(library.read(linked)).rejects.toThrow(/not a folder/)
+    const other = await library.save(filterDraft, [])
+    rmSync(join(root, other.entry_id, 'entry.json'))
+    symlinkSync(join(root, real.entry_id, 'entry.json'), join(root, other.entry_id, 'entry.json'))
+    await expect(library.read(other.entry_id)).rejects.toThrow()
+    await expect(library.read('../etc')).rejects.toThrow(/no library entry/)
+    expect((await library.list()).entries.map((e) => e.entry.entry_id)).toEqual([real.entry_id])
+  })
+
+  it('refuses a save past the entry cap, writing nothing', async () => {
+    const { root, library } = lib()
+    for (let i = 0; i < LIBRARY_ENTRIES_MAX; i++) mkdirSync(join(root, `00000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`))
+    await expect(library.save(filterDraft, [])).rejects.toThrow(/at most 500 entries/)
+  })
+
+  it('refuses a draft whose look names a filter or LUT it does not carry', async () => {
+    const { library } = lib()
+    await expect(library.save({ ...lookDraft, filters: {} }, [cube])).rejects.toThrow(/does not hold/)
+    await expect(library.save(lookDraft, [])).rejects.toThrow(/needs its table/)
+  })
+
+  it('moves a deleted entry to the trash', async () => {
+    const { root, library, trash } = lib()
+    const entry = await library.save(filterDraft, [])
+    await library.remove(entry.entry_id)
+    expect(trash).toHaveBeenCalledWith(join(root, entry.entry_id))
+    expect((await library.list()).entries).toEqual([])
+  })
+})

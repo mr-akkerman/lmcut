@@ -146,7 +146,7 @@ export function applyRemoveEffect(p: Project, layerId: Uuid, effectId: Uuid): vo
 /** The mask `patch` makes of `e`'s, checked whole before anything is written:
  *  an audio effect takes none, a new mask names its shape, and every value of
  *  every field sits in its range. */
-function mergedMask(e: Effect, patch: EffectMaskPatch): EffectMask {
+export function mergedMask(e: Pick<Effect, "kind" | "mask">, patch: EffectMaskPatch): EffectMask {
   if (e.kind.startsWith('audio.')) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: 'an audio effect takes no mask' })
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: 'mask must be an object' })
   // A patch sets values; keys go through the `effects[<id>].mask.<field>`

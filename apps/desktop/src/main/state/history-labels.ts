@@ -85,6 +85,10 @@ export const HISTORY_SUMMARY = {
   filterCreate: { key: 'history.filter.create', text: 'Added filter' },
   filterUpdate: { key: 'history.filter.update', text: 'Updated filter' },
   filterDelete: { key: 'history.filter.delete', text: 'Removed filter' },
+  lookSave: { key: 'history.look.save', text: 'Saved look' },
+  lookApply: { key: 'history.look.apply', text: 'Applied look' },
+  lookDelete: { key: 'history.look.delete', text: 'Removed look' },
+  libraryUse: { key: 'history.look.libraryUse', text: 'Added from library' },
 
   transitionAdd: { key: 'history.transition.add', text: 'Added transition' },
   transitionUpdate: { key: 'history.transition.update', text: 'Updated transition' },

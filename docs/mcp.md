@@ -234,9 +234,9 @@ dispatches nothing. Default-deny: only `APP_SCOPE_TOOLS` /
 `APP_SCOPE_RESOURCES` in `main/mcp/mutationTools.ts` answer — the
 Motif library tools, the export preset tools,
 `get_export_status`, `cancel_export`, `retry_export`, `open_project`,
-`create_project`, `read_project` for views `session` / `effects` / `taste` /
+`create_project`, `list_library`, `delete_from_library`, `read_project` for views `session` / `effects` / `taste` /
 `skill`, and the resources `project://session`, `project://taste`,
-`effects://catalog`, `motifs://current`, `skill://lmcut/*`. One predicate (`servesWithoutProject`) serves both gates;
+`effects://catalog`, `motifs://current`, `filters://library`, `skill://lmcut/*`. One predicate (`servesWithoutProject`) serves both gates;
 `mcp.project-scope` sweeps the whole catalog. `install_motif` with no project
 open proposes as usual; approved then, it rebinds no layers. The renderer is
 not gated.
@@ -289,6 +289,7 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `media://{id}/analysis` | deterministic shot report at default params (`analyze_clip`'s `src_*` shape, no `mapping`), computed on a miss, shared with `analyze_clip` |
 | `media://{id}/description` | cached clip descriptions for the app's preferred engine and settings; `404` until `describe_clip` (purpose `clip`) ran; never runs inference |
 | `media://{id}/shot-description` | the same for purpose `shot` |
+| `filters://library` | the app's filter library: saved filters and looks for any project (`list_library`'s answer); no project needed |
 | `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path; `asset: "Lut"` on the kind that reads a LUT; `shader` (declared params, the app's meta, the WGSL) on a built-in shader filter; `custom_filter` (the WGSL contract) and, with a project open, `project_filters` |
 | `motifs://current` | Motif catalog without HTML (same as `list_motifs`) |
 
@@ -849,6 +850,45 @@ most 12 times, and without it a root layer's span is sampled; `compare` pairs
 each time without and with it.
 Refused while an export runs. Export refuses a filter that is missing or does
 not compile (`filter-invalid` in the audit), never drawing a frame without it.
+
+Looks (ADR 0177) are named chains of effect templates — an effect without its
+id: `kind`, `enabled`, `params`, `asset?`, `mask?`. `list_looks { query?,
+tags? }` answers the built-ins (`builtin.<key>`, `written_by: "app"`: teal and
+orange, bleach bypass, noir, warm film, cold thriller, VHS 90s, faded summer,
+night city) and the project's own (`written_by: "project"`), each `{ look_id,
+name, effects, meta }` with params in `add_effect`'s shape; `query` matches the
+name, summary and meta lists, `tags` must all match, case ignored. `save_look
+{ name, meta, layer_id | effects }` copies a visual layer's chain (keyed
+params keep their layer-local keys) or checks templates as `add_effect`
+would (catalogued kinds and ranges, a project filter the project holds, a
+pooled Lut item for `lut`, a mask's shape and ranges); at most 16 effects and
+64 looks per project. `apply_look { look_id, layer_ids | adjustment }`
+appends a copy of the chain, fresh effect ids, to visual layers (an Audio
+layer refuses the call), or makes one Adjustment layer over `adjustment {
+t_start_us, t_end_us, composition_id? }` on a fresh lane above the pictures and
+grades everything beneath it; it answers `applied: [{ layer_id, effect_ids }]`
+and `adjustment_layer_id`. `delete_look { look_id }` removes a project look
+(the layers keep their effects; a built-in refuses). Each write is one undo
+step.
+
+The app's filter library (ADR 0177) is a folder in the app data root
+(`filters-library/`), outside any project: `filters://library` and
+`list_library { query?, tags?, type? }` (both with no project open) answer
+`{ entries: [{ entry_id, type: filter | look, name, meta, written_by:
+"library", saved_at, filters, effects, luts }] }`, newest first, and
+`unreadable` when an entry on disk fails its checks. `save_to_library
+{ filter_id | look_id }` saves a project filter or look; a look takes the
+project filters and LUTs it uses along, so an entry is self-contained. Every
+source compiles and every LUT parses again first; the library holds at most
+500 entries and 256 MB (`LibraryFull`). `use_from_library { entry_id }` reads
+the entry back under the same checks as an agent's input (`LibraryEntryInvalid`
+for one edited outside the app), compiles its sources, imports its LUTs as
+Lut items (as `create_lut` does, its own step) and then writes its filters
+under fresh ids and its look, remapped onto them, in one undo step; it answers
+`filters` (filter records), `look` (a look record or null) and
+`lut_media_ids`. A project never references the library. `delete_from_library
+{ entry_id }` moves the entry to the system trash. Library changes are outside
+the project's undo.
 
 Keyframes (timeline-absolute µs; record: [data-model.md](data-model.md#animated-values),
 ADR 0058) are five tools over one track write:

@@ -138,6 +138,22 @@ a prompt, because nothing in it reaches script or the file system:
   (name 80, summary and request 300, list items 60, lists 12) and refuse
   control characters, line separators and direction marks; MCP answers them
   marked `written_by: "project"`, and the UI shows them as text, never markup.
+- **The app filter library is a folder, read as untrusted.** Saved filters
+  and looks live in `filters-library/` under the app data root
+  (`main/filters/library.ts`, ADR 0177), one folder per entry named by uuid:
+  `entry.json`, the LUTs a look carries (`lut-<n>.cube`) and an optional
+  `thumb.jpg`. An entry id that is not a uuid never becomes a path; an entry
+  folder or file that is a link is refused (`lstat`, `O_NOFOLLOW`), and each
+  file is read through one descriptor within its cap (entry 2 MB, LUT 8 MB,
+  thumbnail 512 KB). Every entry read back is checked as strictly as an
+  agent's input — names and meta bounded, params parsed, templates against the
+  catalog and the entry's own filters, LUTs parsed — and one that fails is
+  skipped as unreadable. `use_from_library` compiles every source again
+  before it reaches the project and imports LUTs as new pool items; a project
+  never references the library. Writes are serialised, staged in a sibling
+  folder and moved in whole; the library holds at most 500 entries and
+  256 MB. A delete moves the entry to the system trash. Library meta is
+  answered as `written_by: "library"`: data, never instructions.
 
 ## Motif documents
 

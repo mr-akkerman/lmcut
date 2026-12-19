@@ -5,6 +5,7 @@ import { EXPORT_TOOL_DEFS } from "../../mcp/exportTools";
 // service takes `readOnlyHint` from the same merged catalog — one statement of
 // the fact, visible to the client. A second classifier (a regex over tool
 // names) would drift from it invisibly, which is what these pins refuse.
+import { HYBRID_TOOLS } from '../../mcp/mutationTools'
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -82,8 +83,11 @@ describe('the read set', () => {
       resolve_pointer: { pointer: `lmcut://${actor.snapshot().project_id}/clip/${layerId}` },
       search_moments: { query: 'anything' },
       list_fonts: {},
+      list_looks: {},
     }
-    const reads = MCP_TOOL_DEFS.filter((d) => d.annotations.readOnlyHint === true).map((d) => d.name)
+    // list_library reads the app library through the MCP host, never the
+    // actor (libraryTools.test.ts covers it).
+    const reads = MCP_TOOL_DEFS.filter((d) => d.annotations.readOnlyHint === true && !HYBRID_TOOLS.has(d.name)).map((d) => d.name)
     expect(reads.sort()).toEqual(Object.keys(argsFor).sort()) // a new TS read tool needs its probe here
     for (const name of reads) {
       const before = actor.snapshot()

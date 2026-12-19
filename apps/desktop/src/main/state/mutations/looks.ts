@@ -1,0 +1,39 @@
+// A project's looks (ADR 0177): save, delete, and apply one as effects on
+// layers. Templates are checked by the caller (`main/filters/lookDefinition.ts`)
+// against the project before a recipe runs.
+import type { Effect, EffectTemplate, Look, Project, Uuid } from '../model'
+import type { IdGen } from '../ids'
+import { CommandFailure } from '../errors'
+import { checkLayerEditable } from './helpers'
+
+export function applySaveLook(d: Project, id: string, look: Look): void {
+  d.looks[id] = JSON.parse(JSON.stringify(look)) as Look
+}
+
+export function applyDeleteLook(d: Project, id: string): void {
+  delete d.looks[id]
+}
+
+/** Appends a copy of `templates` to each layer's chain, in order, each effect
+ *  with a fresh id; returns the ids by layer. A layer that takes no picture
+ *  effects (Audio) refuses the whole call. */
+export function applyApplyLook(d: Project, idGen: IdGen, layerIds: readonly Uuid[], templates: readonly EffectTemplate[]): Array<{ layer_id: Uuid; effect_ids: Uuid[] }> {
+  // Every layer is checked before any is written, so a refusal leaves the
+  // project as it was.
+  const layers = layerIds.map((id) => {
+    const { layer } = checkLayerEditable(d, id)
+    if (layer.params.kind === 'Audio') throw new CommandFailure({ error: 'EffectKindNotApplicable', kind: templates[0]?.kind ?? 'look', layer_kind: 'Audio' })
+    return layer
+  })
+  return layers.map((layer) => {
+    const ids: Uuid[] = []
+    for (const t of templates) {
+      const id = idGen()
+      const copy = JSON.parse(JSON.stringify(t)) as EffectTemplate
+      const effect: Effect = { id, ...copy }
+      layer.effects.push(effect)
+      ids.push(id)
+    }
+    return { layer_id: layer.id, effect_ids: ids }
+  })
+}

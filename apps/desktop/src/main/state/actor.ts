@@ -48,13 +48,17 @@ import { applyAttachMarker, applyDetachMarker, applyUpdateMarker, applyRemoveMar
 import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/tracks'
 import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectMaskPatch, type EffectPatch } from './mutations/effects'
 import { applyCreateFilter, applyDeleteFilter, applyUpdateFilter, filterUses } from './mutations/filters'
+import { applyApplyLook, applySaveLook, applyDeleteLook } from './mutations/looks'
+import { projectPartsOfEntry } from '../filters/libraryProject'
+import type { LibraryEntry } from '../filters/library'
+import { LOOKS_MAX, LOOK_EFFECTS_MAX, allLooks, lookById, metaMatches, resolveLookTemplates, templatesOfChain, type LookTemplateArg } from '../filters/lookDefinition'
 import { customFilterId } from '../../shared/filters/contract'
 import { FILTERS_MAX } from './schema6Shapes'
 import { applyAddTransition, applyRemoveTransition, applyUpdateTransition, type TransitionBounce } from './mutations/transitions'
 import { videoClipParams, audioParams, imageOverlayParams, mediaExtent, applySeparateAudio, mediaItemTemplate,
   applySetMediaDerivatives, applySetMediaWorkspacePaths, applySetMediaHash, applySetMediaRotation, referencingLayers, assetReferences,
   type MediaDerivativesPatch, type WorkspacePaths } from './mutations/media'
-import type { CustomFilter, MediaItem } from './model'
+import type { CustomFilter, EffectTemplate, FilterMeta, MediaItem } from './model'
 import { applyParamsPatch, applyUpdateLayerParams, applyUpdateLayerParamTrack, type LayerParamsPatch } from './mutations/params'
 import { applySetScaleLinked, copyTrackFreshIds, enforceScaleLinkInvariant, transformOf } from './mutations/scaleLink'
 import { MotifCatalog, type Manifest } from '../../shared/motifs/catalog'
@@ -68,7 +72,7 @@ import { upsertKeyframe, removeKeyframe, retimeKeyframe, setSegmentEasing, setAu
 import { resolvePointer } from './pointerResolve'
 import { momentsRecord, type SearchArgs } from '../search/momentsRecord'
 import { projectTexts } from '../search/projectMoments'
-import { MCP_RESULT_READERS, filterRecord, adjusted, committedTrackResult, keyframeByIdResult, linkRecord, markerRecord, newLayerIds, paramTrackResult, setKeyframeResult, splitSiblings, toolRecord, type ResultCtx } from './mcp-results'
+import { MCP_RESULT_READERS, filterRecord, lookRecord, adjusted, committedTrackResult, keyframeByIdResult, linkRecord, markerRecord, newLayerIds, paramTrackResult, setKeyframeResult, splitSiblings, toolRecord, type ResultCtx } from './mcp-results'
 import { readLayerTrack, parseEffectParamKey } from './mutations/params'
 import { effectsCatalogView } from '../../shared/effects/catalogView'
 import { applySetPosition, applyTranslatePath, applyTranslatePosition } from './mutations/position'
@@ -251,6 +255,10 @@ export interface ActorHandle {
   /** Everything the call records is stamped with the agent `client` names
    *  (normalized; the fallback when absent), never the instance actor. */
   mcpCall(name: string, argsJson: string, client?: string): McpCallResult
+  /** `use_from_library`'s write (ADR 0177): an entry's filters under fresh ids
+   *  and its look, remapped onto the LUTs the host imported (`lutMedia`, entry
+   *  order), in one recorded step. The host compiled every source first. */
+  importLibraryEntry(entry: LibraryEntry, lutMedia: readonly string[], client?: string): McpCallResult
   /** Where an agent's recorded entries read their work session from (ADR
    *  0166): the host's activity service attaches itself here. */
   attributeAgentSessions(source: () => string | null): void
@@ -2108,6 +2116,33 @@ export function createActor(opts: ActorOptions): ActorHandle {
   function mcpCall(name: string, argsJson: string, client?: string): McpCallResult {
     return recordingAs(mcpActor(client), () => mcpCallAsAgent(name, argsJson))
   }
+  function importLibraryEntry(entry: LibraryEntry, lutMedia: readonly string[], client?: string): McpCallResult {
+    return recordingAs(mcpActor(client), () => {
+      try {
+        const snap = current()
+        const parts = projectPartsOfEntry(entry, lutMedia, idGen)
+        if (Object.keys(snap.filters).length + parts.filters.length > FILTERS_MAX) throw new McpArgError(`the project would hold more than ${FILTERS_MAX} filters — delete_filter some it no longer uses`, 'entry_id')
+        if (parts.look && Object.keys(snap.looks).length >= LOOKS_MAX) throw new McpArgError(`a project holds at most ${LOOKS_MAX} looks — delete_look one it no longer uses`, 'entry_id')
+        for (const id of lutMedia) if (snap.media_pool[id]?.kind !== 'Lut') throw new McpArgError(`media ${id} is not a Lut item of this project`, 'entry_id')
+        const lookId = parts.look ? idGen() : null
+        commit(HISTORY_SUMMARY.libraryUse, [], { kind: 'Coarse' }, (d) => {
+          for (const f of parts.filters) applyCreateFilter(d, f.id, f.filter)
+          if (lookId !== null) applySaveLook(d, lookId, parts.look!)
+        })
+        const after = current()
+        return { ok: true, result: toolRecord({
+          entry_id: entry.entry_id,
+          filters: parts.filters.map((f) => filterRecord(after, f.id)),
+          look: lookId !== null ? lookRecord(lookId, after.looks[lookId]!, 'project') : null,
+          lut_media_ids: [...lutMedia],
+        }) }
+      } catch (e) {
+        if (e instanceof McpArgError) return { ok: false, error: e.toJson() }
+        if (e instanceof CommandFailure) return { ok: false, error: mapCommandError(e.err, 'use_from_library') }
+        throw e
+      }
+    })
+  }
   /** A keyframe tool's track write. On a linked layer a scale track is the
    *  linked Scale (CONTEXT): the other axis takes a fresh-id copy in the same
    *  commit, the UI fan-out's rule (`renderer/keyframe/fanOut.ts`), so the link
@@ -2183,6 +2218,56 @@ export function createActor(opts: ActorOptions): ActorHandle {
           const hosts = [...new Set(uses.effects.map((u) => u.layer))]
           commit(HISTORY_SUMMARY.filterDelete, hosts.map((l) => ({ kind: 'Layer' as const, id: l })), { kind: 'Coarse' }, (d) => applyDeleteFilter(d, p.filter_id, used))
           return { ok: true, result: toolRecord({ filter_id: p.filter_id, deleted: true, removed_effects: uses.effects.map((u) => ({ layer_id: u.layer, effect_id: u.effect })), removed_from_looks: uses.looks }) }
+        }
+        // A project's looks (ADR 0177).
+        case 'save_look': {
+          const p = mcpDef('save_look').parseDedicated!(a) as { name: string; meta: FilterMeta; layer_id?: Uuid; effects?: LookTemplateArg[] }
+          const snap = current()
+          if (Object.keys(snap.looks).length >= LOOKS_MAX) throw new McpArgError(`a project holds at most ${LOOKS_MAX} looks — delete_look one it no longer uses`, 'name')
+          let effects: EffectTemplate[]
+          if (p.layer_id !== undefined) {
+            const hit = locateLayer(snap, p.layer_id)
+            if (!hit) throw new CommandFailure({ error: 'LayerNotFound', layer: p.layer_id })
+            if (hit.layer.params.kind === 'Audio') throw new McpArgError('save_look copies picture effects; an Audio layer has none', 'layer_id')
+            if (hit.layer.effects.length === 0) throw new McpArgError(`layer ${p.layer_id} has no effects to save`, 'layer_id')
+            if (hit.layer.effects.length > LOOK_EFFECTS_MAX) throw new McpArgError(`a look holds at most ${LOOK_EFFECTS_MAX} effects; layer ${p.layer_id} has ${hit.layer.effects.length}`, 'layer_id')
+            effects = templatesOfChain(hit.layer.effects)
+          } else effects = resolveLookTemplates(snap, p.effects!)
+          const id = idGen()
+          commit(HISTORY_SUMMARY.lookSave, [], { kind: 'Coarse' }, (d) => applySaveLook(d, id, { name: p.name, effects, meta: { ...p.meta, created_at: clock() } }))
+          return { ok: true, result: toolRecord(lookRecord(id, current().looks[id]!, 'project')) }
+        }
+        case 'apply_look': {
+          const p = mcpDef('apply_look').parseDedicated!(a) as { look_id: string; layer_ids?: Uuid[]; adjustment?: { t_start_us: number; t_end_us: number; composition_id: Uuid | null } }
+          const snap = current()
+          const found = lookById(snap, p.look_id)
+          if (!found) throw new McpArgError(`unknown look '${p.look_id}' — list_looks names them`, 'look_id')
+          const templates = found.look.effects
+          if (p.layer_ids) {
+            const applied = commit(HISTORY_SUMMARY.lookApply, layerRefs(p.layer_ids), { kind: 'Coarse' }, (d) => applyApplyLook(d, idGen, p.layer_ids!, templates))
+            return { ok: true, result: toolRecord({ look_id: p.look_id, applied }) }
+          }
+          const adj = p.adjustment!
+          const scope = scopeComposition(snap, adj.composition_id)
+          const plan = planAddLayer({ at: 'adjustment', track: null, t_start_us: adj.t_start_us, t_end_us: adj.t_end_us, label: found.look.name.slice(0, 80), transform: null, content: { kind: 'adjustment' } }, snap, scope, adj.composition_id)
+          const r = commit(HISTORY_SUMMARY.lookApply, (x: { layer: Uuid }) => layerRefs([x.layer]), { kind: 'Coarse' }, (d) => {
+            const track = applyAddTrack(d, idGen, null, topPictureLane(scopeComposition(d, scope.id)) + 1, scope.id)
+            const layer = applyAddLayer(d, idGen, track, plan.params!, plan.t0, plan.t1!)
+            if (plan.label !== null) requireLayer(d, layer).layer.label = plan.label
+            return { layer, applied: applyApplyLook(d, idGen, [layer], templates) }
+          })
+          return { ok: true, result: toolRecord({ look_id: p.look_id, applied: r.applied, adjustment_layer_id: r.layer }) }
+        }
+        case 'list_looks': {
+          const p = mcpDef('list_looks').parseDedicated!(a) as { query?: string; tags?: string[] }
+          const looks = allLooks(current()).filter((x) => metaMatches(x.look.name, x.look.meta as unknown as Parameters<typeof metaMatches>[1], p.query, p.tags))
+          return { ok: true, result: toolRecord({ looks: looks.map((x) => lookRecord(x.look_id, x.look, x.written_by)) }) }
+        }
+        case 'delete_look': {
+          const p = mcpDef('delete_look').parseDedicated!(a) as { look_id: string }
+          if (!Object.hasOwn(current().looks, p.look_id)) throw new McpArgError(`unknown look '${p.look_id}' — list_looks names the project's`, 'look_id')
+          commit(HISTORY_SUMMARY.lookDelete, [], { kind: 'Coarse' }, (d) => applyDeleteLook(d, p.look_id))
+          return { ok: true, result: toolRecord({ look_id: p.look_id, deleted: true }) }
         }
         case 'add_layers': {
           const p = mcpDef('add_layers').parseDedicated!(a) as { composition_id: Uuid | null; layers: AddLayerSpec[] }
@@ -2597,6 +2682,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
     dispatch,
     command,
     mcpCall,
+    importLibraryEntry,
     attributeAgentSessions: (source) => { agentSession = source },
     replaceState,
     subscribe(cb) { subs.add(cb); return () => subs.delete(cb) },

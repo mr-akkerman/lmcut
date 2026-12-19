@@ -33,6 +33,8 @@ const EXPECTED_TOOL_NAMES = new Set<string>([
   'create_tacks', 'update_tack', 'delete_tacks', 'update_brief', 'resolve_pointer', 'list_fonts', 'search_moments', 'check_composition', 'restyle_to_taste',
   'apply_subtitles', 'auto_split_by_shot', 'remove_pauses', 'create_lut', 'match_look',
   'create_filter', 'update_filter', 'delete_filter',
+  'save_look', 'apply_look', 'list_looks', 'delete_look',
+  'save_to_library', 'list_library', 'use_from_library', 'delete_from_library',
 ])
 
 describe('MCP tool table projections', () => {
@@ -64,7 +66,7 @@ describe('MCP tool table projections', () => {
 
   it('dedicated-exec defs have no parseArgs', () => {
     const dedicated = MCP_TOOL_DEFS.filter((d) => d.exec === 'dedicated')
-    expect(dedicated.length).toBe(36)
+    expect(dedicated.length).toBe(44)
     for (const d of dedicated) {
       expect(d.parseArgs, `${d.name} should not have parseArgs`).toBeUndefined()
     }

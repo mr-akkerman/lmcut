@@ -10,6 +10,12 @@ export type LutFileRead = { ok: true; lut: CubeLut } | { ok: false; message: str
 /** The file at `path` parsed as a `.cube`, or why not. A device, a FIFO, a
  *  file over 8 MB or one that grows while it is read is refused unread. */
 export async function readLutPath(path: string): Promise<LutFileRead> {
+  const r = await readCubeFile(path)
+  return r.ok ? { ok: true, lut: r.lut } : r
+}
+
+/** `readLutPath`, with the file's text beside its table. */
+async function readCubeFile(path: string): Promise<{ ok: true; lut: CubeLut; text: string } | { ok: false; message: string }> {
   const { open } = await import('node:fs/promises')
   const { constants } = await import('node:fs')
   // Non-blocking, so opening a FIFO returns at once and is refused below.
@@ -27,8 +33,9 @@ export async function readLutPath(path: string): Promise<LutFileRead> {
       got += bytesRead
       if (got === buf.length) return { ok: false, message: 'the LUT file changed while it was read' }
     }
-    const parsed = parseCube(buf.subarray(0, got).toString('utf8'))
-    return parsed.ok ? parsed : { ok: false, message: `not a usable .cube LUT (${parsed.message})` }
+    const text = buf.subarray(0, got).toString('utf8')
+    const parsed = parseCube(text)
+    return parsed.ok ? { ok: true, lut: parsed.lut, text } : { ok: false, message: `not a usable .cube LUT (${parsed.message})` }
   } finally {
     await fh.close()
   }
@@ -54,6 +61,24 @@ export async function readPooledLut(
     if (settle && (await settle(item)) !== 'present') return null
     const read = await readLutPath(item.path_abs)
     return read.ok ? read.lut : null
+  } catch {
+    return null
+  }
+}
+
+/** The text of Lut item `mediaId`'s file, as `readPooledLut` reads it (the
+ *  pool's path, a file that still parses), for the library to carry; null
+ *  when there is none. */
+export async function readPooledLutText(
+  project: Pick<Project, 'media_pool'> | null, mediaId: string,
+  settle?: (item: MediaItem) => Promise<string>,
+): Promise<string | null> {
+  const item = project && Object.hasOwn(project.media_pool, mediaId) ? project.media_pool[mediaId] : undefined
+  if (!item || item.kind !== 'Lut') return null
+  try {
+    if (settle && (await settle(item)) !== 'present') return null
+    const read = await readCubeFile(item.path_abs)
+    return read.ok ? read.text : null
   } catch {
     return null
   }

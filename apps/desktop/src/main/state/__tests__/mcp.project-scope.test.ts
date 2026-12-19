@@ -34,6 +34,8 @@ const PINNED_APP_SCOPE = [
   'get_export_status', 'cancel_export', 'retry_export',
   'list_motifs', 'read_motif', 'open_motif_draft', 'update_motif_files', 'export_motif', 'delete_motif', 'install_motif', 'preview_motif',
   'open_project', 'create_project',
+  // The app filter library (ADR 0177) is not a project's.
+  'list_library', 'delete_from_library',
 ]
 
 /** A production-shaped host over an in-memory filesystem: nothing is open. */

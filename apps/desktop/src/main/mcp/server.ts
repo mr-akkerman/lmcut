@@ -33,13 +33,16 @@ import {
 import type { CaptureArgs } from '../motif/captureQueue.js'
 import { MotifError } from '../../shared/motifs/errors.js'
 import type { MotifFramePriority } from '../../shared/motifs/frameTransport.js'
-import { APP_SCOPE_RESOURCES, HYBRID_TOOLS, routeMcpTool, servesWithoutProject } from './mutationTools.js'
+import { APP_SCOPE_RESOURCES, HYBRID_TOOLS, LIBRARY_TOOLS, routeMcpTool, servesWithoutProject } from './mutationTools.js'
+import { lutFileStem } from '../luts/createLut.js'
 import { canonicalizeProps, MotifPropError, type Manifest } from '../../shared/motifs/catalog.js'
 import { mediaPropProblem } from '../../shared/motifs/mediaProp.js'
 import { agentMotifRow, shapeMotifMcpResult } from './motifResult.js'
 import { composeMotifSheet } from './motifSheet.js'
 import { runHybrid } from '../state/hybrids.js'
 import { captureImportSession } from '../state/mediaImport.js'
+import { libraryListing, runLibraryTool, type LibraryToolHost } from './libraryTools.js'
+import { readPooledLutText } from '../luts/lutFile.js'
 import { CLIP_SLICE_TOOLS, HEARD_SLICE_TOOLS, resolveClipSliceArgs, resolveHeardSliceArgs, resolvePauseComputeArgs, TWO_SLICE_TOOLS, resolveTwoSliceArgs } from '../state/clip-slice-forward.js'
 import { resolvePauseSubject } from '../state/pauseSubject.js'
 import { sourceSignature } from '../state/mutations/textCorrection.js'
@@ -689,6 +692,12 @@ async function dispatchTool(
       }
       return r.result as unknown as ServerResult
     }
+    // The app filter library (ADR 0177): a folder beside the app; only the
+    // writes into it or into the project wait out an export.
+    if (LIBRARY_TOOLS.has(name)) {
+      if (name === 'save_to_library' || name === 'use_from_library') tsHost.exportJobs?.assertWritable()
+      return runLibraryTool(name, args, libraryHost(tsHost, client))
+    }
     if (route === 'hybrid') {
       tsHost.exportJobs?.assertWritable()
       const refused = await refuseBadArgs(backend, name, args)
@@ -983,6 +992,10 @@ export async function handleReadResource(
       // With a project open, its own filters are kinds too (ADR 0174).
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(effectsCatalogView(noProjectOpen(tsHost) ? undefined : tsHost.actor.snapshot().filters), null, 2) }] } as unknown as ServerResult
     }
+    if (uri === 'filters://library') {
+      const listing = tsHost.filterLibrary ? await libraryListing(tsHost.filterLibrary) : { entries: [] }
+      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(listing, null, 2) }] } as unknown as ServerResult
+    }
     if (uri === 'motifs://current') {
       const raw = tsHost.motifTool('list_motifs', {}) as Array<Record<string, unknown>>
       const list = raw.map(agentMotifRow)
@@ -1127,6 +1140,29 @@ function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: st
   const foreign = (c.without as string[]).filter((id) => !own.has(id))
   if (foreign.length) throw new ExportJobError('invalid_params', `compare.without names effects that are not on layer ${layer.id}: ${foreign.join(', ')}`)
   return { layer_id: layer.id, effect_ids: [...new Set(c.without as string[])] }
+}
+
+/** What the library tools need of the host (`libraryTools.ts`). */
+function libraryHost(tsHost: TsActorHost, client?: string): LibraryToolHost {
+  const by = mcpActor(client)
+  return {
+    library: tsHost.filterLibrary ?? null,
+    snapshot: () => (noProjectOpen(tsHost) ? null : tsHost.actor.snapshot()),
+    compile: (source, params) => filterCompileRefusal(source, params),
+    lutText: (id) => readPooledLutText(tsHost.actor.snapshot(), id, (item) => tsHost.poolFiles.settle(item)),
+    importLut: async (file, text) => (await tsHost.mediaImporter.importGenerated(`${lutFileStem(file.replace(/\.cube$/i, ''))}.cube`, text, { by })).mediaId,
+    stillCurrent: () => {
+      const session = captureImportSession(tsHost.hybridDeps)
+      return () => {
+        const changed = () => new ExportJobError('project_changed', 'use_from_library: the project was closed or replaced meanwhile; nothing more was written')
+        try { session() } catch { throw changed() }
+        if (tsHost.openedProject?.() === null || tsHost.projectOperationPending?.()) throw changed()
+        tsHost.exportJobs?.assertWritable()
+      }
+    },
+    importEntry: (entry, luts) => tsHost.actor.importLibraryEntry(entry, luts, client),
+    refusal: (e) => historyLockedRefusal(e, tsHost),
+  }
 }
 
 /** The refusal for a filter source that does not compile, with each error's

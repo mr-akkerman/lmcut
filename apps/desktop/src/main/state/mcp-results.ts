@@ -21,7 +21,7 @@ import { MASK_FIELDS } from '../../shared/effects/mask'
 import { filterStoredSpecs } from '../../shared/filters/contract'
 import type { LutMeta } from '../../shared/look/cube'
 import { readFontMeta, type MediaFontMetadata } from '../../shared/pooledFont'
-import type { Composition, Layer, Project, Uuid } from './model'
+import type { Composition, Layer, Look, Project, Uuid } from './model'
 import { stitchIdOf } from './mutations/stitch'
 import { eachLayer, videoDisplaySize } from './model'
 import type { HistoryOpRef, HistoryStatus } from './history'
@@ -152,6 +152,21 @@ export function filterRecord(p: Project, id: string): Record<string, unknown> | 
   return {
     filter_id: id, kind: `custom.${id}`, name: f.name, category: f.category, revision: f.revision,
     params: f.params, stored_params: filterStoredSpecs(f.params), meta: f.meta, written_by: 'project',
+  }
+}
+
+/** A look as MCP answers it (ADR 0177): its templates in add_effect's shape
+ *  (a static param its number, a keyed one its track), meta marked with who
+ *  wrote it. */
+export function lookRecord(lookId: string, look: Look, writtenBy: 'app' | 'project'): Record<string, unknown> {
+  return {
+    look_id: lookId, name: look.name, written_by: writtenBy, meta: look.meta,
+    effects: look.effects.map((t) => ({
+      kind: t.kind, enabled: t.enabled,
+      params: Object.fromEntries(Object.entries(t.params).map(([k, v]) => [k, v.mode === 'Static' ? v.value : v])),
+      ...(t.asset ? { asset: t.asset } : {}),
+      ...(t.mask ? { mask: t.mask } : {}),
+    })),
   }
 }
 

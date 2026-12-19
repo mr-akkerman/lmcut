@@ -117,6 +117,9 @@ export interface TsActorHostDeps {
    *  Optional → guard in runMotif throws if absent. Tests that don't exercise
    *  motif tools omit this so they don't need a real temp-dir store. */
   motifStore?: UserMotifStore
+  /** The app's filter library (ADR 0177). Optional → its MCP tools answer
+   *  that it is unavailable (tests). */
+  filterLibrary?: import('../filters/library').FilterLibrary
   /** Built-in Motifs ({id, manifest, html}), loaded once at boot from the
    *  relocated served assets. Empty in tests that don't exercise built-ins.
    *  Optional — defaults to [] when absent. */
@@ -220,6 +223,7 @@ export interface TsActorHost {
   /** The host's one importer: the renderer's and every agent's imports of the
    *  same file join through it (server.ts passes the agent as `by`). */
   mediaImporter: MediaImporter
+  filterLibrary?: import('../filters/library').FilterLibrary
   /** What the disk holds for each pool item, as the summary shows it.
    *  Readers of a source's bytes settle it first (ADR 0153); a change found
    *  by a refresh, recheck or settle republishes. */
@@ -1150,6 +1154,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     mcpCall,
     hybridDeps,
     mediaImporter,
+    filterLibrary: deps.filterLibrary,
     poolFiles,
     motifTool: runMotif,
     refreshMotifCatalog,

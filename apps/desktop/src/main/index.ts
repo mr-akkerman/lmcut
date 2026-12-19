@@ -43,6 +43,7 @@ import { setMotifMediaSource } from './motif/mediaProps.js'
 import { rasterizeSvg } from './svgRaster.js'
 import { MotifCaptureService, parseMotifCaptureControl, parseMotifCaptureRequest, parseMotifPresence } from './motif/captureService.js'
 import { UserMotifStore } from './motif/store.js'
+import { FilterLibrary } from './filters/library.js'
 import { PackageRevisions } from './motif/packageRevisions.js'
 import { MotifFrameStore } from './motif/frameStore.js'
 import { createMotifConsumers } from './motif/consumers.js'
@@ -1153,6 +1154,7 @@ app.whenReady().then(async () => {
     emitLog: (entry) => { void backend!.invoke('log_emit', JSON.stringify({ input: entry })) },
     listMotifs: () => backend!.invoke('list_motifs', '{}'),
     motifStore,
+    filterLibrary: new FilterLibrary(path.join(dataRoot.dataRoot, 'filters-library'), { trash: (p) => shell.trashItem(p) }),
     motifBuiltins,
     appSettings,
     viewState,

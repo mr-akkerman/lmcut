@@ -71,8 +71,11 @@ const PROPERTY_DESCRIPTION_CAP = 260
  *  Task 21.12 raised it to 170,000 B: an effect's `mask` on add_effect and
  *  update_effect (eight typed fields in each schema, about 1,300 B after the
  *  prose was cut to one shared line) and the mask field path in the five
- *  keyframe tools' `param_key` schema (about 350 B). */
-const CATALOG_BYTE_BUDGET = 170_000
+ *  keyframe tools' `param_key` schema (about 350 B).
+ *  Task 21.13 raised it to 175,000 B: the look tools (save_look, apply_look,
+ *  list_looks, delete_look) and the app library tools (save_to_library,
+ *  list_library, use_from_library, delete_from_library), about 600 B each. */
+const CATALOG_BYTE_BUDGET = 175_000
 
 function compact(v: unknown): string { return JSON.stringify(v) }
 
