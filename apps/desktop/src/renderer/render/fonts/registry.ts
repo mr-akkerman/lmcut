@@ -13,8 +13,8 @@ import notoCjkUrl from "../../../../assets/fonts/NotoSansSC-VF.ttf?url";
 import liberationUrl from "../../../../assets/fonts/LiberationSans-Regular.woff2?url";
 
 import { BUNDLED_FONT_FAMILIES } from "../../../shared/fonts";
-import { familyLeaves, libraryFamily } from "../../../shared/fontLibrary";
-import type { FontSource } from "./loadFontsIntoFaceSet";
+import { FONT_LIBRARY, familyLeaves, libraryFamily } from "../../../shared/fontLibrary";
+import { loadFontsIntoFaceSet, type FontSource } from "./loadFontsIntoFaceSet";
 export { BUNDLED_FONT_FAMILIES } from "../../../shared/fonts";
 
 // Re-exported, not defined here: the main process stamps this family onto every
@@ -78,6 +78,12 @@ export async function libraryFontSources(families: readonly string[]): Promise<F
     }
   }
   return Promise.all(pending);
+}
+
+/// Register every library face into the document, for the font picker's
+/// samples. Main thread only; loads are shared with the preview's.
+export async function loadLibraryFontsIntoDocument(): Promise<void> {
+  await loadFontsIntoFaceSet(document.fonts, await libraryFontSources(FONT_LIBRARY.map((f) => f.family)));
 }
 
 /// Fetch every bundled font's bytes. Used to FontFace-register them into a

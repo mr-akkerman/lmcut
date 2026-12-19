@@ -170,6 +170,16 @@ const enUS = {
     loading: "Loading installed fonts…",
     load_failed: "Could not load installed fonts.",
     retry: "Retry",
+    search: "Search fonts",
+    no_match: "No font matches.",
+    group_default: "Default",
+    group_current: "In use",
+    group_sans: "Sans serif",
+    group_display: "Display",
+    group_handwriting: "Handwriting",
+    group_serif: "Serif",
+    group_mono: "Monospace",
+    group_installed: "Installed on this computer",
   },
   text_correction: {
     title: "Text correction", script: "Reference text", placeholder: "Paste your reference text here…",
@@ -2766,6 +2776,7 @@ const enUS = {
     style_heading: "Style",
     // The two words beside the number fields; the aria-label below says what 0
     // does, because the field has no visible way to.
+    font_label: "Font",
     size_label: "Size",
     outline_label: "Outline",
     outline_width: "Outline width (px), 0 for none",

@@ -1,43 +1,121 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Combobox } from "@base-ui/react/combobox";
+import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
 import { DEFAULT_CAPTION_FONT_FAMILY, BUNDLED_FONT_FAMILIES } from "../../shared/fonts";
-import { AppSelect } from "./AppSelect";
+import { FONT_CATEGORIES, FONT_LIBRARY, familyLeaves, libraryFamily, type FontCategory } from "../../shared/fontLibrary";
+import { AppIcon } from "./AppIcon";
+import { AppComboboxPositioner } from "./PopupPositioner";
 import { getSystemFontFamilies } from "./fontFamilies";
+import { loadLibraryFontsIntoDocument } from "../render/fonts/registry";
 
-export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEFAULT_CAPTION_FONT_FAMILY }: {
+type GroupId = "default" | "current" | FontCategory | "installed";
+interface FontGroup { value: GroupId; items: string[] }
+
+/// A family as a CSS `font-family` value, so a row can show itself in its own
+/// face: quoted leaves, then a generic fallback for a face that is missing.
+function cssFamily(value: string): string {
+  return [...familyLeaves(value).map((f) => `"${f.replace(/["\\]/g, "")}"`), "sans-serif"].join(", ");
+}
+
+/// The font picker: the app default, the font library by category, the
+/// families installed on this machine, and a current value from elsewhere
+/// (another machine's font, a fallback chain). Searchable; every row is set
+/// in its own face. docs/captions.md § Fonts.
+export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEFAULT_CAPTION_FONT_FAMILY, disabled = false }: {
   value: string;
   onValueChange: (family: string) => void;
   ariaLabel: string;
+  disabled?: boolean;
   /** Settings uses the empty value to clear the preference. */
   defaultValue?: string;
 }) {
   const { t } = useTranslation();
-  const [families, setFamilies] = useState<string[]>([]);
+  const [installed, setInstalled] = useState<string[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setStatus("loading");
     getSystemFontFamilies().then((names) => {
-      if (active) { setFamilies(names); setStatus("ready"); }
+      if (active) { setInstalled(names); setStatus("ready"); }
     }).catch(() => { if (active) setStatus("error"); });
     return () => { active = false; };
   }, [attempt]);
 
-  const names = new Map<string, string>();
-  for (const family of [...BUNDLED_FONT_FAMILIES, ...families]) {
-    if (!names.has(family.toLowerCase())) names.set(family.toLowerCase(), family);
-  }
-  // Preserve fonts from other machines, and CSS fallback chains from projects.
-  // Loading or an unavailable font must never silently rewrite the selection.
-  if (value && value !== defaultValue) names.set(value.toLowerCase(), value);
-  const options = [
-    { value: defaultValue, label: t("fonts.app_default") },
-    ...[...names.values()].filter((name) => name !== defaultValue)
-      .sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name })),
-  ];
+  const groups = useMemo<FontGroup[]>(() => {
+    const taken = new Set<string>([defaultValue.toLowerCase()]);
+    const take = (names: readonly string[]) => names.filter((n) => {
+      const key = n.toLowerCase();
+      if (taken.has(key)) return false;
+      taken.add(key);
+      return true;
+    });
+    const out: FontGroup[] = [{ value: "default", items: [defaultValue] }];
+    // A value no list holds is kept and shown, never silently rewritten.
+    const known = (v: string) => v === defaultValue || libraryFamily(v) !== undefined
+      || [...BUNDLED_FONT_FAMILIES, ...installed].some((n) => n.toLowerCase() === v.toLowerCase());
+    if (value && !known(value)) out.push({ value: "current", items: take([value]) });
+    for (const category of FONT_CATEGORIES) {
+      const names = FONT_LIBRARY.filter((f) => f.category === category).map((f) => f.family);
+      out.push({ value: category, items: take(category === "sans" ? [...names, ...BUNDLED_FONT_FAMILIES] : names) });
+    }
+    out.push({ value: "installed", items: take([...installed].sort((a, b) => a.localeCompare(b))) });
+    return out.filter((g) => g.items.length > 0);
+  }, [defaultValue, installed, value]);
+
+  const label = (v: string) => (v === defaultValue ? t("fonts.app_default") : v);
+  const [open, setOpen] = useState(false);
+  // The library's faces load when the list first opens, so its rows can show
+  // themselves; until then a row falls back like any missing face.
+  useEffect(() => {
+    if (open) void loadLibraryFontsIntoDocument().catch((err: unknown) => console.warn("[fonts] library samples failed", err));
+  }, [open]);
+
   return <div className="font-select">
-    <AppSelect value={value} onValueChange={onValueChange} options={options} ariaLabel={ariaLabel} popupClassName="font-select-popup" />
+    <Combobox.Root<string>
+      items={groups}
+      value={value}
+      onValueChange={(v) => { if (typeof v === "string") onValueChange(v); }}
+      itemToStringLabel={label}
+      onOpenChange={setOpen}
+      disabled={disabled}
+    >
+      <Combobox.Trigger className="app-select" aria-label={ariaLabel}>
+        <span style={{ fontFamily: cssFamily(value || DEFAULT_CAPTION_FONT_FAMILY) }}>{label(value)}</span>
+        <span className="menu-chevron" aria-hidden="true">
+          <AppIcon icon={ChevronDownIcon} size="caption" />
+        </span>
+      </Combobox.Trigger>
+      <Combobox.Portal>
+        <AppComboboxPositioner align="start" sideOffset={4} className="app-popup-positioner">
+          <Combobox.Popup className="app-menu-list app-select-popup font-select-popup">
+            <div className="font-select-search">
+              <AppIcon icon={SearchIcon} size="caption" />
+              <Combobox.Input className="app-input" placeholder={t("fonts.search")} aria-label={t("fonts.search")} />
+            </div>
+            <Combobox.Empty className="font-select-empty">{t("fonts.no_match")}</Combobox.Empty>
+            <Combobox.List className="font-select-list">
+              {(group: FontGroup) => (
+                <Combobox.Group key={group.value} items={group.items} className="font-select-group">
+                  <Combobox.GroupLabel className="font-select-group-label">{t(`fonts.group_${group.value}`)}</Combobox.GroupLabel>
+                  <Combobox.Collection>
+                    {(name: string) => (
+                      <Combobox.Item key={name} value={name} className="app-menu-item">
+                        <span className="app-menu-item-check" aria-hidden="true">
+                          <Combobox.ItemIndicator><AppIcon icon={CheckIcon} size="body" /></Combobox.ItemIndicator>
+                        </span>
+                        <span className="app-menu-item-label" style={{ fontFamily: cssFamily(name || DEFAULT_CAPTION_FONT_FAMILY) }}>{label(name)}</span>
+                      </Combobox.Item>
+                    )}
+                  </Combobox.Collection>
+                </Combobox.Group>
+              )}
+            </Combobox.List>
+          </Combobox.Popup>
+        </AppComboboxPositioner>
+      </Combobox.Portal>
+    </Combobox.Root>
     {status === "loading" && <small role="status">{t("fonts.loading")}</small>}
     {status === "error" && <small role="alert">
       {t("fonts.load_failed")} <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("fonts.retry")}</button>

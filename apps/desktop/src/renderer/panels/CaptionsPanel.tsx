@@ -18,6 +18,8 @@ import { useOpenComposition } from "../state/projectStore";
 import { AppColorField, hexToRgba, rgbaToHex } from "../components/AppColorField";
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
+import { FontSelect } from "../components/FontSelect";
+import { DEFAULT_CAPTION_FONT_FAMILY } from "../../shared/fonts";
 import { AppSelect } from "../components/AppSelect";
 import { KARAOKE_DEFAULT_COLOR, KARAOKE_MODES, type KaraokeMode, type KaraokeStyle } from "../../shared/karaoke";
 import { CardGroup, CardGroupRow } from "../components/CardGroup";
@@ -212,6 +214,8 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
     captionTracks[0]?.layers.find((l) => l.params.kind === "Text")?.params;
   const seedSize =
     firstTextParams?.kind === "Text" ? firstTextParams.font_size_px : 54;
+  const seedFamily =
+    firstTextParams?.kind === "Text" ? firstTextParams.font_family : DEFAULT_CAPTION_FONT_FAMILY;
   const seedColor =
     firstTextParams?.kind === "Text"
       ? trackStatic(firstTextParams.color, WHITE)
@@ -287,6 +291,19 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
           </Button>
         </div>
         <CardGroup density="compact" className="captions-style-card">
+          <CardGroupRow label={t("captions.font_label")} disabled={!cues.length}>
+            <FontSelect
+              disabled={!cues.length}
+              value={seedFamily}
+              ariaLabel={t("captions.font_label")}
+              onValueChange={(font_family) =>
+                void tryMutate(
+                  () => restyleCaptions({ font_family }).then(onMutated),
+                  "Restyle captions",
+                )
+              }
+            />
+          </CardGroupRow>
           <CardGroupRow label={t("captions.size_label")} disabled={!cues.length}>
             <AppNumberField
               disabled={!cues.length}

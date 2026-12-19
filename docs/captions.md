@@ -74,9 +74,10 @@ Three sources, in the order a layer's `font.family` is looked up
   `assets/fonts/library/`, listed with their category (sans, display,
   handwriting, serif, mono) and weight range in `shared/fontLibrary.ts`; each
   family's SIL Open Font License is in `licenses/` beside them. A family is
-  fetched only when a layer names it: the export gets the faces of the
-  families its layers use, and the preview loads them on each project
-  snapshot. A library file that fails to load fails the export rather than
+  fetched only when something asks for it: the export gets the faces of the
+  families its layers use, the preview loads them on each project snapshot,
+  and the font picker (`FontSelect`) loads the whole library into the
+  document when its list first opens, so each row shows in its own face. A library file that fails to load fails the export rather than
   rendering a different face (it ships with the app, so that is a broken
   build); the preview keeps the fallback and retries on the next snapshot.
   A variable face registers with its weight range, so every weight
@@ -97,7 +98,7 @@ the same on every machine; an installed font only where it is installed.
 `CaptionsPanel` lists the cues of **every** caption-role track in the project,
 flattened in time order. Activating a cue selects its layer, seeks to its
 start and reveals it in the Timeline; inline text edits commit on blur via
-`update_layer_params`. The style row (size, outline width, colour, word
+`update_layer_params`. The style row (font, size, outline width, colour, word
 highlight and its colour) calls
 `restyle_captions` over all caption tracks in one undo step; outline width 0
 stores `null` (no outline); colour commits are debounced. It is the panel's

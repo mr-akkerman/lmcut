@@ -7,6 +7,8 @@ import { DEFAULT_CAPTION_FONT_FAMILY } from "../../shared/fonts";
 const { getFamilies } = vi.hoisted(() => ({ getFamilies: vi.fn() }));
 (window as unknown as { PointerEvent: unknown }).PointerEvent = window.MouseEvent;
 vi.mock("./fontFamilies", () => ({ getSystemFontFamilies: getFamilies }));
+const { loadLibrary } = vi.hoisted(() => ({ loadLibrary: vi.fn(async () => {}) }));
+vi.mock("../render/fonts/registry", () => ({ loadLibraryFontsIntoDocument: loadLibrary }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
@@ -46,5 +48,31 @@ describe("FontSelect", () => {
     fireEvent.click(screen.getByRole("button", { name: "fonts.retry" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(getFamilies).toHaveBeenCalledTimes(2);
+  });
+
+  it("groups the font library by category and sets every row in its own face", async () => {
+    getFamilies.mockResolvedValue(["Example Sans"]);
+    render(<FontSelect value={DEFAULT_CAPTION_FONT_FAMILY} onValueChange={vi.fn()} ariaLabel="Font" />);
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    fireEvent.click(screen.getByRole("combobox"));
+    const lobster = await screen.findByRole("option", { name: "Lobster" });
+    for (const g of ["fonts.group_default", "fonts.group_sans", "fonts.group_display", "fonts.group_handwriting", "fonts.group_serif", "fonts.group_mono", "fonts.group_installed"]) {
+      expect(screen.getByText(g)).toBeTruthy();
+    }
+    expect((lobster.querySelector(".app-menu-item-label") as HTMLElement).style.fontFamily).toContain("Lobster");
+    // Opening loads the library's faces, so those rows can show themselves.
+    expect(loadLibrary).toHaveBeenCalled();
+  });
+
+  it("narrows the list to what the search names", async () => {
+    getFamilies.mockResolvedValue(["Example Sans"]);
+    const onValueChange = vi.fn();
+    render(<FontSelect value={DEFAULT_CAPTION_FONT_FAMILY} onValueChange={onValueChange} ariaLabel="Font" />);
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    fireEvent.click(screen.getByRole("combobox"));
+    await userEvent.type(await screen.findByPlaceholderText("fonts.search"), "mont");
+    await waitFor(() => expect(screen.queryByRole("option", { name: "Lobster" })).toBeNull());
+    await userEvent.click(screen.getByRole("option", { name: "Montserrat" }));
+    expect(onValueChange).toHaveBeenCalledWith("Montserrat");
   });
 });
