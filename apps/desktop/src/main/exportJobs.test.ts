@@ -325,3 +325,12 @@ it('the UI replaces a subtitle file of the video\'s name only with overwrite, an
   expect(done).toMatchObject({ state: 'completed', captions_error: { code: 'no_captions' } });
   expect(await exportPathExists(path.join(empty.dir, 'quiet.srt'))).toBe(false);
 });
+
+it('says so when a subtitle file of that name is left over from an earlier export', async () => {
+  const s = await setup()
+  await fs.writeFile(path.join(s.dir, 'quiet.srt'), 'earlier')
+  const done = await complete(s, { output_path: path.join(s.dir, 'quiet.mp4'), on_conflict: 'overwrite', settings: { ...mergeSettings(null), captionsFile: 'srt' } }, false)
+  expect(done.captions_error).toMatchObject({ code: 'no_captions', path: path.join(s.dir, 'quiet.srt'), message: expect.stringContaining('earlier export') })
+  // Never deleted: it may be the user's own.
+  expect(await fs.readFile(path.join(s.dir, 'quiet.srt'), 'utf8')).toBe('earlier')
+});

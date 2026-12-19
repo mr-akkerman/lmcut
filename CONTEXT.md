@@ -690,6 +690,20 @@ call and corrects text only, never cue boundaries. UI word: Text correction /
 Правка текста. See [captions.md](docs/captions.md).
 _Avoid_: forced alignment (that is acoustic), script alignment
 
+**Word highlight**:
+A Text layer's `karaoke` style: its words light as they are spoken, the word
+being spoken or everything so far, from the transcript's word timing while it
+is current, else estimated by word length. UI word: Word highlight / Подсветка
+слов. See [captions.md](docs/captions.md#karaoke-highlight) and ADR 0172.
+_Avoid_: karaoke in UI copy (the model word)
+
+**Moment search**:
+Finding where words are said (caption and title text, to the word) or a thing
+is shown (cached clip and shot descriptions, to the described span). MCP
+`search_moments`; the search palette seeks caption hits the same way. UI word:
+Search the video / Поиск по видео. See [features.md](docs/features.md#moment-search).
+_Avoid_: semantic search (it matches words, not meaning)
+
 ## Performance resources
 
 **Workspace session**:

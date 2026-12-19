@@ -157,10 +157,15 @@ before these fields existed must still read as complete.
   that also lets the video replace its namesake (the UI's auto-overwrite;
   MCP never has it). The dialog's name check counts the subtitle file as a
   collision; under `on_conflict: fail` it is refused before the job exists,
-  otherwise the job reports it. A subtitle failure never fails the export: the job
+  otherwise the job reports it. Under `rename` the free name is chosen for the
+  video alone; a subtitle file already holding the renamed video's name is a
+  `captions_conflict`, since a player pairs the two by name and a second
+  suffix would break that. A subtitle failure never fails the export: the job
   completes with `captions_error` (`no_captions` when nothing plays in the
   range, `captions_conflict`, `captions_write_failed`) instead of
-  `captions_path`, and the panel says which.
+  `captions_path`, and the panel says which. `no_captions` names, as `path`, a
+  file of the subtitle name left beside the video by an earlier export: it is
+  never deleted, but the panel says it is not this video's.
 
 ## Failure messages
 

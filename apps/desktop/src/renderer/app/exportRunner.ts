@@ -27,6 +27,7 @@ import { type ProxyState } from "../panels/mediaReadiness";
 import { type PreviewSurfaceHandle } from "../preview/PreviewSurface";
 import { hasVisibleContent, referencedVideoMediaIds } from "../render/activeVideoLayers";
 import { classifyWebcodecsDecodability } from "../render/decoder/probeSourceDecodable";
+import { withoutCaptionTracks } from "../render/captionBurn";
 import { resolveDecode } from "../render/decodeRoute";
 import { resolveEncodeTarget, type EncodeTarget } from "../render/encodeTarget";
 import {
@@ -402,7 +403,9 @@ export function createExportRunner(deps: {
           // Every video path composites with this renderer (the GL ones need
           // WebGL, which draws everything), so content it cannot draw refuses
           // here, before any wait or encode — never an export without it.
-          const refusal = cannotDraw(cap, drawNeeds(proj, proj.root_id, sUs, eUs));
+          // Caption tracks left out of the picture need nothing drawn.
+          const drawn = settings.burnCaptions === false ? withoutCaptionTracks(proj) : proj;
+          const refusal = cannotDraw(cap, drawNeeds(drawn, drawn.root_id, sUs, eUs));
           if (refusal) {
             setExportState({ kind: "error", detail: cannotDrawDetail(refusal), code: "renderer_cannot_draw", fault: refusal });
             return;

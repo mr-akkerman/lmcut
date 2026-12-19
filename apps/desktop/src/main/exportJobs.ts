@@ -406,7 +406,10 @@ export class ExportJobs {
     const file = captionsSidecarPath(j.view.output_path, j.captions.format);
     if (j.captions.error) { j.view.captions_error = j.captions.error; return; }
     if (j.captions.cues === 0) {
-      j.view.captions_error = { code: 'no_captions', message: 'No captions play in the exported span, so no subtitle file was written' };
+      // A file of that name is from an earlier export: never deleted, but said,
+      // since beside this video it now reads as its subtitles.
+      const stale = await exportPathExists(file)
+      j.view.captions_error = { code: 'no_captions', message: `No captions play in the exported span, so no subtitle file was written${stale ? `; ${path.basename(file)} beside it is from an earlier export and was left as it was` : ''}`, ...(stale ? { path: file } : {}) };
       return;
     }
     try {

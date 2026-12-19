@@ -111,6 +111,15 @@ describe("TextSprite", () => {
     expect(s.naturalSize()).toEqual(unlit);
   });
 
+  it("keeps the highlight on text with a double space, wrapped or not", () => {
+    const k = { mode: "Word" as const, color: { r: 255, g: 210, b: 0, a: 255 } };
+    const s = new TextSprite({ layerId: "L" });
+    s.update({ ...plain, content: "aaa  bbb", karaoke: k, highlight: [5, 8] });
+    expect(s.text.text).toContain("<k>bbb</k>");
+    s.update({ ...plain, content: "aaa  bbb", box_w: 40, karaoke: k, highlight: [5, 8] });
+    expect(s.text.text).toContain("<k>bbb</k>");
+  });
+
   it("applies scale and rotation without rebuilding text style", () => {
     const s = new TextSprite({ layerId: "L" });
     s.update({ ...base, scale_x: 1.5, scale_y: 0.75, rotation_deg: 30 });

@@ -42,6 +42,15 @@ describe('karaokeWords', () => {
     ])
   })
 
+  it('keeps the recorded timing when a line break was laid inside a word', () => {
+    const timing = { version: 1, text: '東京タワー', duration_us: 1_000_000, provenance: 'exact', words: [{ text: '東京タワー', start_us: 100_000, end_us: 900_000 }] }
+    expect(karaokeWords('東京\nタワー', 1_000_000, timing)).toEqual([{ from: 0, to: 6, start_us: 100_000, end_us: 900_000 }])
+  })
+
+  it('lights CJK punctuation with the character before it, never on its own', () => {
+    expect(karaokeWords('字。好', 300_000, null).map((w) => [w.from, w.to])).toEqual([[0, 2], [2, 3]])
+  })
+
   it('has no words for empty text or a zero-length layer', () => {
     expect(karaokeWords('   ', 1_000_000, null)).toEqual([])
     expect(karaokeWords('word', 0, null)).toEqual([])

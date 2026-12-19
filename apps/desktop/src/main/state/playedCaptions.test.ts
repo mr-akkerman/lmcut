@@ -52,6 +52,19 @@ describe('playedCaptions', () => {
     ])
   })
 
+  it('maps a retimed Group\'s captions at its speed', () => {
+    const g = mkComposition(gen)
+    g.tracks = [track('Caption', [text(3_000_000, 4_000_000, 'fast'), text(5_000_000, 6_000_000, 'end')])]
+    // Double speed: the Group's 2 s – 6 s plays at root 10 s – 12 s.
+    const p = project([track(null, [group(g.id, 10_000_000, 12_000_000, 2_000_000, 6_000_000, {
+      params: { kind: 'CompositionRef', composition: g.id, src_in_us: 2_000_000, src_out_us: 6_000_000, time_map: { kind: 'Affine', rate: { num: 2, den: 1 } } } as Layer['params'],
+    })])], [g])
+    expect(playedCaptions(p)).toEqual([
+      { start_us: 10_500_000, end_us: 11_000_000, text: 'fast' },
+      { start_us: 11_500_000, end_us: 12_000_000, text: 'end' },
+    ])
+  })
+
   it('a disabled Group layer contributes nothing', () => {
     const g = mkComposition(gen)
     g.tracks = [track('Caption', [text(0, 1_000_000, 'hidden')])]

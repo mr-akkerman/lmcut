@@ -1931,6 +1931,7 @@ const enUS = {
     notify_done_title: "Export finished",
     captions_saved: "Subtitles: {{name}}",
     captions_none: "No subtitle file was written: no captions play in the exported range.",
+    captions_none_stale: "No subtitle file was written: no captions play in the exported range. {{name}} next to the video is from an earlier export.",
     captions_failed: "The video is saved, but the subtitle file was not: {{reason}}",
     notify_done_body: "Saved to {{path}}",
     notify_failed_title: "Export failed",

@@ -190,7 +190,9 @@ export function ExportPanel({
               {state.kind === "complete" && state.job?.captions_error && (
                 <p className="settings-warn" role="status">
                   {state.job.captions_error.code === "no_captions"
-                    ? t("export.captions_none")
+                    ? state.job.captions_error.path
+                      ? t("export.captions_none_stale", { name: baseName(state.job.captions_error.path) })
+                      : t("export.captions_none")
                     : t("export.captions_failed", { reason: state.job.captions_error.message })}
                 </p>
               )}

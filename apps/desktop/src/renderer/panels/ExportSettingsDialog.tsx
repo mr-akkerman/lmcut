@@ -1460,6 +1460,7 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                   <CardGroupRow as="label" label={t("export_dialog.burn_captions")}>
                     <AppSwitch
                       checked={settings.burnCaptions}
+                      disabled={!settings.includeVideo}
                       ariaLabel={t("export_dialog.burn_captions")}
                       onCheckedChange={(next) => patch({ burnCaptions: next })}
                     />

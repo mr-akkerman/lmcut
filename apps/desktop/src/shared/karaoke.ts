@@ -19,6 +19,7 @@ export interface KaraokeWord { from: number; to: number; start_us: number; end_u
 
 const CJK_RE = /[⺀-䶿一-鿿가-힯豈-﫿︰-﹏＀-￯\u{20000}-\u{2FA1F}]/u
 const SPACE_RE = /\s/u
+const PUNCT_RE = /\p{P}/u
 
 /** Units the estimate lights one at a time: whitespace-separated words, and
  *  each CJK character on its own, since unspaced CJK text has no words to
@@ -29,6 +30,13 @@ function wordRanges(content: string): Array<[number, number]> {
   let i = 0
   for (const ch of content) {
     const end = i + ch.length
+    // Punctuation right after a unit belongs to it ("字。" lights as one), so
+    // a full stop never takes a share of the time or lights alone.
+    if (start < 0 && PUNCT_RE.test(ch) && out.length > 0 && out[out.length - 1]![1] === i) {
+      out[out.length - 1]![1] = end
+      i = end
+      continue
+    }
     if (SPACE_RE.test(ch)) {
       if (start >= 0) out.push([start, i])
       start = -1
@@ -57,17 +65,36 @@ export function karaokeWords(content: string, durationUs: number, timing: unknow
 export function recordedWords(content: string, durationUs: number, timing: unknown): KaraokeWord[] | null {
   const t = readCaptionTiming(timing)
   if (!t || t.provenance === 'none' || t.words.length === 0 || t.duration_us !== durationUs) return null
-  if (t.text.replace(/\s+/gu, ' ').trim() !== content.replace(/\s+/gu, ' ').trim()) return null
+  // Whitespace aside entirely: resegmenting lays line breaks, inside unspaced
+  // words too, and every recorded word must still be found in order below.
+  if (t.text.replace(/\s+/gu, '') !== content.replace(/\s+/gu, '')) return null
   const out: KaraokeWord[] = []
   let cursor = 0
   for (const w of t.words) {
-    const text = w.text.trim()
-    const from = content.indexOf(text, cursor)
-    if (from < 0) return null
-    cursor = from + text.length
-    out.push({ from, to: cursor, start_us: w.start_us, end_us: Math.min(w.end_us, durationUs) })
+    const found = findWord(content, w.text.trim(), cursor)
+    if (!found) return null
+    cursor = found[1]
+    out.push({ from: found[0], to: found[1], start_us: w.start_us, end_us: Math.min(w.end_us, durationUs) })
   }
   return out
+}
+
+/** `[from, to)` of `word` in `content` at or after `cursor`. A line break
+ *  laid inside an unspaced word (resegmented CJK) still finds it: whitespace
+ *  in the content between the word's characters is skipped. */
+function findWord(content: string, word: string, cursor: number): [number, number] | null {
+  const exact = content.indexOf(word, cursor)
+  if (exact >= 0) return [exact, exact + word.length]
+  if (word === '') return null
+  for (let from = content.indexOf(word[0]!, cursor); from >= 0; from = content.indexOf(word[0]!, from + 1)) {
+    let i = from, j = 0
+    while (i < content.length && j < word.length) {
+      if (content[i] === word[j]) { i++; j++ } else if (j > 0 && SPACE_RE.test(content[i]!)) i++
+      else break
+    }
+    if (j === word.length) return [from, i]
+  }
+  return null
 }
 
 function estimatedWords(content: string, durationUs: number): KaraokeWord[] {
