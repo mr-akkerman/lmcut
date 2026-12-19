@@ -1,5 +1,5 @@
 import {
-  AlphaFilter, defaultFilterVert, Filter, type FilterSystem, GlProgram, GpuProgram, type RenderSurface, Texture, TexturePool, UniformGroup,
+  PassthroughFilter, defaultFilterVert, Filter, type FilterSystem, GlProgram, GpuProgram, type RenderSurface, Texture, TexturePool, UniformGroup,
 } from "pixi.js";
 import { FILTER_GLOBALS_WGSL } from "./bloomSources";
 import { pinUniformBuffer, releaseUniformBuffer } from "./uniformBufferResidency";
@@ -40,7 +40,7 @@ export class AdjustmentFilter extends Filter {
   private chain: readonly Filter[] = [];
   private readonly uniforms: UniformGroup;
   /// Copies the input aside when it must survive the chain (see `apply`).
-  private readonly copy = new AlphaFilter({ alpha: 1 });
+  private readonly copy = new PassthroughFilter();
 
   constructor() {
     const uniforms = new UniformGroup({ uOpacity: { value: 1, type: "f32" } });
@@ -76,19 +76,23 @@ export class AdjustmentFilter extends Filter {
     // ping-pongs through it), so below full opacity, where the mix still
     // needs the untouched input, the chain starts from a copy.
     let current = input;
+    // A texture taken but not yet `current` (its filter threw): returned too.
+    let pending: Texture | null = null;
     try {
       if (opacity > 0) {
         for (const f of this.chain) {
           if (!f.enabled) continue;
           if (current === input && opacity < 1) {
-            const copied = TexturePool.getSameSizeTexture(input);
-            this.copy.apply(filterManager, input, copied, true);
-            current = copied;
+            pending = TexturePool.getSameSizeTexture(input);
+            this.copy.apply(filterManager, input, pending, true);
+            current = pending;
+            pending = null;
           }
-          const next = TexturePool.getSameSizeTexture(input);
-          f.apply(filterManager, current, next, true);
+          pending = TexturePool.getSameSizeTexture(input);
+          f.apply(filterManager, current, pending, true);
           if (current !== input) TexturePool.returnTexture(current);
-          current = next;
+          current = pending;
+          pending = null;
         }
       }
       // With nothing run the input mixes with itself: a pass-through.
@@ -96,6 +100,7 @@ export class AdjustmentFilter extends Filter {
       resources.uGradedSampler = current.source.style;
       filterManager.applyFilter(this, input, output, clearMode);
     } finally {
+      if (pending) TexturePool.returnTexture(pending);
       if (current !== input) TexturePool.returnTexture(current);
       // Hold no pooled texture between frames.
       resources.uGradedTexture = Texture.EMPTY.source;

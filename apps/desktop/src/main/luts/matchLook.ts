@@ -218,7 +218,14 @@ export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<
   if (a.apply_to === 'adjustment') {
     // The import took time too: the target's span and composition as they
     // stand now. Its lane sits right above the top picture lane there.
-    const { layer: current, compositionId } = checkTarget(deps.snapshot(), a)
+    let target
+    try { target = checkTarget(deps.snapshot(), a) } catch (e) {
+      const made = `the LUT ${mediaId} was made (it stays in the pool), but its Adjustment layer was refused: `
+      if (e instanceof MatchLookRefusal) throw new MatchLookRefusal({ ...e.json, message: made + e.json.message })
+      if (e instanceof McpArgError) throw new McpArgError(made + e.message, e.field)
+      throw e
+    }
+    const { layer: current, compositionId } = target
     const placed = deps.mcpCall('add_layers', JSON.stringify({ composition_id: compositionId, layers: [{ t_start_us: current.t_start_us, t_end_us: current.t_end_us, label: stem, content: { kind: 'adjustment' } }] }))
     if (!placed.ok) throw new MatchLookRefusal({ ...placed.error, message: `the LUT ${mediaId} was made (it stays in the pool), but its Adjustment layer was refused: ${placed.error.message}` })
     const adjustmentId = (placed.result.structuredContent?.layers as Array<{ layer_id: string }> | undefined)?.[0]?.layer_id

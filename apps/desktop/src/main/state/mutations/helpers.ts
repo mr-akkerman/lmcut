@@ -151,6 +151,16 @@ export function insertSorted(track: Track, layer: Layer): void {
   track.layers.splice(at < 0 ? track.layers.length : at, 0, layer)
 }
 
+/** The index of the top lane that holds pictures (no role, A-roll or
+ *  B-roll), or -1. An Adjustment layer (ADR 0176) goes on that lane when it is
+ *  a free plain lane, else on a fresh lane right above it, so it grades every
+ *  picture while caption lanes stay above it, ungraded. */
+export function topPictureLane(c: Composition): number {
+  let top = -1
+  c.tracks.forEach((t, i) => { if (t.role === null || t.role === 'ARoll' || t.role === 'BRoll') top = i })
+  return top
+}
+
 /** Scan tracks in reverse for the first non-reserved, UNLOCKED track with no
  *  layer overlap in [t0, t1). Returns null if none found, which means the
  *  caller must spawn a track via `applyAddTrack`. This IS the bounce policy
@@ -164,16 +174,6 @@ export function insertSorted(track: Track, layer: Layer): void {
  *  and a locked lane must not receive content any more than it may lose it —
  *  the renderer's drop placement already refuses locked lanes for the same
  *  reason. */
-/** The index of the top lane that holds pictures (no role, A-roll or
- *  B-roll), or -1. An Adjustment layer (ADR 0176) goes on that lane when it is
- *  a free plain lane, else on a fresh lane right above it, so it grades every
- *  picture while caption lanes stay above it, ungraded. */
-export function topPictureLane(c: Composition): number {
-  let top = -1
-  c.tracks.forEach((t, i) => { if (t.role === null || t.role === 'ARoll' || t.role === 'BRoll') top = i })
-  return top
-}
-
 export function pickFreeOverlayTrack(c: Composition, t0: number, t1: number): Uuid | null {
   const tracks = [...c.tracks].reverse()
   for (const t of tracks) {

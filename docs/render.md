@@ -149,8 +149,10 @@ in pooled textures and mixes the result with the untouched input by the
 layer's opacity. Layers above stage over it as usual; a second Adjustment
 layer wraps the first. The pooled textures take the composite's format, so the
 10-bit export grades in `rgba16float`; inside a Group the Group's 8-bit target
-applies. With nothing beneath it the layer is skipped; with no enabled effect
-only the mix pass runs (`adjustment-empty` in the audit).
+applies. With nothing beneath it, no enabled effect (`adjustment-empty` in
+the audit) or an opacity of 0 the layer is skipped and nothing nests. At most
+16 Adjustment passes run per composition per frame (`MAX_ADJUSTMENT_PASSES`);
+a further one is skipped, in preview and export alike.
 
 ### Keyframe easing authoring
 
