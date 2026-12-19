@@ -139,7 +139,8 @@ var<private> p: LmParams;
 var<private> lm_scale: vec2<f32>;
 var<private> lm_clamp: vec4<f32>;
 fn src(uv: vec2<f32>) -> vec4<f32> {
-  let t = clamp(uv * lm_scale, lm_clamp.xy, lm_clamp.zw);
+  let u = uv * lm_scale;
+  let t = select(lm_clamp.xy, min(u, lm_clamp.zw), u >= lm_clamp.xy);
   let c = textureSampleLevel(uTexture, uSampler, t, 0.0);
   if (!(c.a >= 0.0001)) { return vec4<f32>(0.0); }
   return vec4<f32>(clamp(c.rgb / c.a, vec3<f32>(0.0), vec3<f32>(1.0)), min(c.a, 1.0));
@@ -622,6 +623,8 @@ fn without_comments(source: &str) -> String {
 fn shadow_check(source: &str) -> Result<(), Diagnostic> {
     let text = without_comments(source);
     let mut prev: Option<&str> = None;
+    // Only module scope: a local `var min` hides nothing inside the wrapper.
+    let mut depth = 0usize;
     let (mut line, mut col) = (1u32, 1u32);
     let mut i = 0usize;
     let b = text.as_bytes();
@@ -636,7 +639,8 @@ fn shadow_check(source: &str) -> Result<(), Diagnostic> {
             if matches!(
                 prev,
                 Some("fn" | "struct" | "alias" | "const" | "var" | "override")
-            ) && WRAPPER_BUILTINS.contains(&word)
+            ) && depth == 0
+                && WRAPPER_BUILTINS.contains(&word)
             {
                 return Err(Diagnostic {
                     message: format!(
@@ -655,6 +659,11 @@ fn shadow_check(source: &str) -> Result<(), Diagnostic> {
             col = 1;
         } else {
             col += 1;
+        }
+        match c {
+            b'{' => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            _ => {}
         }
         if !c.is_ascii_whitespace() && c != b'<' && c != b'>' {
             prev = None;
@@ -970,11 +979,12 @@ fn internal(what: &str, e: impl std::fmt::Display) -> Diagnostic {
 }
 
 /// Replaces whole identifiers only: `x_group_1_binding_0_fs` stays.
-fn replace_word(text: &str, from: &str, to: &str) -> String {
+fn replace_word(text: &str, from: &str, to: &str) -> (String, usize) {
     let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
+    let mut n = 0;
     for (at, _) in text.match_indices(from) {
         let end = at + from.len();
         let before = at.checked_sub(1).map(|i| b[i]);
@@ -984,9 +994,10 @@ fn replace_word(text: &str, from: &str, to: &str) -> String {
         out.push_str(&text[last..at]);
         out.push_str(to);
         last = end;
+        n += 1;
     }
     out.push_str(&text[last..]);
-    out
+    (out, n)
 }
 
 fn emit_glsl(module: &Module, info: &naga::valid::ModuleInfo) -> Result<String, Diagnostic> {
@@ -1038,10 +1049,11 @@ fn emit_glsl(module: &Module, info: &naga::valid::ModuleInfo) -> Result<String, 
     // The block's instance name: the wrapper's, out of the author's names.
     renames.push(("_group_1_binding_0_fs".into(), "lm_filter_params"));
     for (from, to) in &renames {
-        if !out.contains(from.as_str()) {
+        let (next, n) = replace_word(&out, from, to);
+        if n == 0 {
             return Err(internal("glsl", format!("missing {from}")));
         }
-        out = replace_word(&out, from, to);
+        out = next;
     }
     for name in ["lm_scale", "lm_clamp", "lm_run("] {
         if !out.contains(name) {

@@ -111,6 +111,18 @@ fn the_sandbox_refuses_bindings_globals_entry_points_and_overrides() {
 
 #[test]
 fn a_filter_reads_the_frame_only_through_src() {
+    // A NaN coordinate cannot slip past the clamp: the clamp is NaN-safe.
+    let c = compile(
+        "fn shade(color: vec4f, uv: vec2f) -> vec4f { return src(vec2f(sqrt(uv.x - 2.0))); }\n",
+        &[],
+    )
+    .expect("compiles");
+    // Not `clamp(uv * scale, ...)`, which passes a NaN through.
+    assert!(
+        !c.glsl.contains("clamp(u,") && !c.glsl.contains("clamp((uv_1"),
+        "{}",
+        c.glsl
+    );
     for src in [
         "fn shade(color: vec4f, uv: vec2f) -> vec4f { return textureSampleLevel(uTexture, uSampler, uv * 4.0, 0.0); }\n",
         "fn shade(color: vec4f, uv: vec2f) -> vec4f { return color * gfu.uInputSize.x; }\n",
@@ -249,6 +261,8 @@ fn a_declaration_cannot_shadow_a_builtin_the_wrapper_uses() {
     ] {
         refused(src, &[]);
     }
+    // A local of a builtin's name hides nothing inside the wrapper.
+    compile("fn shade(color: vec4f, uv: vec2f) -> vec4f { var min = color.r; const mix = 0.5; let position = uv; return color * min * mix + vec4f(position, 0.0, 0.0); }\n", &[]).expect("compiles");
     // A builtin named in a comment is not a declaration.
     compile("// fn clamp is fine to mention\nfn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }\n", &[]).expect("compiles");
 }
@@ -336,7 +350,7 @@ fn a_filter_reading_no_params_keeps_the_params_block_live() {
 }
 
 #[test]
-fn the_cheap_bounds_answer_before_a_slot_is_taken_and_busy_is_a_retry() {
+fn a_source_refused_by_its_bounds_is_not_a_retry() {
     let a = compile_guarded("x".repeat(SOURCE_MAX_BYTES + 1), vec![]);
     assert!(!a.ok && !a.retry);
 }
