@@ -255,7 +255,9 @@ you changed in it.
 
 **"Match this shot to that one."** `match_look { reference, target }` fits a
 LUT from the reference and applies it (`apply_to: "adjustment"` for a whole
-scene). A LUT file the user has: `import_media` the `.cube`, then
+scene); a reference picture from outside the project is `import_media`'d
+first. Look at the target before and after with `render_frames`, and turn the
+lut effect's strength with `update_effect` if the numbers overshoot. A LUT file the user has: `import_media` the `.cube`, then
 `add_effect { kind: "lut", asset: { media_id } }`.
 
 **"Something the catalog does not have"** (a specific glitch, a print stock,

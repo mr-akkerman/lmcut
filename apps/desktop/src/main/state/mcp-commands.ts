@@ -2680,7 +2680,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       return { media: parseUuid(a.media_id, 'media_id'), t_start_us: t, composition_id: parseCompositionIdOpt(a.composition_id) }
     } },
   { name: 'create_lut', exec: 'dedicated', annotations: ANN_WRITE,
-    description: "Make a LUT media item from .cube text (3D up to 65³ or 1D up to 4096, at most 8 MB; DOMAIN_MIN/MAX honoured), copied into the project like an import; the same text answers the same item. Returns the media record (`media_id`, kind Lut). Apply it with add_effect { kind: lut, asset: { media_id } }; a .cube file on disk: import_media; fitted from a reference picture and applied: match_look.",
+    description: "Make a LUT media item from .cube text (3D up to 65³ or 1D up to 4096, at most 8 MB; DOMAIN_MIN/MAX honoured), copied into the project like an import; the same text answers the same item. Returns the media record (`media_id`, kind Lut). Apply it with add_effect { kind: lut, asset: { media_id } }; a .cube file on disk: import_media; fitted from a reference picture and applied: match_look; a shader: create_filter.",
     inputSchema: { type: 'object', properties: {
       cube_text: { type: 'string', description: 'The whole .cube file: LUT_3D_SIZE or LUT_1D_SIZE, then one "r g b" row per entry, red fastest.' },
       name: { type: 'string', description: 'The file and label name; reduced to letters, digits, space, - _ . (at most 80).' },

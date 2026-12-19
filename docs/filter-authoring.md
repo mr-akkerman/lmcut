@@ -34,12 +34,16 @@ What the function can read besides its arguments:
 | `ctx.frame` | frame index |
 | `ctx.resolution` | `vec2f`, the effect frame's size in pixels |
 | `ctx.seed` | per effect instance, the same in preview and export |
-| `hash(v: vec3f)` | a number in 0..1 for `v`, mixed with `ctx.seed` |
-| `noise(v: vec3f)` | smooth value noise in 0..1, mixed with `ctx.seed` |
+| `hash(v: vec3f)` | a number in 0..1 for the whole-number cell `floor(v)`, mixed with `ctx.seed` |
+| `noise(v: vec3f)` | value noise in 0..1, smooth between whole-number cells, mixed with `ctx.seed` |
 
 Anything random comes from `hash` and `noise` with the frame or the time in
 `v`: a filter has no other source of randomness, so a frame always draws the
-same, and export matches what the user saw.
+same, and export matches what the user saw. Both work on whole-number cells,
+so scale what you pass to the size you mean: `hash(vec3f(uv, ctx.time_s))` is
+one value for the whole frame, changing once a second, while
+`hash(vec3f(floor(uv * ctx.resolution), f32(ctx.frame)))` is new for every
+pixel on every frame.
 
 ## Params
 
@@ -87,7 +91,10 @@ a loop of 200 makes playback stutter on a laptop.
 3. `create_filter { name, category, source_wgsl, params, meta }` stores it.
    `meta.summary` says what it does, `meta.use_for` where it fits; they are
    what the user reads in the Filters panel and what a later agent searches.
-4. `add_effect { layer_id, kind: "custom.<filter_id>", params }` applies it.
+4. `add_effect { layer_id, kind: "custom.<filter_id>" }` applies it. Its
+   optional `params` are values, not the declaration: plain numbers under the
+   stored keys (`tint_r`, `tint_g`, `tint_b` for a `color3`), as
+   `preview_filter` takes them in `values`.
 5. `update_filter` replaces the source or params as a new revision; every
    layer using it redraws. `save_to_library` keeps it for other projects.
 

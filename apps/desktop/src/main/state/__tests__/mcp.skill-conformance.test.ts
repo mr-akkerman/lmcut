@@ -132,6 +132,8 @@ const KNOWN_NON_TOOLS = new Set([
   // filter-authoring.md — the contract's names (catalog `custom_filter`),
   // param kinds and fields, a preview_filter flag, the recipes' params
   'custom_filter', 'params', 'color3', 'toggle', 'range', 'step', 'compare', 'invert',
+  // filter-authoring.md — a color3 param's stored keys, preview_filter's values
+  'tint_r', 'tint_g', 'tint_b', 'values',
   // filter-authoring.md — WGSL and the filter wrapper's names: types,
   // keywords, builtins, helpers, reserved prefixes, an example helper name
   'f32', 'vec2f', 'vec3f', 'var', 'override', 'filter', 'clamp', 'mix', 'uv', 'v',

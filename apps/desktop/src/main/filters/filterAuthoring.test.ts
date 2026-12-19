@@ -20,15 +20,17 @@ function examples(text: string): Array<{ heading: string; source: string; params
   for (let m = block.exec(text); m; m = block.exec(text)) blocks.push({ lang: m[1]!, body: m[2]!, at: m.index })
   blocks.forEach((b, i) => {
     if (b.lang !== 'wgsl') return
+    // Its params are the json block right after it, in the same section.
     const next = blocks[i + 1]
+    const paired = next?.lang === 'json' && !/^#/m.test(text.slice(b.at, next.at))
     const heading = [...text.slice(0, b.at).matchAll(/^#+ (.+)$/gm)].at(-1)?.[1] ?? '?'
-    out.push({ heading, source: b.body, params: next?.lang === 'json' ? JSON.parse(next.body) : {} })
+    out.push({ heading, source: b.body, params: paired ? JSON.parse(next!.body) : {} })
   })
   return out
 }
 
 describe('docs/filter-authoring.md', () => {
-  const all = examples(readFileSync(DOC, 'utf8'))
+  const all = examples(readFileSync(DOC, 'utf8').replace(/\r\n/g, '\n'))
 
   it('has its recipes', () => {
     // Grain, row shift, aberration and curves are what the plan asks the
@@ -43,6 +45,7 @@ describe('docs/filter-authoring.md', () => {
       const params = parseFilterParams(structuredClone(e.params))
       const r = JSON.parse(await native.compileFilter(e.source, JSON.stringify(filterParamDecls(params))))
       expect(r.errors ?? [], e.heading).toEqual([])
+      expect(typeof r.wgsl === 'string' && typeof r.glsl === 'string', `${e.heading}: both programs`).toBe(true)
     }
   })
 })
