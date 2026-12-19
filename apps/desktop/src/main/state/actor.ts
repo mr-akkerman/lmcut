@@ -261,7 +261,7 @@ export interface ActorHandle {
  *  Text layer sets to use it. */
 function fontIsNoLayer(at: string, mediaId: string, item: MediaItem): string {
   const family = readFontMeta(item.metadata.font)?.family
-  return `${at}: media ${mediaId} is a font, not a picture or a sound. Set it on a Text layer by family${family ? ` — font_family "${family}"` : ''} (update_layer_params, add_layers kind text, restyle_captions); list_fonts lists every family.`
+  return `${at}: media ${mediaId} is a font, not a picture or a sound. Set it on a Text layer by family${family ? ` — font_family "${family}"` : ''} (update_layer_params; captions: the caption token, then restyle_to_taste); list_fonts lists every family.`
 }
 
 export function createActor(opts: ActorOptions): ActorHandle {

@@ -2472,7 +2472,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
     } },
   // Fonts (ADR 0173): every family a Text layer can name, by source.
   { name: 'list_fonts', exec: 'dedicated', annotations: ANN_READ,
-    description: "Every font family a Text layer can name in `font_family` (add_layers text, update_layer_params, restyle_captions), by source, in lookup order: `core` (always), `project` (the project's own font files, each `{ family, media_id, weight, italic }`), `library` (shipped with the app: `{ family, category, weight }`), `installed` (this machine only; null until scanned). `weight` is the `[lo, hi]` range drawn without synthesis. Core, project and library fonts render the same everywhere. To add a font, write or find a .ttf/.otf and import_media it; its `family` appears here. Records nothing.",
+    description: "Every font family a Text layer can name in `font_family` (update_layer_params; captions: the caption token, then restyle_to_taste), by source, in lookup order after `default` (the default chain): `core`, `project` (the project's own font files, each `{ family, media_id, weight, italic }`), `library` (shipped with the app: `{ family, category, weight }`), `installed` (this machine only; null until scanned). `weight` is the `[lo, hi]` range drawn without synthesis. Core, project and library fonts render the same everywhere. To add a font, write or find a .ttf/.otf and import_media it; its `family` appears here. Records nothing.",
     inputSchema: { type: 'object', properties: {
       query: { type: 'string', maxLength: 128, description: 'Only families whose name contains this, case aside.' },
     } },

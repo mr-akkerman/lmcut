@@ -6,7 +6,7 @@ import { createActor, type ActorHandle } from '../actor'
 import { seededGen } from '../ids'
 import { blankProject, type MediaItem, type TextParams } from '../model'
 import { checkComposition } from '../../lint/checkComposition'
-import { fontAvailability } from '../../fonts/listFonts'
+import { fontAvailability, fontRevision } from '../../fonts/listFonts'
 import { root } from './fixtures/project'
 
 const call = (a: ActorHandle, tool: string, args: Record<string, unknown>) => a.mcpCall(tool, JSON.stringify(args))
@@ -72,5 +72,10 @@ describe('the font-unavailable audit', () => {
     const unknown = checkComposition(p, p.root_id, null, undefined, { fontAvailable: fontAvailability(p, null) }).findings
     expect(unknown.some((f) => f.rule === 'font-unavailable')).toBe(false)
     expect((root(p).tracks[1]!.layers[0]!.params as TextParams).font.family).toBe('Nowhere Grotesk')
+    // A project font whose file is gone draws nothing: named, and the audit's revision moves.
+    const gone = checkComposition(p, p.root_id, null, undefined, { fontAvailable: fontAvailability(p, new Set(['example installed']), () => false) }).findings
+    expect(gone.filter((f) => f.rule === 'font-unavailable').map((f) => f.message.match(/"([^"]+)"/)?.[1])).toEqual(['Nowhere Grotesk', 'Brand Sans'])
+    expect(fontRevision(p, new Set(), () => false)).not.toBe(fontRevision(p, new Set(), () => true))
+    expect(fontRevision(p, null, () => true)).not.toBe(fontRevision(p, new Set(), () => true))
   })
 })

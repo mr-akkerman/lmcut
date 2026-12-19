@@ -250,7 +250,6 @@ ffprobe first, extension fallback:
 
 - `.ttf` / `.otf` means `Font`, by extension and never probed (ffprobe has no
   font demuxer).
-
 - A video stream means `Video`, except: cover art (`disposition.attached_pic`)
   is ignored; a still-image codec counts as `Video` only when it moves with a
   real video codec (motion-JPEG stays `Video`); animated GIF / WebP / APNG / AVIF
@@ -280,7 +279,9 @@ read from the file by the TS host before the item is added, and a Text layer
 uses the font by naming that family ([captions.md § Fonts](captions.md#fonts)).
 Readers accept it only through `readFontMeta` (`shared/pooledFont.ts`): a
 hand-edited record with a malformed family or weights is treated as no font.
-An older build cannot open a project holding a Font item (ADR 0173).
+An older build reads such a project and keeps the item, but has no `Font`
+kind: that item's `media://` resource and its derivative jobs fail there
+(ADR 0173).
 
 ## Track
 

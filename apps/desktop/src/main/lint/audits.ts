@@ -9,7 +9,11 @@
 import type { Project } from '../state/model'
 import type { MotifLookup, TasteView } from '../taste/view'
 import { checkComposition, compositionRevision, type CheckResult, type Finding } from './checkComposition'
-import { fontAvailability } from '../fonts/listFonts'
+import { fontAvailability, fontRevision, type FilePresent } from '../fonts/listFonts'
+
+/** What the font check reads from the host: this machine's font families
+ *  (null until scanned) and whether a pool item's file is there. */
+export interface FontFacts { installed: () => ReadonlySet<string> | null; present: FilePresent }
 
 export type AuditState = 'fresh' | 'stale' | 'never'
 
@@ -28,7 +32,11 @@ export class AuditStore {
 
   /** `motif` gives the audit Motif manifests (built-in, installed and drafts
    *  alike): where a Motif layer sits and what text it shows. */
-  constructor(private readonly motif?: MotifLookup, private readonly installedFonts?: () => ReadonlySet<string> | null) {}
+  constructor(private readonly motif?: MotifLookup, private readonly fonts?: FontFacts) {}
+
+  private fontRevision(p: Project): string | undefined {
+    return this.fonts ? fontRevision(p, this.fonts.installed(), this.fonts.present) : undefined
+  }
 
   /** Forget everything when the project changes underneath. */
   private scope(p: Project) {
@@ -39,8 +47,9 @@ export class AuditStore {
    *  `range` (all of them without one). */
   run(p: Project, compositionId: string, taste: TasteView | null, range?: [number, number]): CheckResult {
     this.scope(p)
-    const fontAvailable = this.installedFonts ? fontAvailability(p, this.installedFonts()) : undefined
-    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif, fontAvailable })
+    const fonts = this.fonts
+    const fontAvailable = fonts ? fontAvailability(p, fonts.installed(), fonts.present) : undefined
+    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif, fontAvailable, fontRevision: this.fontRevision(p) })
     this.last.set(compositionId, full)
     if (!range) return full
     const findings = full.findings.filter((f: Finding) => f.range[0] < range[1] && f.range[1] > range[0])
@@ -54,7 +63,7 @@ export class AuditStore {
     const comp = p.compositions[compositionId]
     const last = this.last.get(compositionId)
     if (!comp || !last) return { composition_id: compositionId, state: 'never' }
-    const state: AuditState = compositionRevision(p, compositionId, taste) === last.revision ? 'fresh' : 'stale'
+    const state: AuditState = compositionRevision(p, compositionId, taste, this.fontRevision(p)) === last.revision ? 'fresh' : 'stale'
     return { composition_id: compositionId, state, ...last.counts }
   }
 }

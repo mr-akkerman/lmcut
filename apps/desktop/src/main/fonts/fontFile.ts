@@ -62,11 +62,14 @@ function readFamily(buf: Buffer, t: { off: number; len: number } | undefined): s
     const rec = t.off + 6 + i * 12
     const platform = buf.readUInt16BE(rec), nameId = buf.readUInt16BE(rec + 6)
     if (nameId !== 1 && nameId !== 16) continue
-    const len = buf.readUInt16BE(rec + 8), off = storage + buf.readUInt16BE(rec + 10)
-    if (off + len > end) continue
-    const text = (platform === 1 ? buf.toString('latin1', off, off + len) : utf16be(buf.subarray(off, off + len))).trim()
+    // Decided before any decoding: a table may repeat a record 65535 times.
     const key = `${nameId}:${platform === 3 ? 'w' : 'o'}`
-    if (text && !found.has(key)) found.set(key, text)
+    if (found.has(key)) continue
+    const len = buf.readUInt16BE(rec + 8), off = storage + buf.readUInt16BE(rec + 10)
+    // A name past this could never be a family a layer names.
+    if (off + len > end || len > NAME_BYTES_MAX) continue
+    const text = (platform === 1 ? buf.toString('latin1', off, off + len) : utf16be(buf.subarray(off, off + len))).trim()
+    if (text) found.set(key, text)
   }
   return found.get('16:w') ?? found.get('16:o') ?? found.get('1:w') ?? found.get('1:o') ?? null
 }
@@ -89,16 +92,40 @@ function readWeightAxis(buf: Buffer, t: { off: number; len: number } | undefined
   return null
 }
 
+const NAME_BYTES_MAX = FONT_FAMILY_MAX * 4
+const UTF16BE = new TextDecoder('utf-16be')
+
 function utf16be(b: Buffer): string {
-  let s = ''
-  for (let i = 0; i + 1 < b.length; i += 2) s += String.fromCharCode(b.readUInt16BE(i))
-  return s.replace(/\0/g, '')
+  return UTF16BE.decode(b.subarray(0, b.length & ~1)).replace(/\0/g, '')
+}
+
+/** A font file's bytes, or why there are none: read through one descriptor
+ *  that must be a regular file within the cap, so a device, a FIFO or a file
+ *  swapped after a check is never read without bound. */
+export async function readFontBytes(path: string): Promise<{ ok: true; bytes: Buffer } | { ok: false; reason: FontFileRefusal; message: string }> {
+  const { open } = await import('node:fs/promises')
+  const fh = await open(path, 'r')
+  try {
+    const st = await fh.stat()
+    if (!st.isFile()) return { ok: false, reason: 'not_a_font', message: 'the path is not a regular file' }
+    if (st.size > FONT_FILE_MAX_BYTES) return { ok: false, reason: 'too_large', message: `the font file is ${Math.ceil(st.size / 1048576)} MB; project fonts are limited to ${FONT_FILE_MAX_BYTES / 1048576} MB` }
+    // One byte past the cap tells a file that grew since the stat.
+    const buf = Buffer.alloc(st.size + 1)
+    let got = 0
+    for (;;) {
+      const { bytesRead } = await fh.read(buf, got, buf.length - got, got)
+      if (bytesRead === 0) break
+      got += bytesRead
+      if (got === buf.length) return { ok: false, reason: 'too_large', message: 'the font file changed while it was read' }
+    }
+    return { ok: true, bytes: buf.subarray(0, got) }
+  } finally {
+    await fh.close()
+  }
 }
 
 /** `readFontFile` on a file on disk, refusing an oversized one before reading it. */
 export async function readFontPath(path: string): Promise<FontFileRead> {
-  const { stat, readFile } = await import('node:fs/promises')
-  const size = (await stat(path)).size
-  if (size > FONT_FILE_MAX_BYTES) return refuse('too_large', `the font file is ${Math.ceil(size / 1048576)} MB; project fonts are limited to ${FONT_FILE_MAX_BYTES / 1048576} MB`)
-  return readFontFile(await readFile(path))
+  const read = await readFontBytes(path)
+  return read.ok ? readFontFile(read.bytes) : read
 }

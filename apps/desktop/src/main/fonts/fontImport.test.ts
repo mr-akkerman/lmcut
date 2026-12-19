@@ -46,6 +46,8 @@ describe('importing a font', () => {
     const { deps, actor, probed } = harness({ readFont: async (p) => { read.push(p); throw new Error('must not read') } })
     await expect(createMediaImporter(deps).ensureImported('/w/Brand.woff2')).rejects.toThrow(/WOFF \/ WOFF2 .* convert the font to \.ttf or \.otf/)
     await expect(createMediaImporter(deps).ensureImported('/w/Brand.ttc')).rejects.toThrow(/font collection/)
+    // The same check runs over a whole import_media batch before any file is imported.
+    expect(() => createMediaImporter(deps).checkPath('/w/Brand.otc', 'paths[1]')).toThrow(/font collection/)
     expect(read).toEqual([])
     expect(probed).toEqual([])
     expect(actor.snapshot().media_pool).toEqual({})

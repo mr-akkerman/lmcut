@@ -22,6 +22,32 @@ const registrations = new WeakMap<FontFaceSet, Map<string, Promise<void>>>();
 let generation = 0;
 export function fontGeneration(): number { return generation; }
 
+/** A face landed in or left a set: text laid out before must be laid out again. */
+export function noteFontsChanged(): void {
+  // LANDMINE: Pixi caches a font's ascent/descent by CSS font string, not by
+  // face, so text measured in a fallback before this change would keep the
+  // fallback's line metrics for the session.
+  CanvasTextMetrics.clearMetrics();
+  generation += 1;
+}
+
+const unquote = (family: string) => family.replace(/^["']|["']$/g, "").toLowerCase();
+
+/** Remove from `faceSet` every face of `families` (lowercased) except those
+ *  in `keep`, and forget their registrations so a later load adds them again.
+ *  Answers whether any face left. */
+export function evictFamilies(faceSet: FontFaceSet, families: ReadonlySet<string>, keep: ReadonlySet<FontFace>): boolean {
+  if (families.size === 0) return false;
+  let evicted = false;
+  for (const face of [...faceSet]) {
+    if (!keep.has(face) && families.has(unquote(face.family))) { faceSet.delete(face); evicted = true; }
+  }
+  const registered = registrations.get(faceSet);
+  if (registered) for (const key of [...registered.keys()]) if (families.has(key.split("\u0000")[0]!.toLowerCase())) registered.delete(key);
+  if (evicted) noteFontsChanged();
+  return evicted;
+}
+
 export async function loadFontsIntoFaceSet(
   faceSet: FontFaceSet,
   fonts: readonly FontSource[],
@@ -42,11 +68,7 @@ export async function loadFontsIntoFaceSet(
           const face = weight || style ? new FontFace(family, bytes, descriptors) : new FontFace(family, bytes);
           await face.load();
           faceSet.add(face);
-          // LANDMINE: Pixi caches a font's ascent/descent by CSS font string,
-          // not by style, so text measured in a fallback before this face
-          // landed would keep the fallback's line metrics for the session.
-          CanvasTextMetrics.clearMetrics();
-          generation += 1;
+          noteFontsChanged();
         })().catch((error: unknown) => {
           // Retry only the failed face; successful siblings stay installed.
           if (faces.get(key) === attempt) faces.delete(key);

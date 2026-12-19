@@ -7,6 +7,7 @@ import {
   pooledFontFamilies,
   pooledFontSources,
   resolveFontsForFamilies,
+  unreadProjectFonts,
 } from "./registry";
 
 describe("font registry", () => {
@@ -129,3 +130,15 @@ describe("pooledFontSources", () => {
   });
 });
 
+describe("unreadProjectFonts", () => {
+  it("names a project font a layer uses whose file brought no face", () => {
+    const media = [
+      { id: "a", font: { family: "Brand Sans", weight: [400, 400] as [number, number], italic: false }, available: false },
+      { id: "b", font: { family: "Lobster", weight: [400, 400] as [number, number], italic: false }, available: true },
+    ];
+    const lobster = [{ family: "Lobster", bytes: new ArrayBuffer(1) }];
+    expect(unreadProjectFonts(media, ["brand sans, Liberation Sans", "Lobster"], lobster)).toEqual(["Brand Sans"]);
+    // A project font no layer names never stops an export.
+    expect(unreadProjectFonts(media, ["Lobster"], lobster)).toEqual([]);
+  });
+});

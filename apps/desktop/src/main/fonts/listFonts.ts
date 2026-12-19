@@ -1,14 +1,18 @@
 // `list_fonts` and the font availability check: every family a Text layer can
 // name, by where it comes from. docs/captions.md § Fonts; docs/mcp.md.
-import type { Project } from '../state/model'
+import type { MediaItem, Project } from '../state/model'
 import { BUNDLED_FONT_FAMILIES, DEFAULT_CAPTION_FONT_FAMILY } from '../../shared/fonts'
 import { FONT_LIBRARY, familyLeaves, libraryFamily, weightRange } from '../../shared/fontLibrary'
 import { readFontMeta } from '../../shared/pooledFont'
 
-/** The project's own fonts: each Font pool item with well-formed faces. */
-export function projectFonts(project: Pick<Project, 'media_pool'>) {
+/** Whether a pool item's file is on disk as recorded (poolFiles.ts). */
+export type FilePresent = (item: MediaItem) => boolean
+
+/** The project's own fonts: each Font pool item with well-formed faces, and
+ *  with `present`, only those whose file is there to draw from. */
+export function projectFonts(project: Pick<Project, 'media_pool'>, present?: FilePresent) {
   return Object.values(project.media_pool).flatMap((m) => {
-    const font = m.kind === 'Font' ? readFontMeta(m.metadata.font) : null
+    const font = m.kind === 'Font' && (!present || present(m)) ? readFontMeta(m.metadata.font) : null
     return font ? [{ family: font.family, media_id: m.id, weight: font.weight, italic: font.italic }] : []
   })
 }
@@ -31,13 +35,22 @@ export function listFonts(project: Pick<Project, 'media_pool'>, installed: reado
 }
 
 /** Whether some family a `font.family` chain names can be drawn here: core,
- *  the project's own fonts, the library, or (when the scan is known) a font
- *  installed on this machine. An unknown installed set counts as available. */
-export function fontAvailability(project: Pick<Project, 'media_pool'>, installed: ReadonlySet<string> | null): (value: string) => boolean {
+ *  the project's own fonts (with `present`, those whose file is there), the
+ *  library, or (when the scan is known) a font installed on this machine. An
+ *  unknown installed set counts as available. */
+export function fontAvailability(project: Pick<Project, 'media_pool'>, installed: ReadonlySet<string> | null, present?: FilePresent): (value: string) => boolean {
   const core = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()))
-  const own = new Set(projectFonts(project).map((f) => f.family.toLowerCase()))
+  const own = new Set(projectFonts(project, present).map((f) => f.family.toLowerCase()))
   return (value) => familyLeaves(value).some((leaf) => {
     const key = leaf.toLowerCase()
     return core.has(key) || own.has(key) || libraryFamily(leaf) !== undefined || installed === null || installed.has(key)
   })
+}
+
+/** What `fontAvailability` answers from, as one string for an audit's
+ *  revision: the drawable project families and whether this machine's fonts
+ *  are scanned, so a file going missing or the scan landing makes it stale. */
+export function fontRevision(project: Pick<Project, 'media_pool'>, installed: ReadonlySet<string> | null, present?: FilePresent): string {
+  const own = projectFonts(project, present).map((f) => f.family.toLowerCase()).sort()
+  return `${installed === null ? 'unscanned' : 'scanned'}\0${own.join('\0')}`
 }

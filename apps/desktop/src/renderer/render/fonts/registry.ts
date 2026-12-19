@@ -14,7 +14,7 @@ import liberationUrl from "../../../../assets/fonts/LiberationSans-Regular.woff2
 
 import { BUNDLED_FONT_FAMILIES } from "../../../shared/fonts";
 import { FONT_LIBRARY, familyLeaves, libraryFamily } from "../../../shared/fontLibrary";
-import { loadFontsIntoFaceSet, type FontSource } from "./loadFontsIntoFaceSet";
+import { evictFamilies, loadFontsIntoFaceSet, noteFontsChanged, type FontSource } from "./loadFontsIntoFaceSet";
 export { BUNDLED_FONT_FAMILIES } from "../../../shared/fonts";
 
 // Re-exported, not defined here: the main process stamps this family onto every
@@ -88,6 +88,7 @@ export function loadLibraryFontsIntoDocument(): Promise<void> {
   // Once per window: every picker shares one load, and a failure is retried.
   documentLibraryLoad ??= libraryFontSources(FONT_LIBRARY.map((f) => f.family))
     .then((faces) => loadFontsIntoFaceSet(document.fonts, faces))
+    .then(() => { evictShadowedInDocument(); })
     .catch((err: unknown) => { documentLibraryLoad = null; throw err; });
   return documentLibraryLoad;
 }
@@ -132,10 +133,17 @@ export interface PooledFontRef {
   available?: boolean;
 }
 
+const CORE = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()));
+
+/// Whether a pool item is a project font the renderer draws from: its file is
+/// there, and its family is not a core one (core is looked up first).
+const drawsPooled = (m: PooledFontRef): m is PooledFontRef & { font: NonNullable<PooledFontRef["font"]> } =>
+  !!m.font && m.available !== false && !CORE.has(m.font.family.toLowerCase());
+
 /// The families the project's own fonts draw, lowercased: they take
 /// precedence over a library or installed font of the same name.
 export function pooledFontFamilies(media: readonly PooledFontRef[]): Set<string> {
-  return new Set(media.flatMap((m) => (m.font && m.available !== false ? [m.font.family.toLowerCase()] : [])));
+  return new Set(media.filter(drawsPooled).map((m) => m.font.family.toLowerCase()));
 }
 
 /// Per-item cache of a project font's bytes, keyed on its content so a
@@ -148,8 +156,9 @@ export async function pooledFontSources(media: readonly PooledFontRef[], familie
   const asked = families && new Set(families.flatMap((f) => familyLeaves(f).map((l) => l.toLowerCase())));
   const pending: Array<Promise<FontSource | null>> = [];
   for (const m of media) {
+    if (!drawsPooled(m)) continue;
     const font = m.font;
-    if (!font || m.available === false || (asked && !asked.has(font.family.toLowerCase()))) continue;
+    if (asked && !asked.has(font.family.toLowerCase())) continue;
     const key = `${m.id}\u0000${m.content_hash ?? ""}`;
     let p = pooledFileCache.get(key);
     if (!p) {
@@ -165,6 +174,80 @@ export async function pooledFontSources(media: readonly PooledFontRef[], familie
     pending.push(p.then((bytes) => bytes && { family: font.family, bytes: bytes.slice(0), weight: lo === hi ? String(lo) : `${lo} ${hi}`, style: font.italic ? "italic" as const : "normal" as const }));
   }
   return (await Promise.all(pending)).filter((f): f is FontSource => f !== null);
+}
+
+/// The project's own faces in the document, by item and content. The preview
+/// keeps them in step with the pool: a font removed or replaced leaves the
+/// document, and a library face of a project font's family is evicted, so the
+/// face the preview draws is the one the export draws.
+const documentPooled = new Map<string, FontFace>();
+/// Files that answered no font at this content; asked again once it changes.
+const documentPooledUnread = new Set<string>();
+let documentShadowed: ReadonlySet<string> = NONE;
+let documentSync: Promise<boolean> = Promise.resolve(false);
+
+/// Evict the library faces of the families the project's own fonts draw.
+function evictShadowedInDocument(): void {
+  evictFamilies(document.fonts, documentShadowed, new Set(documentPooled.values()));
+}
+
+/// Bring `document.fonts` in step with the project's own fonts. Answers
+/// whether any face came or went. Calls run one after another, in order.
+/// MAIN-THREAD ONLY.
+export function syncPooledFontsIntoDocument(media: readonly PooledFontRef[]): Promise<boolean> {
+  const run = documentSync.catch(() => false).then(() => syncDocument(media));
+  documentSync = run;
+  return run;
+}
+
+async function syncDocument(media: readonly PooledFontRef[]): Promise<boolean> {
+  const wanted = new Map<string, PooledFontRef>(media.filter(drawsPooled).map((m) => [`${m.id}\u0000${m.content_hash ?? ""}`, m] as const));
+  let changed = false;
+  for (const [key, face] of documentPooled) {
+    if (wanted.has(key)) continue;
+    document.fonts.delete(face);
+    documentPooled.delete(key);
+    changed = true;
+  }
+  for (const key of documentPooledUnread) if (!wanted.has(key)) documentPooledUnread.delete(key);
+  documentShadowed = pooledFontFamilies(media);
+  await Promise.all([...wanted].filter(([key]) => !documentPooled.has(key) && !documentPooledUnread.has(key)).map(async ([key, m]) => {
+    try {
+      const [src] = await pooledFontSources([m]);
+      if (!src) { documentPooledUnread.add(key); return; }
+      const face = new FontFace(src.family, src.bytes, { ...(src.weight ? { weight: src.weight } : {}), ...(src.style ? { style: src.style } : {}) });
+      await face.load();
+      document.fonts.add(face);
+      documentPooled.set(key, face);
+      changed = true;
+    } catch (err: unknown) {
+      // Not remembered: a failed read or load is tried on the next sync.
+      console.warn("[fonts] project font load failed", err);
+    }
+  }));
+  evictShadowedInDocument();
+  if (changed) noteFontsChanged();
+  return changed;
+}
+
+/// Library faces registered into the document after a project font: evicted
+/// again when their family is the project's. MAIN-THREAD ONLY.
+export function settleShadowedLibraryFaces(): void {
+  if (typeof document !== "undefined") evictShadowedInDocument();
+}
+
+/// The project fonts `families` name that `faces` did not bring: their file
+/// is missing, changed or unreadable. An export refuses rather than drawing
+/// another face under the project's name, as for a library file.
+export function unreadProjectFonts(media: readonly PooledFontRef[], families: readonly string[], faces: readonly FontSource[]): string[] {
+  const named = new Set(families.flatMap((f) => familyLeaves(f).map((l) => l.toLowerCase())));
+  const drawn = new Set(faces.map((f) => f.family.toLowerCase()));
+  const out = new Map<string, string>();
+  for (const m of media) {
+    const family = m.font?.family;
+    if (family && named.has(family.toLowerCase()) && !drawn.has(family.toLowerCase())) out.set(family.toLowerCase(), family);
+  }
+  return [...out.values()];
 }
 
 /// Per-family OS-resolution cache (main-thread realm). A session's verdict for

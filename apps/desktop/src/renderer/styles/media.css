@@ -311,7 +311,8 @@
   background: var(--card);
 }
 
-.media-thumbnail.is-audio {
+.media-thumbnail.is-audio,
+.media-thumbnail.is-font {
   display: flex;
   align-items: center;
   justify-content: center;

@@ -33,9 +33,10 @@ wants to set a face it has, or one it made.
   (bounds-checked) into `metadata.font`, an optional field (no schema bump);
   a file over 32 MB or naming no usable family is refused. The renderer reads
   it by media id, never by a path it supplies. A Font item is never placed on
-  the timeline, and the audit names a family no source can draw. The renderer registers it from the pooled
-  file in preview and export, so the project carries its font to another
-  machine. Agents import one with `import_media` and see every available
+  the timeline, and the audit names a family no source can draw. The renderer
+  registers it from the pooled file in preview and export, so the project
+  carries its font to another machine; a layer naming one whose file is
+  missing fails the export rather than drawing another face. Agents import one with `import_media` and see every available
   family through `list_fonts`.
 
 ## Consequences
@@ -43,9 +44,9 @@ wants to set a face it has, or one it made.
 - The app grows by the library's size (about 11 MB of TTF).
 - Text laid out before a late face landed is laid out again: layout keys on a
   font generation that every landing bumps.
-- An older build cannot open a project holding a `Font` item (it does not know
-  the kind); restoring a pre-upgrade backup is the only downgrade, as for any
-  format addition.
+- An older build has no `Font` kind: it opens such a project and keeps the
+  item, but that item's resource and derivative jobs fail there. Restoring a
+  pre-upgrade backup is the only clean downgrade, as for any format addition.
 
 ## Rejected
 

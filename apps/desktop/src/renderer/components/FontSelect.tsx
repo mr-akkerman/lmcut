@@ -3,6 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Combobox } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
 import { DEFAULT_CAPTION_FONT_FAMILY, BUNDLED_FONT_FAMILIES } from "../../shared/fonts";
+
+// Core is looked up first: a project font of a core name never draws.
+const CORE_FAMILIES = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()));
 import { FONT_CATEGORIES, FONT_LIBRARY, familyLeaves, type FontCategory } from "../../shared/fontLibrary";
 import { AppIcon } from "./AppIcon";
 import { AppComboboxPositioner } from "./PopupPositioner";
@@ -45,7 +48,7 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
   }, [attempt]);
 
   // The project's own fonts (Font pool items); the preview registers them.
-  const projectKey = useProjectStore((s) => (s.summary?.media ?? []).flatMap((m) => (m.font && m.available !== false ? [m.font.family] : [])).join("\u0000"));
+  const projectKey = useProjectStore((s) => (s.summary?.media ?? []).flatMap((m) => (m.font && m.available !== false && !CORE_FAMILIES.has(m.font.family.toLowerCase()) ? [m.font.family] : [])).join("\u0000"));
   const projectFamilies = useMemo(() => (projectKey ? [...new Set(projectKey.split("\u0000"))].sort((a, b) => a.localeCompare(b)) : []), [projectKey]);
 
   const groups = useMemo<FontGroup[]>(() => {

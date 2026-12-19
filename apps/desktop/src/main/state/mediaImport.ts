@@ -124,6 +124,8 @@ export function checkImportPath(asked: string, deps: Pick<MediaImportDeps, 'work
   if (facts.kind === 'directory') throw new McpArgError(`path ${path} is a directory — import_media takes files; list the ones inside in paths`, field)
   if (facts.kind !== 'file') throw new McpArgError(`path ${path} is not a regular file — import_media takes a media file`, field)
   if (!facts.readable) throw new McpArgError(`path ${path} is not readable by this process — check its permissions, then retry`, field)
+  // Decided by name, here with the other checks, so a batch refuses whole.
+  if (/\.(woff2?|ttc|otc)$/i.test(path)) throw new McpArgError(`path ${path}: ${/\.(ttc|otc)$/i.test(path) ? 'a font collection holds several fonts; import one face as .ttf or .otf' : 'WOFF / WOFF2 web fonts are not imported; convert the font to .ttf or .otf'}. Nothing was imported`, field)
   return path
 }
 
@@ -158,7 +160,6 @@ async function ensureImported(asked: string, deps: MediaImportDeps, write: Write
     }
     // A font is read before anything is written: a file that draws no
     // nameable family, or a format the renderer cannot register, is refused.
-    if (/\.(woff2?|ttc|otc)$/i.test(path)) throw new McpArgError(`path ${path}: ${/\.(ttc|otc)$/i.test(path) ? 'a font collection holds several fonts; import one face as .ttf or .otf' : 'WOFF / WOFF2 web fonts are not imported; convert the font to .ttf or .otf'}. Nothing was imported`, 'path')
     let font: FontFaceMeta | null = null
     if (/\.(ttf|otf)$/i.test(path)) {
       let read: FontFileRead

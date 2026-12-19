@@ -82,5 +82,9 @@ describe('readPooledFont', () => {
     expect(await readPooledFont(pool(item({ path_abs: path.resolve(__dirname, 'fontFile.ts') })), 'm')).toBeNull()
     expect(await readPooledFont(pool(item({ path_abs: path.join(LIB, 'missing.ttf') })), 'm')).toBeNull()
     expect(await readPooledFont(null, 'm')).toBeNull()
+    // A record naming another family than its file: never registered under the borrowed name.
+    expect(await readPooledFont(pool(item({ metadata: { font: { family: 'Inter', weight: [400, 400], italic: false } } })), 'm')).toBeNull()
+    // Not a regular file: refused before any read.
+    expect(await readPooledFont(pool(item({ path_abs: '/dev/zero' })), 'm')).toBeNull()
   })
 })

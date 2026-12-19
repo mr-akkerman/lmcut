@@ -9,8 +9,9 @@ export interface MediaFontMetadata { family: string; weight: [number, number]; i
 
 export const FONT_FAMILY_MAX = 128
 /** Characters a family name may not hold: a layer's `font.family` is a comma
- *  chain of (optionally quoted) names. */
-const FORBIDDEN = /[,"'\\\p{Cc}]/u
+ *  chain of (optionally quoted) names, and an invisible or direction-changing
+ *  character would let one name pass for another in every list. */
+const FORBIDDEN = /[,"'\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
 
 const isWeight = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000
 

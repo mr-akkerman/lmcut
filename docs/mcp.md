@@ -1114,8 +1114,8 @@ the skill.
 ### Fonts
 
 `list_fonts { query? }` — every family a Text layer can name in `font_family`
-(`add_layers` kind `text`, `update_layer_params`, `restyle_captions`), by
-source in lookup order: `default` (the default chain), `core`, `project` (the
+(`update_layer_params`; for captions the caption token, then
+`restyle_to_taste`), by source in lookup order: `default` (the default chain), `core`, `project` (the
 project's own font files: `{ family, media_id, weight, italic }`), `library`
 (shipped with the app: `{ family, category, weight }`, `category` one of sans,
 display, handwriting, serif, mono) and `installed` (this machine's families,
@@ -1123,7 +1123,9 @@ null until scanned). `weight` is the `[lo, hi]` range drawn without
 synthesis. `query` keeps families whose name contains it, case aside. A
 family is named exactly as listed; a project font shadows a library or
 installed one of the same name. Core, project and library fonts render the
-same on every machine, installed ones only here. To use a font the agent has
+same on every machine, installed ones only here. A project font whose file is
+missing is still listed; `check_composition` reports `font-unavailable` for
+it and an export naming it fails. To use a font the agent has
 or makes, `import_media` its `.ttf` / `.otf`. Records nothing
 ([captions.md § Fonts](captions.md#fonts), ADR 0173).
 

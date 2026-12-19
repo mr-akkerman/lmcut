@@ -80,8 +80,12 @@ Agents see them all through `list_fonts`:
   pooled file by media id over `font:readPooled` (main resolves the path from
   the pool and serves only a file that still reads as a font) and registers it
   under that family with its weight and style: the export gets the project
-  fonts its layers name, the preview every project font. A project font
-  shadows a library or installed font of the same name. A Font item is never
+  fonts its layers name, the preview every project font (removed or replaced
+  files leave the preview too). A project font shadows a library or installed
+  font of the same name; one named like a core family is never drawn. A
+  project font a layer names whose file is missing or changed fails the
+  export (relink it or choose another font) and is reported by
+  `font-unavailable`, rather than drawn in another face. A Font item is never
   placed on the timeline (a drop is refused, `add_layers` names the family to
   set instead); `check_composition` reports `font-unavailable` for a family
   no source can draw.

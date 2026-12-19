@@ -10,7 +10,7 @@
 // this resolves.
 
 import { convertFileSrc } from "@/bridge/ipc";
-import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, pooledFontSources, resolveFontsForFamilies } from "../fonts/registry";
+import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, pooledFontSources, resolveFontsForFamilies, unreadProjectFonts } from "../fonts/registry";
 
 import type { MediaSummary, ProjectSummary } from "../../ipc";
 import { rendererOS } from "../../platform";
@@ -207,10 +207,15 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
   // Core, then the project's own fonts, then the library, then installed: a
   // project font shadows a library or installed font of its name.
   const pooled = pooledFontFamilies(summary.media);
+  const pooledFaces = await pooledFontSources(summary.media, userFamilies);
+  const unread = unreadProjectFonts(summary.media, userFamilies, pooledFaces);
+  if (unread.length > 0) {
+    throw new Error(`project font ${unread.map((f) => `"${f}"`).join(", ")} cannot be read: its file is missing or changed. Relink it in the media pool or choose another font.`);
+  }
   const osBytes = await resolveFontsForFamilies(userFamilies, pooled);
   const fontBytes = [
     ...(await loadBundledFontBytes()),
-    ...(await pooledFontSources(summary.media, userFamilies)),
+    ...pooledFaces,
     ...(await libraryFontSources(userFamilies, pooled)),
     ...Object.entries(osBytes).map(([family, bytes]) => ({ family, bytes })),
   ];

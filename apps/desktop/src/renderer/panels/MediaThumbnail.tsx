@@ -84,7 +84,7 @@ export function MediaThumbnail({
   // A font shows a specimen set in its own face (the preview registers every
   // project font), so the pool reads like a type tray.
   const fontFamily = useMediaById(mediaKind === "Font" ? mediaId : null)?.font?.family ?? null;
-  return <div ref={root} className={`media-thumbnail${src === null ? " is-placeholder" : ""}${isAudio ? " is-audio" : ""}`}>
+  return <div ref={root} className={`media-thumbnail${src === null ? " is-placeholder" : ""}${isAudio ? " is-audio" : ""}${mediaKind === "Font" ? " is-font" : ""}`}>
     {isAudio && <AppIcon icon={Music2} size="display" className="media-audio-glyph" aria-hidden="true" />}
     {mediaKind === "Font" && <span className="media-font-specimen" aria-hidden="true" style={fontFamily ? { fontFamily: `"${fontFamily}", sans-serif` } : undefined}>Aa</span>}
     {src !== null && <img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />}
