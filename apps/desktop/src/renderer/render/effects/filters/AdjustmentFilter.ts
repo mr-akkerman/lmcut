@@ -1,5 +1,5 @@
 import {
-  defaultFilterVert, Filter, type FilterSystem, GlProgram, GpuProgram, type RenderSurface, Texture, TexturePool, UniformGroup,
+  AlphaFilter, defaultFilterVert, Filter, type FilterSystem, GlProgram, GpuProgram, type RenderSurface, Texture, TexturePool, UniformGroup,
 } from "pixi.js";
 import { FILTER_GLOBALS_WGSL } from "./bloomSources";
 import { pinUniformBuffer, releaseUniformBuffer } from "./uniformBufferResidency";
@@ -39,6 +39,8 @@ fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 export class AdjustmentFilter extends Filter {
   private chain: readonly Filter[] = [];
   private readonly uniforms: UniformGroup;
+  /// Copies the input aside when it must survive the chain (see `apply`).
+  private readonly copy = new AlphaFilter({ alpha: 1 });
 
   constructor() {
     const uniforms = new UniformGroup({ uOpacity: { value: 1, type: "f32" } });
@@ -60,24 +62,41 @@ export class AdjustmentFilter extends Filter {
     (this.uniforms.uniforms as { uOpacity: number }).uOpacity = Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1;
   }
 
+  /// Whether this frame's pass changes anything: an enabled effect, and an
+  /// opacity above zero. The compositor skips the pass when it does not.
+  get active(): boolean {
+    return (this.uniforms.uniforms as { uOpacity: number }).uOpacity > 0 && this.chain.some((f) => f.enabled);
+  }
+
   override apply(filterManager: FilterSystem, input: Texture, output: RenderSurface, clearMode: boolean): void {
     const resources = this.resources as Record<string, unknown>;
-    const held: Texture[] = [];
+    const opacity = (this.uniforms.uniforms as { uOpacity: number }).uOpacity;
+    // The chain runs ping-pong, holding at most two pooled textures, however
+    // long it is. Some filters write into their own input (Pixi's BlurFilter
+    // ping-pongs through it), so below full opacity, where the mix still
+    // needs the untouched input, the chain starts from a copy.
+    let current = input;
     try {
-      let current = input;
-      for (const f of this.chain) {
-        if (!f.enabled) continue;
-        const next = TexturePool.getSameSizeTexture(input);
-        held.push(next);
-        f.apply(filterManager, current, next, true);
-        current = next;
+      if (opacity > 0) {
+        for (const f of this.chain) {
+          if (!f.enabled) continue;
+          if (current === input && opacity < 1) {
+            const copied = TexturePool.getSameSizeTexture(input);
+            this.copy.apply(filterManager, input, copied, true);
+            current = copied;
+          }
+          const next = TexturePool.getSameSizeTexture(input);
+          f.apply(filterManager, current, next, true);
+          if (current !== input) TexturePool.returnTexture(current);
+          current = next;
+        }
       }
-      // With no effect to run the input mixes with itself: a pass-through.
+      // With nothing run the input mixes with itself: a pass-through.
       resources.uGradedTexture = current.source;
       resources.uGradedSampler = current.source.style;
       filterManager.applyFilter(this, input, output, clearMode);
     } finally {
-      for (const t of held) TexturePool.returnTexture(t);
+      if (current !== input) TexturePool.returnTexture(current);
       // Hold no pooled texture between frames.
       resources.uGradedTexture = Texture.EMPTY.source;
       resources.uGradedSampler = Texture.EMPTY.source.style;
@@ -88,6 +107,7 @@ export class AdjustmentFilter extends Filter {
   override destroy(destroyPrograms = false): void {
     releaseUniformBuffer(this.uniforms);
     this.chain = [];
+    this.copy.destroy(destroyPrograms);
     super.destroy(destroyPrograms);
   }
 }

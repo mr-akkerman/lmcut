@@ -205,7 +205,7 @@ export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<
   // The pictures took seconds: the project, the export state and the target
   // are read again before anything is written.
   deps.assertCurrent()
-  const { effect, layer: current, compositionId } = checkTarget(deps.snapshot(), a)
+  const { effect } = checkTarget(deps.snapshot(), a)
   // A repointed effect keeps its intensity; `after` mixes by a static one,
   // as drawn (a keyframed intensity is reported at full).
   const iv = effect?.params.intensity
@@ -216,7 +216,9 @@ export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<
   deps.assertCurrent()
   const asset = { media_id: mediaId }
   if (a.apply_to === 'adjustment') {
-    // A fresh lane on top of the target's composition, over the target's span.
+    // The import took time too: the target's span and composition as they
+    // stand now. Its lane sits right above the top picture lane there.
+    const { layer: current, compositionId } = checkTarget(deps.snapshot(), a)
     const placed = deps.mcpCall('add_layers', JSON.stringify({ composition_id: compositionId, layers: [{ t_start_us: current.t_start_us, t_end_us: current.t_end_us, label: stem, content: { kind: 'adjustment' } }] }))
     if (!placed.ok) throw new MatchLookRefusal({ ...placed.error, message: `the LUT ${mediaId} was made (it stays in the pool), but its Adjustment layer was refused: ${placed.error.message}` })
     const adjustmentId = (placed.result.structuredContent?.layers as Array<{ layer_id: string }> | undefined)?.[0]?.layer_id

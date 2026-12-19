@@ -43,7 +43,7 @@ import { applyCompositionsDelete, applyGroupsAddMembers, applyGroupsCreate, appl
 import { applyMoveLayersToComposition } from './mutations/moveToComposition'
 import { applySetLayerFlags, applySetLayersEnabled, applyUpdateLayer, type LayerPatch } from './mutations/update'
 import { applyFitComposition } from './mutations/composition'
-import { applyDurationAutofit, compositionOf, locateLayer, locateTrack, requireLayer, requireSameComposition, requireTrack, scopeComposition } from './mutations/helpers'
+import { applyDurationAutofit, compositionOf, locateLayer, locateTrack, requireLayer, requireSameComposition, requireTrack, scopeComposition, topPictureLane } from './mutations/helpers'
 import { applyAttachMarker, applyDetachMarker, applyUpdateMarker, applyRemoveMarker, type MarkerPatch } from './mutations/markers'
 import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/tracks'
 import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectPatch } from './mutations/effects'
@@ -1779,10 +1779,9 @@ export function createActor(opts: ActorOptions): ActorHandle {
           const t0 = parseNum(wireArgs.tStartUs, 'tStartUs')
           const t1 = t0 + resolveDurationUs(parseNumOpt(wireArgs.durationUs, 'durationUs'))
           const params: LayerParams = { kind: 'Adjustment', opacity: { mode: 'Static', value: 1 } }
-          let top = -1
-          scope.tracks.forEach((t, i) => { if (t.role === null) top = i })
+          const top = topPictureLane(scope)
           const lane = top >= 0 ? scope.tracks[top]! : null
-          if (lane && !lane.locked && lane.layers.every((l) => !(t0 < l.t_end_us && l.t_start_us < t1))) {
+          if (lane && lane.role === null && !lane.locked && lane.layers.every((l) => !(t0 < l.t_end_us && l.t_start_us < t1))) {
             const id = commit(HISTORY_SUMMARY.layerAdd, layerRef, { kind: 'Coarse' }, (d) => applyAddLayer(d, idGen, lane.id, params, t0, t1))
             return { ok: true, value: id }
           }
@@ -2197,7 +2196,9 @@ export function createActor(opts: ActorOptions): ActorHandle {
           try {
             placed = commit(summary, (r: PlacedLayer[]) => layerRefs(r.flatMap((x) => x.linked ? [x.layer_id, x.linked.audio_layer_id] : [x.layer_id])), { kind: 'Coarse' }, (d) => plans.map((pl): PlacedLayer => {
               // `label: null` leaves a spawned lane's name to its position (docs/data-model.md#track).
-              const track = pl.track ?? applyAddTrack(d, idGen, null, undefined, scope.id)
+              // A fresh lane for an Adjustment layer sits right above the top
+              // picture lane, below role lanes (`topPictureLane`).
+              const track = pl.track ?? applyAddTrack(d, idGen, null, pl.params?.kind === 'Adjustment' ? topPictureLane(scopeComposition(d, scope.id)) + 1 : undefined, scope.id)
               const id = pl.group !== null
                 ? applyAddGroupLayer(d, idGen, pl.group, track, pl.t0, pl.t1 ?? undefined)
                 : applyAddLayer(d, idGen, track, pl.params!, pl.t0, pl.t1!)

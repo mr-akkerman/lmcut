@@ -953,7 +953,41 @@ function KindFields({
       return <MotifFields layer={layer} v={layer.params} commit={commit} onMutated={onMutated} framed={framed} />;
     case "CompositionRef":
       return <GroupFields layer={layer} v={layer.params} onMutated={onMutated} fpsNum={fpsNum} fpsDen={fpsDen} framed={framed} />;
+    case "Adjustment":
+      return <AdjustmentFields layer={layer} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} framed={framed} />;
   }
+}
+
+/// An Adjustment layer (ADR 0176) has no transform: its opacity, how strongly
+/// its chain grades what lies beneath, is its one field (fades included, as a
+/// transition on it is refused).
+function AdjustmentFields({
+  layer,
+  tInLayerUs,
+  playheadInSpan,
+  onMutated,
+  framed = false,
+}: {
+  layer: LayerSummary;
+  tInLayerUs: number;
+  playheadInSpan: boolean;
+  onMutated: () => Promise<void>;
+  framed?: boolean;
+}) {
+  const { t } = useTranslation();
+  const field = <InspectorAnimField layer={layer} desc={OPACITY} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />;
+  if (framed) {
+    return (
+      <CardGroup density="compact" className="inspector-card" ariaLabel={t("property_panel.frame")} data-testid="inspector-card-adjustment">
+        <EditControls className="inspector-card-rows">{field}</EditControls>
+      </CardGroup>
+    );
+  }
+  return (
+    <PropSection layerKind={layer.kind} sectionId="transform" title={t("property_panel.frame")}>
+      {field}
+    </PropSection>
+  );
 }
 
 /// The inspector's Effects section: a clip's fades and its effect chain in

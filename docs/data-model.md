@@ -420,7 +420,7 @@ No content of its own: its effect chain acts on everything beneath it in its
 composition during its span, mixed back by `opacity`, its only param and only
 animatable one. No transform, source window or media; a visual layer for
 overlap. No transition may touch it (`TransitionUnsupportedLayerKind`).
-Drawn from task 21.11; until then the renderer skips it.
+How it is drawn: `render.md` § Adjustment layers.
 
 ### Text box
 
@@ -547,7 +547,8 @@ tangent would be silently different motion.
 
 **Animatable params.** Visual kinds: position (`x`/`y`, or `path_progress` in
 Path mode), `scale_x`, `scale_y`, `rotation_deg`, `anchor_x`, `anchor_y`,
-`opacity`; Text adds `color`; Audio `gain_db`, `pan`; Color `color`. Effect
+`opacity`; Text adds `color`; Audio `gain_db`, `pan`; Color `color`;
+Adjustment `opacity` alone. Effect
 params are `effects[<id>].params[<key>]`; `audio.*` effect params refuse a
 Keyframed track (whole-clip bake). The list has one home per side:
 `animatableParams` in `renderer/keyframe/descriptors.ts`, and

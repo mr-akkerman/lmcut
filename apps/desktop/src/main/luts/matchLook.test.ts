@@ -75,6 +75,10 @@ describe('match_look', () => {
     expect(adj.params.kind).toBe('Adjustment')
     expect([adj.t_start_us, adj.t_end_us]).toEqual([layerOf(actor, layer).t_start_us, layerOf(actor, layer).t_end_us])
     expect(adj.effects.map((e) => [e.id, e.kind, e.asset?.media_id])).toEqual([[r.effect_id, 'lut', r.lut_media_id]])
+    // Above the target, so it grades it.
+    const tracks = actor.snapshot().compositions[actor.snapshot().root_id]!.tracks
+    const laneOf = (id: string) => tracks.findIndex((t) => t.layers.some((l) => l.id === id))
+    expect(laneOf(r.adjustment_layer_id!)).toBeGreaterThan(laneOf(layer))
   })
 
   it('repoints an existing lut effect on a second pass, rendering the target without it', async () => {

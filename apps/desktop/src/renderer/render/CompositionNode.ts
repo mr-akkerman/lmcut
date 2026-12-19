@@ -392,6 +392,11 @@ interface ActiveColor {
 
 /// An Adjustment layer (ADR 0176): the container the picture beneath it is
 /// moved into each frame, and the pass that grades it.
+/// The most Adjustment passes one composition stages in a frame (ADR 0176);
+/// past it a further Adjustment layer is skipped, in preview and export alike.
+/// Each pass holds a full-frame target while the passes nested in it draw.
+export const MAX_ADJUSTMENT_PASSES = 16;
+
 interface ActiveAdjustment {
   container: Container;
   filter: AdjustmentFilter;
@@ -449,6 +454,9 @@ export class CompositionNode {
   private imageLoadPromises = new Map<string, Promise<void>>();
   private colors = new Map<string, ActiveColor>();
   private adjustments = new Map<string, ActiveAdjustment>();
+  /// Adjustment passes staged this frame; each nests the picture beneath it
+  /// one filter deeper, so their number is bounded.
+  private adjustmentPasses = 0;
   private texts = new Map<string, ActiveText>();
   private activeMotifs = new Map<string, ActiveMotif>();
   /// A repaint at the end of a Motif's hold: a paused preview has no tick to
@@ -661,7 +669,8 @@ export class CompositionNode {
     }
     this.lastPresentedRootUs = effectOpts.rootTimeUs!;
     const tRebuild = stageNow();
-    this.container.removeChildren();
+    this.clearStage();
+    this.adjustmentPasses = 0;
     stageAdd(STAGE.SceneRebuild, tRebuild);
 
     // Two-input transition node: pick this frame's active windows, then let
@@ -742,6 +751,7 @@ export class CompositionNode {
   /// wraps this one in turn.
   private stageAdjustment(layer: LayerSummary, tInLayerUs: number, effectOpts: EffectOpts): void {
     if (layer.params.kind !== "Adjustment" || this.container.children.length === 0) return;
+    if (this.adjustmentPasses >= MAX_ADJUSTMENT_PASSES) return;
     let adj = this.adjustments.get(layer.id);
     if (!adj) {
       adj = { container: new Container(), filter: new AdjustmentFilter(), effects: new EffectChain() };
@@ -752,6 +762,9 @@ export class CompositionNode {
     const chain = effectsFor(adj.effects, layer, tInLayerUs, { ...effectOpts, fpsNum: this.host.fpsNum(), fpsDen: this.host.fpsDen() });
     stageAdd(STAGE.Effects, tEffects);
     adj.filter.set(chain, resolveAnimated(layer.params.opacity, tInLayerUs, 1));
+    // No enabled effect, or no opacity: nothing changes, so nothing nests.
+    if (!adj.filter.active) return;
+    this.adjustmentPasses++;
     // The whole composition frame, so a frame-relative effect (a vignette)
     // sits on the frame and not on the bounds of what happens to be beneath.
     const area = adj.container.filterArea ??= new Rectangle(0, 0, this.width, this.height);
@@ -761,6 +774,13 @@ export class CompositionNode {
     const beneath = this.container.removeChildren();
     adj.container.addChild(...beneath);
     this.container.addChild(adj.container);
+  }
+
+  /// Empty the stage, and every Adjustment container a previous frame moved
+  /// sprites into: a sprite left parented there would read as staged.
+  private clearStage(): void {
+    this.container.removeChildren();
+    for (const a of this.adjustments.values()) a.container.removeChildren();
   }
 
   private disposeAdjustment(a: ActiveAdjustment): void {
@@ -839,7 +859,7 @@ export class CompositionNode {
   /// empty container, and the transition node's RTs back in the pool.
   compositeNothing(): void {
     if (this.disposed) return;
-    this.container.removeChildren();
+    this.clearStage();
     if (this.transitionNodes?.hasNodes()) this.transitionNodes.beginFrame([]);
   }
 
@@ -1114,7 +1134,7 @@ export class CompositionNode {
       c.effects.dispose();
     }
     this.clips.clear();
-    this.container.removeChildren();
+    this.clearStage();
     this.cancelAllSwaps();
     this.transitionNodes?.reset();
     for (const ref of this.refs.values()) ref.sprite.node.suspend();

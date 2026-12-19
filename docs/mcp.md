@@ -599,14 +599,15 @@ command layer's own error (`LayerLocked`, `TrackLocked`); the target is
 checked again, and the project must still be the open one with no export
 running, before anything is written. `apply_to` is `layer` (default) or
 `adjustment`: a new Adjustment layer over the target's span, on a fresh track
-of the target's composition, holds the lut effect and grades everything
+right above the top picture lane of the target's composition, holds the lut effect and grades everything
 beneath it there (ADR 0176; not with `effect_id`; answered as
 `adjustment_layer_id`, three commits). Answers `lut_media_id`, `effect_id`, `effect`
 (`added` / `updated`), `t_target_us`, Lab summaries `reference`, `before`,
 `after` and `distance { before, after }`; `after` is the target sampled
 through the baked table, mixed by a repointed effect's static intensity
-(a keyframed one is reported at full). Two commits, the import and the effect; a refused
-effect leaves the LUT in the pool and says so), `delete_media`
+(a keyframed one is reported at full). Two commits, the import and the effect
+(three with `apply_to: "adjustment"`, the layer between them); a refused
+step leaves what came before it (the LUT, the layer) and says so), `delete_media`
 (`force` cascades like `delete_layers`; a LUT read by effects or look
 templates refuses with `MediaInUse { referenced_by, effects, looks }`, and
 `force` removes those effects and templates, never their layers or looks),
@@ -631,7 +632,8 @@ tokens, then manifest defaults; a `media` prop names `"<media_id>"` or
 composition; refuses root, cycles, empty; `t_end_us` defaults to its length)
 and `adjustment` (no content: its effects grade everything beneath it in its
 composition during its span, mixed by its opacity, ADR 0176; its `transform`
-takes `opacity` alone, `update_layer_params` patches `{ kind: "Adjustment",
+takes `opacity` alone, a fresh track for it opens right above the top picture
+lane (plain, A-roll or B-roll; caption lanes stay above), `update_layer_params` patches `{ kind: "Adjustment",
 opacity }`, and a transition on it is refused).
 A layer without `track_id` opens a fresh track inside the same commit, in
 `composition_id` (else the root); with one, `composition_id` cross-checks it.
