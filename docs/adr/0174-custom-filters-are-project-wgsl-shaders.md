@@ -8,52 +8,96 @@ Date: 2026-12-19
 
 ## Context
 
-Effects are Pixi filter chains whose catalog lives in the renderer (ADR 0027),
-seven kinds in all. A director asks their agent for a look the catalog does
-not have — "make it VHS", "match this frame" — and the agent, which can read
-frames (`render_frames`), should be able to write the filter itself, check it
-on a frame and apply it. Preview prefers WebGPU while the native export
-forces WebGL2 (`render.md` § Encode exits), so a filter must run on both.
+Effects are Pixi filter chains (ADR 0027): seven visual kinds, their param
+specs shared in `shared/effects/params.ts` and their filters in the renderer's
+registry, plus offline `audio.*` kinds. A director asks their agent for a look
+the catalog does not have ("make it VHS", "match this frame"), and the agent,
+which can read frames (`render_frames`), should be able to write the filter,
+check it on a frame and apply it. Preview prefers WebGPU while the native
+export forces WebGL2 (`render.md` § Encode exits), so a filter must run on
+both. Pixi builds uniform setters with `new Function` from uniform names, and
+the packaged renderer grants `'unsafe-eval'` for it (`security.md`).
 
 ## Decision
 
-- **A custom filter is a definition in the project**, `project.filters[id] =
-  { name, source_wgsl, params, meta, revision }`, so it travels with the
-  project. A layer uses one as an ordinary effect of kind `custom.<id>`;
-  params stay scalar `Animated<number>` (a colour is three, grouped like the
-  chroma key's), keyframed as `effects[<id>].params[<key>]`. `meta` describes
-  where and when the filter fits (ADR 0177).
-- **One source language, WGSL.** The author writes
-  `fn filter(color: vec4f, uv: vec2f) -> vec4f` with helpers: `src(uv)` (the
-  input frame, neighbours included), `p.<param>`, `ctx.time_s`, `ctx.frame`,
-  `ctx.resolution`, `ctx.seed`, `hash()` and `noise()`. The app wraps it into
-  a whole shader. The Rust crate `naga`, in the native module, validates it
-  and translates it to GLSL ES 3.00 for WebGL; errors return with line and
-  column. The translation is derived, keyed by the source's hash, never
-  stored.
-- **Sandbox.** The shader sees the input frame, its params and the context,
-  nothing else: no other textures, files, network or script. Limits: 64 KB of
-  source, 24 params, one pass. It runs in Chromium's GPU process under its
-  own validation (Tint, ANGLE), as a web page's shader does, so a project's
-  shader runs when the project opens, without a prompt. A lost GPU device in
-  preview disables the filter and reports it; the export fails with that
-  error rather than drawing the frame without it.
-- **Deterministic.** Time and frame come from the composition clock, noise
-  from `hash(frame, seed)`: preview and export draw the same frames, and an
-  export repeats.
-- **One schema bump for the filters work**: `SCHEMA_VERSION` 5 → 6 adds
-  `project.filters`, `project.looks` (ADR 0177), `effect.asset` (ADR 0175),
-  `effect.mask` and the `Adjustment` layer kind (ADR 0176). The migration adds
-  empty fields; an older build refuses the project instead of half-reading it.
-- Over MCP: `preview_filter` (frames with a draft, no project change),
-  `create_filter`, `update_filter`, `delete_filter`; the catalog
-  (`effects://catalog`) lists project filters beside the built-in kinds.
+**Definition.** A custom filter lives in the project, so it travels with it:
+`project.filters[<filter_id>] = { name, category, source_wgsl, params, meta,
+revision }`. `params[<key>] = { kind: "number" | "color3" | "toggle", default,
+range, step? }`; keys match `^[a-z][a-z0-9_]{0,31}$`. A layer uses a filter as
+an ordinary effect of kind `custom.<filter_id>`. Stored effect params stay
+scalar `Animated<number>`: a `color3` key `tint` is stored as `tint_r`,
+`tint_g`, `tint_b` (grouped in the inspector like the chroma key's colour) and
+reaches the shader as one `vec3f`; a `toggle` is 0 or 1. They are keyframed as
+`effects[<effect_id>].params[<key>]`. `meta` (ADR 0177) says where and when
+the filter fits; its `summary` is the description the UI shows.
+
+This widens ADR 0027's boundary: the command layer now resolves
+`custom.<filter_id>` against `project.filters` (unknown filter refused over
+MCP, param defaults for reads and keyframes), and `delete_filter` refuses
+while a layer or look uses the filter unless `force`, which removes those
+effects. An unknown kind written by a newer build is still stored and skipped.
+
+**Language and contract.** One source, WGSL. The author writes
+`fn filter(color: vec4f, uv: vec2f) -> vec4f` and may call `src(uv)`,
+`p.<key>`, `ctx.time_s`, `ctx.frame`, `ctx.resolution`, `ctx.seed`, `hash()`
+and `noise()`:
+- `uv` is `[0, 1]²` over the effect's frame; the wrapper maps it to the
+  filter texture and clamps `src(uv)` inside Pixi's input clamp, so a read
+  never reaches another pooled texture.
+- Colour is straight (not premultiplied) alpha in and out; the wrapper
+  unpremultiplies and premultiplies around `filter`.
+- `ctx.seed` is derived from the effect instance id, so noise is the same in
+  preview and export and differs between two instances.
+
+**Compiling.** The Rust crate `naga`, in the native module, parses the
+author's function inside the app's own wrapper module, then inspects the IR
+before anything runs: only `filter` and helper functions may be declared (no
+bindings, entry points, overrides or storage), arrays and loop nesting are
+bounded, and a parse runs with a size, depth and time budget under
+`catch_unwind`, off the main event loop, so a pathological source cannot hang
+or crash main. Errors return with line and column. The app supplies both
+shader stages for both backends: WGSL as written, and GLSL ES 3.00 that
+`naga` translates from the same wrapper and the app adapts to Pixi's WebGL
+filter (`uTexture`, `vTextureCoord`, `precision highp float`). Translations
+are derived, keyed by the source's hash, never stored. Proving that link
+against Pixi's WebGL2 `FilterSystem` is the first step of the compiler task.
+
+**Uniform safety.** Project text never names a Pixi uniform or resource. Every
+custom filter's params travel in fixed slots (`uParams: array<vec4f, 24>`,
+packed in declaration order, the same layout under std140 and WGSL), and the
+wrapper reads `p.<key>` from them. Pixi's `new Function` setters see only the
+app's fixed names.
+
+**Sandbox.** The shader sees the input frame, its params and the context:
+no other textures, files, network or script. Limits: 64 KB of source, 24
+params, one pass. Beyond the IR checks it runs in Chromium's GPU process under
+its own validation (Tint, ANGLE), so a project's shader runs when the project
+opens, without a prompt. A GPU device lost while drawing is a lost context,
+not a failed filter: preview disables every custom filter that frame drew,
+reports them and rebuilds its renderer; an export fails with that error rather
+than drawing frames without them. The audit names a filter that does not
+compile (`filter-invalid`).
+
+**Determinism.** Time and frame come from the composition clock and noise from
+`hash(frame, seed)`, so preview and export draw the same frames and an export
+repeats.
+
+**One schema bump for the filters work**: `SCHEMA_VERSION` 5 → 6 adds
+`project.filters`, `project.looks` (ADR 0177), the `Lut` media kind and
+`effect.asset` (ADR 0175), `effect.mask` and the `Adjustment` layer kind (ADR
+0176). The migration adds empty fields; an older build refuses the project
+instead of half-reading it.
+
+**MCP:** `preview_filter` (frames with a draft, no project change),
+`create_filter`, `update_filter` (a new revision; `meta` too),
+`delete_filter`; `effects://catalog` lists project filters beside the built-in
+kinds.
 
 ## Consequences
 
-- The native module gains `naga`; a shader that compiles is still checked on
-  a frame before it is installed.
-- A received project can carry a shader; its reach is a web page's.
+- The native module gains `naga` and a guarded compile path.
+- A received project can carry a shader, bounded by the IR checks and the GPU
+  process's validation; it never reaches script.
 - Built-in stylised filters (VHS, film, CRT…) are written in the same contract
   and serve as the agent's examples.
 
@@ -62,5 +106,7 @@ forces WebGL2 (`render.md` § Encode exits), so a filter must run on both.
 - **GLSL, or both languages from the author**: two sources drift; GLSL → WGSL
   translation is less mature than WGSL → GLSL.
 - **WebGPU only**: the native export runs on WebGL2.
+- **Named uniforms per param**: a project-supplied name would reach Pixi's
+  generated code.
 - **Multi-pass custom filters** for now: one pass covers colour and most
   stylisation; built-in multi-pass kinds (glow, blur) stay in the catalog.
