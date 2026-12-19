@@ -1,9 +1,9 @@
 // The font library: the open-licensed families that ship with the app, so a
 // Text layer set in one looks the same in preview, in export and on every
-// machine. Lives in src/shared/ because the renderer loads the files, the main
-// process answers `list_fonts` and checks a layer's family, and both must read
-// one list. Files are in `assets/fonts/library/`, each family's SIL Open Font
-// License beside them in `licenses/`. docs/captions.md § Fonts.
+// machine. Lives in src/shared/ so every process reads one list: the renderer
+// loads the files, and the main process may name them. Files are in
+// `assets/fonts/library/`, each family's SIL Open Font License beside them in
+// `licenses/`. docs/captions.md § Fonts.
 
 export type FontCategory = 'sans' | 'display' | 'handwriting' | 'serif' | 'mono'
 export const FONT_CATEGORIES: readonly FontCategory[] = ['sans', 'display', 'handwriting', 'serif', 'mono']

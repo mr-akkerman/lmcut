@@ -65,7 +65,7 @@ The built-in "lower-third" Motif bundles the Inter typeface
 
 ## Font library
 
-The font library (`apps/desktop/assets/fonts/library/`) bundles 32 typefaces
+The font library (`apps/desktop/assets/fonts/library/`) bundles typefaces
 from the [Google Fonts](https://github.com/google/fonts) collection, each
 under the **SIL Open Font License 1.1** with its copyright notice; every
 family's license ships beside the fonts in `licenses/` and in the packaged

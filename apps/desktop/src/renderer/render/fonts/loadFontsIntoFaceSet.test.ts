@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // apps/desktop/src/renderer/render/fonts/loadFontsIntoFaceSet.test.ts
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CanvasTextMetrics } from "pixi.js";
 import { fontGeneration, loadFontsIntoFaceSet } from "./loadFontsIntoFaceSet";
 
 describe("loadFontsIntoFaceSet", () => {
@@ -81,6 +82,7 @@ describe("loadFontsIntoFaceSet", () => {
       async load() { return this; }
     });
     const faces = new Set<FontFace>();
+    const clear = vi.spyOn(CanvasTextMetrics, "clearMetrics");
     const before = fontGeneration();
     await loadFontsIntoFaceSet(faces as unknown as FontFaceSet, [
       { family: "PT Sans", bytes: new ArrayBuffer(4), weight: "400" },
@@ -88,6 +90,8 @@ describe("loadFontsIntoFaceSet", () => {
     ]);
     expect(made).toEqual([["PT Sans", "400"], ["PT Sans", "700"]]);
     expect(fontGeneration()).toBe(before + 2);
+    // Line metrics measured in a fallback are dropped, so the face's own are read.
+    expect(clear).toHaveBeenCalledTimes(2);
     // Registered already: nothing lands, so nothing needs laying out again.
     await loadFontsIntoFaceSet(faces as unknown as FontFaceSet, [{ family: "PT Sans", bytes: new ArrayBuffer(4), weight: "700" }]);
     expect(fontGeneration()).toBe(before + 2);

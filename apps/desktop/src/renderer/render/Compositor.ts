@@ -393,7 +393,9 @@ export class Compositor {
       // Bundled fonts: same set as the export Worker, so preview matches the
       // burned-in output. Awaited off the constructor; the first post-load
       // redraw picks them up.
-      void loadBundledFontBytes().then((b) => this.adoptPreviewFonts(b));
+      void loadBundledFontBytes().then((b) => this.adoptPreviewFonts(b)).catch((err: unknown) => {
+        console.warn("[fonts] bundled font load failed", err);
+      });
     }
   }
 

@@ -285,7 +285,7 @@ Decision and rejected options: [ADR 0049](adr/0049-text-box-lays-out-glyphs-it-d
 
 **Fonts.** Registration belongs to the document's or the export Worker's
 `FontFaceSet`, not to a Compositor. `loadFontsIntoFaceSet` registers each
-family once per set and shares in-flight loads; bytes come from
+face (family and weight) once per set and shares in-flight loads; bytes come from
 `fonts/registry.ts` (core Liberation Sans + Noto Sans SC, the font library's
 faces on demand, OS resolution otherwise; [captions.md § Fonts](captions.md#fonts)).
 A face is registered per family and weight descriptor, and every landing bumps

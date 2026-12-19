@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BUNDLED_FONT_FAMILIES,
   DEFAULT_CAPTION_FONT_FAMILY,
@@ -69,6 +69,12 @@ describe("resolveFontsForFamilies", () => {
 });
 
 describe("libraryFontSources", () => {
+  const savedWindow = (globalThis as Record<string, unknown>).window;
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    (globalThis as Record<string, unknown>).window = savedWindow;
+  });
+
   it("fetches each face a chain names, with its weight descriptor, and skips the rest", async () => {
     const fetched: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
@@ -82,7 +88,6 @@ describe("libraryFontSources", () => {
     const again = await libraryFontSources(["Montserrat"]);
     expect(fetched).toHaveLength(3);
     expect(again[0]!.bytes).not.toBe(faces[2]!.bytes);
-    vi.unstubAllGlobals();
   });
 
   it("leaves library families to the library, never to the OS", async () => {

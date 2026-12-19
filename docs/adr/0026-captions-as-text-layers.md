@@ -40,6 +40,8 @@ stay in the project nor be placed at a time.
   export Worker before compositing. Other families are resolved best-effort on
   the main thread before the Worker starts and passed in as bytes; the Worker
   never resolves fonts (the determinism boundary).
+  (Amended by ADR 0173: a shipped font library and a project's own font files
+  are portable too; only installed fonts are not.)
 - **ASS is "tier 3"**: V4+ styles plus `\an \pos \c \b \i \fs \fn \fad`; other
   tags are stripped with the text kept, and `simplified: true` is reported.
 

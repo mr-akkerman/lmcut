@@ -33,8 +33,8 @@ const FONT_URLS: Record<string, string> = {
 let bundledFontBytesCache: Promise<Record<string, ArrayBuffer>> | null = null;
 
 /// The library's files by name (`shared/fontLibrary.ts`), as same-origin URLs.
-/// Lazy: a file is fetched only when a layer or the font picker asks for its
-/// family, never at startup — the library is megabytes nobody may use.
+/// Lazy: a file is fetched only when something asks for its family, never at
+/// startup — the library is megabytes nobody may use.
 const LIBRARY_URLS: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob("../../../../assets/fonts/library/*.ttf", { query: "?url", import: "default", eager: true }) as Record<string, string>)
     .map(([path, url]) => [path.slice(path.lastIndexOf("/") + 1), url]),
@@ -55,7 +55,8 @@ export async function libraryFontSources(families: readonly string[]): Promise<F
       if (lib) wanted.set(lib.family, lib);
     }
   }
-  const out: FontSource[] = [];
+  // Every fetch starts before any is awaited, so files arrive in parallel.
+  const pending: Array<Promise<FontSource>> = [];
   for (const lib of wanted.values()) {
     for (const face of lib.faces) {
       const url = LIBRARY_URLS[face.file];
@@ -73,10 +74,10 @@ export async function libraryFontSources(families: readonly string[]): Promise<F
         p = attempt;
       }
       const [lo, hi] = face.weight;
-      out.push({ family: lib.family, bytes: (await p).slice(0), weight: lo === hi ? String(lo) : `${lo} ${hi}` });
+      pending.push(p.then((bytes) => ({ family: lib.family, bytes: bytes.slice(0), weight: lo === hi ? String(lo) : `${lo} ${hi}` })));
     }
   }
-  return out;
+  return Promise.all(pending);
 }
 
 /// Fetch every bundled font's bytes. Used to FontFace-register them into a

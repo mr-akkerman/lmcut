@@ -7,6 +7,7 @@
 // belongs to the document/Worker, not a Compositor: reopening Preview must not
 // add another native copy of every font to document.fonts. Weak keys keep an
 // independent font set from being retained by this registry.
+import { CanvasTextMetrics } from "pixi.js";
 
 /** One face to register: its family, its file's bytes and, for a library
  *  face, the CSS weight descriptor it covers ("100 900" for a variable font,
@@ -39,6 +40,10 @@ export async function loadFontsIntoFaceSet(
           const face = weight ? new FontFace(family, bytes, { weight }) : new FontFace(family, bytes);
           await face.load();
           faceSet.add(face);
+          // LANDMINE: Pixi caches a font's ascent/descent by CSS font string,
+          // not by style, so text measured in a fallback before this face
+          // landed would keep the fallback's line metrics for the session.
+          CanvasTextMetrics.clearMetrics();
           generation += 1;
         })().catch((error: unknown) => {
           // Retry only the failed face; successful siblings stay installed.
