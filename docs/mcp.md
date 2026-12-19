@@ -777,10 +777,10 @@ timeline-absolute times.
 
 Effects (visual kinds are realtime Pixi filters on the five visual kinds;
 `audio.*` kinds are offline bakes on Audio layers, ADR 0027 / ADR 0063):
-`add_effect { kind, params?, asset? }` (unknown kinds refused; the kind must match the
+`add_effect { kind, params?, asset?, mask? }` (unknown kinds refused; the kind must match the
 layer kind, `EffectKindNotApplicable`; `params` sets values at creation, so one
 call adds a working effect; kind `lut` requires `asset: { media_id }` naming a
-`Lut` item, and no other kind takes one), `update_effect { patch: { enabled?, params?, asset? } }`
+`Lut` item, and no other kind takes one), `update_effect { patch: { enabled?, params?, asset?, mask? } }`
 (params as plain numbers, `{ "strength": 8 }`; `null` unsets a key; a value
 written to a keyframed param replaces its keys; `asset` swaps a `lut` effect's
 table and cannot be cleared), `move_effect`,
@@ -790,6 +790,19 @@ table and cannot be cleared), `move_effect`,
 param is keyframed as `effects[<id>].params[<key>]` with no prior write. An id
 that names no effect on the layer is `EffectNotFound`. `audio.*` params are
 static only (`AudioEffectParamStatic`).
+
+An effect's `mask` (ADR 0176) is where it applies: `{ shape, x, y, w, h,
+rotation, feather, invert }` as plain numbers in the ranges
+`src/shared/effects/mask.ts` holds, in the layer's frame
+([data-model.md](data-model.md) § Effect). Sent fields merge into the mask; a
+mask is started by naming `shape` (on `add_effect`, `shape` is required), the
+fields it leaves out starting at the middle half of the frame, hard-edged;
+`null` in the patch removes it. A value sent for a keyframed field replaces its
+keys. Each field is keyframed as `effects[<id>].mask.<field>`, only on an
+effect that has a mask (`UnknownKeyframeParam` otherwise), its keys held to the
+same ranges. A mask on an `audio.*` effect, another shape, an unknown field or
+an out-of-range value is refused and writes nothing. The effect record carries
+the mask in the same shape (a keyed field as its track).
 
 The built-in shader filters — `vhs`, `film_8mm`, `film_16mm`, `crt`,
 `duotone`, `glitch`, `halftone`, `night_vision`, `thermal`, `comic`,

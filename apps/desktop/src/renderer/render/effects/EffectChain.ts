@@ -8,6 +8,8 @@ import { isEffectDisabled, overrideFor } from "./effectOverrides";
 import { getDescriptor, type EffectDescriptor, type EffectFrameContext } from "./effectRegistry";
 import { customDescriptor } from "./filters/customFilters";
 import { customFilterId } from "../../../shared/filters/contract";
+import { MASK_DEFAULTS, MASK_FIELDS } from "../../../shared/effects/mask";
+import { MaskFilter, type MaskTarget, type MaskValues } from "./filters/MaskFilter";
 
 interface Instance { id: string; kind: string; descriptor: EffectDescriptor; filter: Filter; }
 
@@ -18,6 +20,9 @@ const describe = (kind: string): EffectDescriptor | null => getDescriptor(kind) 
 export class EffectChain {
   private instances: Instance[] = [];
   private warned = new Set<string>();
+  /// An effect with a mask draws through its MaskFilter (ADR 0176), kept by
+  /// effect id while the effect keeps a mask.
+  private masks = new Map<string, MaskFilter>();
 
   /** Returns the ordered, param-updated filter list for the current frame. */
   sync(views: EffectView[], tInLayerUs: number, input?: { effectId: string; tap: Filter }, clock?: EffectFrameContext["clock"]): Filter[] {
@@ -29,6 +34,7 @@ export class EffectChain {
       wanted.length === this.instances.length &&
       wanted.every((v, i) => this.instances[i]!.id === v.id && this.instances[i]!.kind === v.kind && this.instances[i]!.descriptor === describe(v.kind));
     if (!sameStructure) {
+      this.disposeMasks();
       for (const inst of this.instances) inst.filter.destroy();
       this.instances = wanted.map((v) => {
         const descriptor = describe(v.kind)!;
@@ -57,11 +63,24 @@ export class EffectChain {
         paramSpec.apply(inst.filter, overrideFor(inst.id, key) ?? v);
       }
       descriptor.frame?.(inst.filter, { effectId: inst.id, tInLayerUs, asset: view.asset ?? null, ...(clock ? { clock } : {}) });
+      const mask = view.mask;
+      let masked = this.masks.get(inst.id);
+      if (mask) {
+        if (!masked) { masked = new MaskFilter(inst.filter); this.masks.set(inst.id, masked); }
+        const values = { shape: mask.shape } as MaskValues;
+        // A canvas drag previews through the transient overrides (`mask.<field>`).
+        for (const f of MASK_FIELDS) values[f] = overrideFor(inst.id, `mask.${f}`) ?? resolveAnimated(mask[f], tInLayerUs, MASK_DEFAULTS[f]);
+        masked.sync(values);
+      } else if (masked) {
+        masked.destroy();
+        this.masks.delete(inst.id);
+      }
     }
+    const out = (i: Instance): Filter => this.masks.get(i.id) ?? i.filter;
     // Color-pick freeze: an override-disabled effect is excluded from THIS
     // frame's filter list but keeps its instance (no destroy/recompile churn).
-    if (!input) return this.instances.flatMap(i => isEffectDisabled(i.id) ? [] : [i.filter]);
-    const filters = new Map(this.instances.map(i => [i.id, i.filter]));
+    if (!input) return this.instances.flatMap(i => isEffectDisabled(i.id) ? [] : [out(i)]);
+    const filters = new Map(this.instances.map(i => [i.id, out(i)]));
     return views.flatMap(view => {
       const filter = filters.get(view.id);
       const out = filter && !isEffectDisabled(view.id) ? [filter] : [];
@@ -72,7 +91,21 @@ export class EffectChain {
     });
   }
 
+  /// What this frame's masks measure against; set after `sync`, before the
+  /// filters draw.
+  setMaskTarget(target: MaskTarget | null): void {
+    for (const m of this.masks.values()) m.setTarget(target);
+  }
+
+  get hasMask(): boolean { return this.masks.size > 0; }
+
+  private disposeMasks(): void {
+    for (const m of this.masks.values()) m.destroy();
+    this.masks.clear();
+  }
+
   dispose(): void {
+    this.disposeMasks();
     for (const inst of this.instances) inst.filter.destroy();
     this.instances = [];
   }

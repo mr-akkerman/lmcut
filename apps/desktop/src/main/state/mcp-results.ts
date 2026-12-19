@@ -1,3 +1,4 @@
+import { MASK_FIELDS } from '../../shared/effects/mask'
 // apps/desktop/src/main/state/mcp-results.ts
 //
 // What a mutator ANSWERS with: the committed record(s), read back from the
@@ -154,7 +155,7 @@ export function filterRecord(p: Project, id: string): Record<string, unknown> | 
   }
 }
 
-export interface EffectRecord { effect_id: Uuid; layer_id: Uuid; kind: string; enabled: boolean; index: number; params: Record<string, unknown>; asset?: { media_id: Uuid } }
+export interface EffectRecord { effect_id: Uuid; layer_id: Uuid; kind: string; enabled: boolean; index: number; params: Record<string, unknown>; asset?: { media_id: Uuid }; mask?: Record<string, unknown> }
 export function effectRecord(p: Project, layerId: Uuid, effectId: Uuid): EffectRecord | null {
   const hit = located(p, layerId)
   if (!hit) return null
@@ -168,7 +169,13 @@ export function effectRecord(p: Project, layerId: Uuid, effectId: Uuid): EffectR
   const params: Record<string, unknown> = {}
   for (const k of Object.keys(effectParamSpecs(e.kind, p.filters) ?? {})) { const d = effectParamDefault(e.kind, k, p.filters); if (d !== null) params[k] = d }
   for (const [k, track] of Object.entries(e.params)) params[k] = track.mode === 'Static' ? track.value : localKeyTimes(track)
-  return { effect_id: e.id, layer_id: layerId, kind: e.kind, enabled: e.enabled, index, params, ...(e.asset ? { asset: { media_id: e.asset.media_id } } : {}) }
+  // The mask in the same shape: a static field its number, a keyed one its track.
+  let mask: Record<string, unknown> | undefined
+  if (e.mask) {
+    mask = { shape: e.mask.shape }
+    for (const f of MASK_FIELDS) mask[f] = e.mask[f].mode === 'Static' ? e.mask[f].value : localKeyTimes(e.mask[f])
+  }
+  return { effect_id: e.id, layer_id: layerId, kind: e.kind, enabled: e.enabled, index, params, ...(e.asset ? { asset: { media_id: e.asset.media_id } } : {}), ...(mask ? { mask } : {}) }
 }
 
 export interface MediaRecord {

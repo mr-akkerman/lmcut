@@ -24,7 +24,7 @@ import { layerRateNumber, contentAtUs } from '../layerTiming';
 import { CropFilter } from './CropFilter';
 import { cropPreview } from '../state/cropEditingStore';
 import type { Sprite } from 'pixi.js';
-import { Container, Rectangle, Texture } from "pixi.js";
+import { Container, Rectangle, Sprite as PixiSprite, Texture } from "pixi.js";
 import { AdjustmentFilter } from "./effects/filters/AdjustmentFilter";
 import { resolveAnimated } from "./animated";
 import type { InjectedMotifFrames } from "./worker/motifStream";
@@ -770,6 +770,8 @@ export class CompositionNode {
     const area = adj.container.filterArea ??= new Rectangle(0, 0, this.width, this.height);
     area.width = this.width;
     area.height = this.height;
+    // An Adjustment layer's frame is the composition's (ADR 0176).
+    if (adj.effects.hasMask) adj.effects.setMaskTarget({ object: adj.container, frame: new Rectangle(0, 0, this.width, this.height) });
     adj.container.removeChildren();
     const beneath = this.container.removeChildren();
     adj.container.addChild(...beneath);
@@ -878,6 +880,7 @@ export class CompositionNode {
     if (effects) {
       const tEffects = stageNow();
       sprite.displayObject.filters = effectsFor(effects, layer, tInLayerUs, { ...effectOpts, fpsNum: this.host.fpsNum(), fpsDen: this.host.fpsDen() });
+      if (effects.hasMask) effects.setMaskTarget({ object: sprite.displayObject, frame: maskFrameOf(sprite.displayObject) });
       stageAdd(STAGE.Effects, tEffects);
     }
     if (layer.params.kind === 'VideoClip') {
@@ -1947,4 +1950,17 @@ function codedSize(m: MediaSummary | undefined): { width: number | null; height:
   return quarter
     ? { width: m?.height ?? null, height: m?.width ?? null }
     : { width: m?.width ?? null, height: m?.height ?? null };
+}
+
+/// A layer's own frame for its effect masks (ADR 0176), in the display
+/// object's local units: a sprite's texture frame around its anchor (a
+/// VideoClip's full source frame, before crop; a Group's composition), else
+/// the object's local bounds (filter padding is not part of them).
+function maskFrameOf(o: Container): Rectangle {
+  if (o instanceof PixiSprite) {
+    const { width, height } = o.texture.orig;
+    return new Rectangle(-o.anchor.x * width, -o.anchor.y * height, width, height);
+  }
+  const b = o.getLocalBounds();
+  return new Rectangle(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
 }

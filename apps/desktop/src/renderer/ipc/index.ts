@@ -360,6 +360,9 @@ export interface EffectPatch {
   params?: Record<string, AnimTrack<number> | null>;
   /// The `lut` kind's table (schema 6, ADR 0175).
   asset?: { media_id: string };
+  /// Where the effect applies (ADR 0176): fields sent merge, `null` removes
+  /// it; starting one needs `shape`.
+  mask?: ({ shape?: "rect" | "ellipse" } & Partial<Record<"x" | "y" | "w" | "h" | "rotation" | "feather" | "invert", AnimTrack<number>>>) | null;
 }
 
 export interface LayerSummary {

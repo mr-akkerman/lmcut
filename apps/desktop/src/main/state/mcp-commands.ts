@@ -19,7 +19,8 @@ import type { CommandError } from './errors'
 import type { Animated, Continuity, EaseDir, Extrapolate, Extrapolation, Interpolation, Keyframe, Rgba, Segment, Tangent, TangentMode, TransitionDirection, TransitionKind } from './model'
 import { HOLD_EXTRAPOLATION, IN_IDENTITY, OUT_IDENTITY } from '../../shared/keyframe'
 import { isUuid, uuidV7Gen, type IdGen } from './ids'
-import type { EffectPatch } from './mutations/effects'
+import type { EffectMaskPatch, EffectPatch } from './mutations/effects'
+import { MASK_FIELDS, MASK_RANGES, MASK_SHAPES, maskValueProblem, type MaskField, type MaskShape } from '../../shared/effects/mask'
 import type { MarkerPatch } from './mutations/markers'
 import type { LayerParamsPatch } from './mutations/params'
 import { EFFECT_KINDS, effectParamSpecs, type FilterSpecSource } from '../../shared/effects/params'
@@ -722,10 +723,10 @@ export function parseAddEffectParams(v: unknown, kind: string): Record<string, A
 export function parseEffectPatch(v: unknown): EffectPatch {
   const o = parseObj(v, 'patch')
   for (const k of Object.keys(o)) {
-    if (k !== 'enabled' && k !== 'params' && k !== 'asset')
-      throw new McpArgError(`invalid patch: unknown key '${k}' — expected { enabled?: boolean, params?: { "<param>": <number> | null }, asset?: { media_id } }`, 'patch')
+    if (k !== 'enabled' && k !== 'params' && k !== 'asset' && k !== 'mask')
+      throw new McpArgError(`invalid patch: unknown key '${k}' — expected { enabled?: boolean, params?: { "<param>": <number> | null }, asset?: { media_id }, mask?: {...} | null }`, 'patch')
   }
-  if (o.enabled === undefined && o.params === undefined && o.asset === undefined) throw new McpArgError('patch names no field; update_effect writes enabled, params, asset', 'patch')
+  if (o.enabled === undefined && o.params === undefined && o.asset === undefined && o.mask === undefined) throw new McpArgError('patch names no field; update_effect writes enabled, params, asset, mask', 'patch')
   const out: EffectPatch = {}
   if (o.enabled !== undefined) {
     if (typeof o.enabled !== 'boolean') throw new McpArgError(`invalid patch: enabled must be a boolean, got ${describeValue(o.enabled)}`, 'patch.enabled')
@@ -737,6 +738,7 @@ export function parseEffectPatch(v: unknown): EffectPatch {
     if (o.asset === null) throw new McpArgError('invalid patch: asset cannot be cleared; send another { media_id }, or delete_effect', 'patch.asset')
     out.asset = parseEffectAsset(o.asset, 'patch.asset')
   }
+  if (o.mask !== undefined) out.mask = parseEffectMask(o.mask, 'patch.mask')
   return out
 }
 
@@ -746,6 +748,37 @@ const FILTER_META_SCHEMA = { type: 'object', description: '{ summary ≤300, use
   summary: { type: 'string', description: 'What it does.' },
   use_for: { type: 'array', items: { type: 'string' }, description: 'What it suits.' },
 }, required: ['summary', 'use_for'] } as const
+
+/** Where an effect applies (ADR 0176): static numbers here, keyframes on
+ *  `effects[<effect_id>].mask.<field>`. */
+const MASK_PROPS = {
+  shape: { type: 'string', enum: [...MASK_SHAPES], description: 'rect or ellipse.' },
+  ...Object.fromEntries(MASK_FIELDS.map((f) => [f, { type: 'number', description: `${MASK_RANGES[f][0]}..${MASK_RANGES[f][1]}` }])),
+}
+const MASK_TEXT = 'Where it applies, in the layer frame (x, y top-left; 0..1); a new mask needs shape. Keyed as effects[<id>].mask.<field>.'
+const MASK_SCHEMA = { type: 'object', description: MASK_TEXT, properties: MASK_PROPS, additionalProperties: false } as const
+const MASK_PATCH_SCHEMA = { type: ['object', 'null'], description: 'Fields merge; null removes it. ' + MASK_TEXT, properties: MASK_PROPS, additionalProperties: false } as const
+
+/** A wire mask: `null` (remove) or `{ shape?, <field>?: number }`, each value
+ *  a static track. Ranges and the starting shape are the mutation's. */
+export function parseEffectMask(v: unknown, field: string): EffectMaskPatch | null {
+  if (v === null) return null
+  const o = parseObj(v, field)
+  const out: EffectMaskPatch = {}
+  for (const [k, raw] of Object.entries(o)) {
+    if (k === 'shape') {
+      if (typeof raw !== 'string' || !(MASK_SHAPES as readonly string[]).includes(raw)) throw new McpArgError(`${field}.shape must be ${MASK_SHAPES.join(' or ')}, got ${describeValue(raw)}`, `${field}.shape`)
+      out.shape = raw as MaskShape
+      continue
+    }
+    if (!(MASK_FIELDS as readonly string[]).includes(k)) throw new McpArgError(`${field} has no field '${k}' — it takes shape, ${MASK_FIELDS.join(', ')}`, field)
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new McpArgError(`${field}.${k} must be a number, got ${describeValue(raw)} — animate it with set_keyframe on effects[<effect_id>].mask.${k}`, `${field}.${k}`)
+    const problem = maskValueProblem(k as MaskField, raw)
+    if (problem) throw new McpArgError(problem, `${field}.${k}`)
+    out[k as MaskField] = { mode: 'Static', value: raw }
+  }
+  return out
+}
 
 /** The file an effect reads (ADR 0175), as `{ media_id }` and nothing else. */
 const ASSET_SCHEMA = { type: 'object', description: 'The file the effect reads: kind lut needs { media_id } of a Lut item (import_media a .cube, or create_lut).', properties: { media_id: { type: 'string', description: 'A Lut media id from project://media.' } }, required: ['media_id'], additionalProperties: false } as const
@@ -1015,7 +1048,7 @@ const hasLayerSet = (tool: string | undefined): boolean => tool === RIPPLE_TOOL.
 /** The animatable param keys, per kind — what `set_keyframe` and friends may
  *  name. Stated as data here for the `UnknownKeyframeParam` arm, which has no
  *  layer in hand and so lists every kind's set. */
-const KEYFRAME_PARAM_KEYS = `visual kinds (VideoClip, ImageOverlay, Text, Motif, CompositionRef): x, y (or path_progress in Path mode), scale_x, scale_y, rotation_deg, anchor_x, anchor_y, opacity; Text and Color: color; Audio: gain_db, pan; an effect param: effects[<effect_id>].params[<key>], a key of its kind in effects://catalog (unset, it reads as the catalog default)`
+const KEYFRAME_PARAM_KEYS = `visual kinds (VideoClip, ImageOverlay, Text, Motif, CompositionRef): x, y (or path_progress in Path mode), scale_x, scale_y, rotation_deg, anchor_x, anchor_y, opacity; Text and Color: color; Audio: gain_db, pan; an effect param: effects[<effect_id>].params[<key>], a key of its kind in effects://catalog (unset, it reads as the catalog default); a mask field: effects[<effect_id>].mask.<x|y|w|h|rotation|feather|invert>, on an effect with a mask`
 
 /** CommandError → MCP error JSON. Every variant has an arm: a refusal names the
  *  id or field it could not honour, the read that lists valid ones, and the
@@ -1603,7 +1636,7 @@ export const PARAM_KEYS = ['x', 'y', 'path_progress', 'scale_x', 'scale_y', 'rot
 export const EFFECT_PARAM_KEY_PATTERN = '^effects\\[[0-9a-fA-F-]{36}\\]\\.params\\[[A-Za-z0-9_]+\\]$'
 const PARAM_KEY_SCHEMA = {
   type: 'string',
-  description: 'Visual: x/y (XY), path_progress (Path), scale_x, scale_y, rotation_deg, anchor_x, anchor_y, opacity; Text/Color: color; Audio: gain_db, pan; effects[<effect_id>].params[<key>].',
+  description: 'Visual: x/y (XY), path_progress (Path), scale_x, scale_y, rotation_deg, anchor_x, anchor_y, opacity; Text/Color: color; Audio: gain_db, pan; effects[<effect_id>].params[<key>]; effects[<effect_id>].mask.<field>.',
   anyOf: [{ enum: [...PARAM_KEYS] }, { pattern: EFFECT_PARAM_KEY_PATTERN }],
 }
 
@@ -2045,17 +2078,20 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       layer_id: LAYER_ID_SCHEMA,
       params: { type: 'object', description: 'Initial values, param key → number, each within its catalog range, e.g. {"amount": -20}. Omitted keys take the catalog default.', additionalProperties: { type: 'number', description: 'A static value.' } },
       asset: ASSET_SCHEMA,
+      mask: MASK_SCHEMA,
     }, required: ['kind', 'layer_id'] },
     parseArgs: (a) => {
-      refuseUnknownArgs(a, ['layer_id', 'kind', 'params', 'asset'], 'add_effect')
+      refuseUnknownArgs(a, ['layer_id', 'kind', 'params', 'asset', 'mask'], 'add_effect')
       const kind = parseEffectKind(a.kind)
       const params = parseAddEffectParams(a.params, kind)
       const asset = parseEffectAsset(a.asset, 'asset')
       if (kind === 'lut' && !asset) throw new McpArgError('add_effect kind lut needs asset { media_id } naming a Lut item (import_media a .cube, or create_lut)', 'asset')
-      return { op: 'add_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), kind, ...(params ? { params } : {}), ...(asset ? { asset } : {}) } }
+      const mask = a.mask === undefined ? null : parseEffectMask(a.mask, 'mask')
+      if (mask && !mask.shape) throw new McpArgError('add_effect mask needs shape (rect or ellipse)', 'mask.shape')
+      return { op: 'add_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), kind, ...(params ? { params } : {}), ...(asset ? { asset } : {}), ...(mask ? { mask } : {}) } }
     } },
   { name: 'update_effect', exec: 'table', annotations: ANN_SET,
-    description: "Update an effect: patch is `{ enabled?, params?, asset? }`, at least one (asset: a lut effect's `{ media_id }`, never cleared); params merge key by key as plain numbers, `null` unsetting a key back to its catalog default. A value written to a keyframed param replaces its keys; animate with set_keyframe on `effects[<effect_id>].params[<key>]`. Unknown keys and out-of-range values are refused, never partially applied. Returns the effect record.",
+    description: "Update an effect: patch is `{ enabled?, params?, asset?, mask? }`, at least one (asset: a lut effect's `{ media_id }`, never cleared); params merge key by key as plain numbers, `null` unsetting a key back to its catalog default. A value written to a keyframed param replaces its keys; animate with set_keyframe on `effects[<effect_id>].params[<key>]`. Unknown keys and out-of-range values are refused, never partially applied. Returns the effect record.",
     inputSchema: { type: 'object', properties: { effect_id: ID_SCHEMA('Effect'), layer_id: LAYER_ID_SCHEMA, patch: {
       type: 'object',
       description: 'Effect patch; only the fields sent are applied.',
@@ -2063,6 +2099,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
         enabled: { type: 'boolean', description: 'false bypasses the effect, true applies it.' },
         params: { type: 'object', description: 'Param key → number, or null to unset it, e.g. {"strength": 8}.', additionalProperties: { type: ['number', 'null'], description: 'A static value, or null for the catalog default.' } },
         asset: ASSET_SCHEMA,
+        mask: MASK_PATCH_SCHEMA,
       },
     } }, required: ['effect_id', 'layer_id', 'patch'] },
     parseArgs: (a) => ({ op: 'update_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), effect: parseUuid(a.effect_id, 'effect_id'), patch: parseEffectPatch(a.patch) } }) },

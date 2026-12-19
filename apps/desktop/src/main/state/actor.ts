@@ -46,7 +46,7 @@ import { applyFitComposition } from './mutations/composition'
 import { applyDurationAutofit, compositionOf, locateLayer, locateTrack, requireLayer, requireSameComposition, requireTrack, scopeComposition, topPictureLane } from './mutations/helpers'
 import { applyAttachMarker, applyDetachMarker, applyUpdateMarker, applyRemoveMarker, type MarkerPatch } from './mutations/markers'
 import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/tracks'
-import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectPatch } from './mutations/effects'
+import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectMaskPatch, type EffectPatch } from './mutations/effects'
 import { applyCreateFilter, applyDeleteFilter, applyUpdateFilter, filterUses } from './mutations/filters'
 import { customFilterId } from '../../shared/filters/contract'
 import { FILTERS_MAX } from './schema6Shapes'
@@ -1613,7 +1613,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         // parser, land in the same commit as the effect.
         case 'add_effect': return { ok: true, value: commit(HISTORY_SUMMARY.effectAdd, [{ kind: 'Layer', id: a.layer as Uuid }], { kind: 'Coarse' }, (d) => {
           const id = applyAddEffect(d, idGen, a.layer as Uuid, a.kind as string)
-          if (a.params || a.asset) applyUpdateEffect(d, a.layer as Uuid, id, { ...(a.params ? { params: a.params as Record<string, Animated<number>> } : {}), ...(a.asset ? { asset: a.asset as { media_id: Uuid } } : {}) })
+          if (a.params || a.asset || a.mask) applyUpdateEffect(d, a.layer as Uuid, id, { ...(a.params ? { params: a.params as Record<string, Animated<number>> } : {}), ...(a.asset ? { asset: a.asset as { media_id: Uuid } } : {}), ...(a.mask ? { mask: a.mask as EffectMaskPatch } : {}) })
           return id
         }) }
         case 'update_effect': commit(HISTORY_SUMMARY.effectUpdate, [{ kind: 'Layer', id: a.layer as Uuid }], { kind: 'Coarse' }, (d) => applyUpdateEffect(d, a.layer as Uuid, a.effect as Uuid, a.patch as EffectPatch)); return { ok: true, value: null }

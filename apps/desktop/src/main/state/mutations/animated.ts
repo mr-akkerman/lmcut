@@ -1,3 +1,4 @@
+import { MASK_FIELDS } from '../../../shared/effects/mask'
 import { compareTime } from '../../../renderer/timeMapping'
 import { keyTimeExact } from '../../../renderer/layerTiming'
 import { CommandFailure } from '../errors'
@@ -23,7 +24,7 @@ export function forEachAnimatedF64(p: LayerParams, fn: (a: Animated<number>) => 
   }
 }
 /** The animated tracks of an effect mask (`EffectMask`), in wire order. */
-export const MASK_TRACKS = ['x', 'y', 'w', 'h', 'rotation', 'feather', 'invert'] as const
+export const MASK_TRACKS = MASK_FIELDS
 
 /** Every `Animated<number>` an effect stores, with its key under the effect:
  *  `params[<key>]`, then `mask.<field>` when it has a mask. Trim, split and

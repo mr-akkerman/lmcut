@@ -205,6 +205,8 @@ describe('null arms are advertised only where null means something omission does
     // null turns the word highlight off.
     'update_layer_params.patch.karaoke',
     'update_effect.patch.params.*',
+    // null removes the effect's mask.
+    'update_effect.patch.mask',
     // null selects the untagged Text and Motif layers.
     'restyle_to_taste.graphic_role',
   ])

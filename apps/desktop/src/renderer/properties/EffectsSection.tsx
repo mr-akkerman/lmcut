@@ -39,6 +39,7 @@ import {
 } from "../render/effects/effectOverrides";
 import { AudioRegionRow } from "./AudioRegionRow";
 import { EffectParamFields } from "./EffectParamField";
+import { EffectMaskFields } from "./EffectMaskFields";
 import { EffectPicker } from "./EffectPicker";
 import { AppIcon } from "@/components/AppIcon";
 import { AppSelect } from "../components/AppSelect";
@@ -402,6 +403,10 @@ function EffectRow({
             playheadInSpan={playheadInSpan}
             onMutated={onMutated}
           />
+          {!isAudioKind(effect.kind) && (
+            <EffectMaskFields layer={layer} effect={effect} index={index} disabled={readOnly}
+              tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
+          )}
           {descriptor?.region && (
             <AudioRegionRow
               layer={layer}

@@ -1,3 +1,4 @@
+import { maskValueProblem, parseEffectMaskKey } from '../../../shared/effects/mask'
 import { sourceIn, sourceOut, layerRate, layerRateNumber, writeSourceWindow } from '../../../renderer/layerTiming'
 import { approximateTime, exactTime, subtractTime, addTime, multiplyTime } from '../../../renderer/timeMapping'
 import { canonicalCrop, cropProblem, type CropRect } from '../../../shared/crop'
@@ -6,7 +7,7 @@ import { CommandFailure } from '../errors'
 import { TEXT_INTROS, TEXT_OUTROS } from '../../../shared/textAnimation'
 import { KARAOKE_MODES } from '../../../shared/karaoke'
 import { snapFrameFloor, snapFrameCeil, gridForLayerKind, snapOnGrid } from '../snap'
-import { authoredExtentPx, authoredValue, quantizeTrack } from '../quantize'
+import { authoredExtentPx, authoredValue, quantizeEffectTrack, quantizeTrack } from '../quantize'
 import { checkLayerEditable, applyDurationAutofit, requireLayer } from './helpers'
 import { checkAudioEffectParamStatic } from './effects'
 import { normalizeKeyframes } from './animated'
@@ -525,6 +526,11 @@ export const TRANSFORM_F64_KEYS = ['x', 'y', 'scale_x', 'scale_y', 'rotation_deg
  *  is unknown / invalid on this kind. Effect-param paths look in layer.effects
  *  (and require the param slot to already exist). */
 function f64Lens(layer: Layer, key: string): { set(v: Animated<number>): void } | null {
+  const maskKey = parseEffectMaskKey(key)
+  if (maskKey) {
+    const mask = layer.effects.find((x) => x.id === maskKey[0])?.mask
+    return mask ? { set: (v) => { mask[maskKey[1]] = v } } : null
+  }
   const eff = parseEffectParamKey(key)
   if (eff) {
     const e = layer.effects.find((x) => x.id === eff[0])
@@ -554,6 +560,8 @@ function f64Lens(layer: Layer, key: string): { set(v: Animated<number>): void } 
  *  kind. Effect-param paths read layer.effects (None when the param slot is
  *  absent → caller maps to UnknownKeyframeParam). Read-only: never inserts. */
 export function resolveAnimatedF64(layer: Layer, key: string): Animated<number> | null {
+  const maskKey = parseEffectMaskKey(key)
+  if (maskKey) return layer.effects.find((x) => x.id === maskKey[0])?.mask?.[maskKey[1]] ?? null
   const eff = parseEffectParamKey(key)
   if (eff) {
     const e = layer.effects.find((x) => x.id === eff[0])
@@ -611,6 +619,15 @@ export function resolveAnimatedRgba(layer: Layer, key: string): Animated<Rgba> |
  *  every other key through `f64Lens`'. */
 export function readLayerTrack(p: Project, id: Uuid, paramKey: string): { tStartUs: number; track: Animated<TrackValue> } {
   const { layer } = requireLayer(p, id)
+  const maskKey = parseEffectMaskKey(paramKey)
+  if (maskKey) {
+    const e = layer.effects.find((x) => x.id === maskKey[0])
+    if (!e) throw new CommandFailure({ error: 'EffectNotFound', effect: maskKey[0] })
+    // A mask field exists only on an effect that has a mask: start one with
+    // update_effect's `mask`, never by keying a field of none.
+    if (!e.mask) throw new CommandFailure({ error: 'UnknownKeyframeParam', layer: id, param_key: paramKey })
+    return { tStartUs: layer.t_start_us, track: e.mask[maskKey[1]] }
+  }
   const eff = parseEffectParamKey(paramKey)
   if (eff) {
     const e = layer.effects.find((x) => x.id === eff[0])
@@ -706,6 +723,22 @@ export function applyUpdateLayerParamTrack(p: Project, id: Uuid, paramKey: strin
   // UnknownKeyframeParam for it further down. Only keys that ARE in the table
   // carry a range, and those are exactly the valid ones.
   checkTrackValueType(paramKey, track)
+  const maskKey = parseEffectMaskKey(paramKey)
+  if (maskKey) {
+    // An effect mask field (ADR 0176): its range holds for every key, at the
+    // effect precision, and only on an effect that already has a mask.
+    const scalar = track as Animated<number>
+    for (const v of scalar.mode === 'Static' ? [scalar.value] : scalar.value.map((k) => k.value)) {
+      const problem = maskValueProblem(maskKey[1], v)
+      if (problem) throw new CommandFailure({ error: 'InvalidArgument', field: 'track', detail: problem })
+    }
+    const lens = f64Lens(layer, paramKey)
+    if (!lens) throw new CommandFailure({ error: 'UnknownKeyframeParam', layer: id, param_key: paramKey })
+    quantizeEffectTrack(scalar)
+    if (scalar.mode === 'Keyframed') scalar.value = solveAutoTangents(scalar.value, (v) => v)
+    lens.set(scalar)
+    return
+  }
   // The static-only rule for `audio.*` effect params (ADR 0063), at the write
   // entry `set_keyframe` / `remove_keyframe` / `retime_keyframe` all funnel
   // through. Before the lazy slot insert below for the same reason as the two

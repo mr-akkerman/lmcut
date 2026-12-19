@@ -2,6 +2,7 @@
 // the existing mutation keys; consumers never interpret an effect path or
 // maintain a second list of supported properties. No React or GPU imports.
 import type { AnimTrack, EffectView, LayerSummary, Rgba } from "../ipc";
+import { effectMaskKey, MASK_DEFAULTS, MASK_FIELDS, MASK_RANGES, parseEffectMaskKey, type MaskField } from "../../shared/effects/mask";
 import { VISUAL_EFFECT_PARAMS } from "../../shared/effects/params";
 import {
   animatableParams, readParamTrack, readPositionMode, readScaleLinked,
@@ -27,6 +28,26 @@ export function effectParamDescriptor(
   };
 }
 
+/** A mask field of an effect that has a mask (ADR 0176), keyed
+ *  `effects[<id>].mask.<field>`; null on an effect without one. */
+export function effectMaskDescriptor(
+  effect: Pick<EffectView, "id" | "mask">,
+  field: MaskField,
+): NumberParamDescriptor | null {
+  if (!effect.mask) return null;
+  const [min, max] = MASK_RANGES[field];
+  return {
+    valueKind: "number",
+    paramKey: effectMaskKey(effect.id, field),
+    labelKey: `effects.mask.${field}`,
+    labelFallback: field,
+    fallback: MASK_DEFAULTS[field],
+    min, max,
+    step: field === "rotation" ? 1 : 0.01,
+    widgets: ["number"],
+  };
+}
+
 /** Includes unmaterialized effect defaults. Hidden scale twins are available
  *  to editing/clipboard queries, but not to presentation discovery. */
 export function layerParams(layer: LayerSummary, includeHiddenScale = false): ParamDescriptor[] {
@@ -44,6 +65,17 @@ export function layerParams(layer: LayerSummary, includeHiddenScale = false): Pa
         },
       });
     }
+    for (const field of MASK_FIELDS) {
+      const desc = effectMaskDescriptor(effect, field);
+      if (!desc) break;
+      descriptors.push({
+        ...desc,
+        owner: {
+          labelKey: `effects.${effect.kind}.name`, name: effect.kind,
+          ordinal: index + 1, layerLabel: layer.label ?? layer.id,
+        },
+      });
+    }
   }
   return descriptors;
 }
@@ -53,6 +85,8 @@ export function readLayerParamTrack(layer: LayerSummary, desc: RgbaParamDescript
 export function readLayerParamTrack(layer: LayerSummary, key: string | ParamDescriptor): ParamTrack | null;
 export function readLayerParamTrack(layer: LayerSummary, key: string | ParamDescriptor): ParamTrack | null {
   const paramKey = typeof key === "string" ? key : key.paramKey;
+  const maskPath = parseEffectMaskKey(paramKey);
+  if (maskPath) return layer.effects?.find((e) => e.id === maskPath[0])?.mask?.[maskPath[1]] ?? null;
   const effectPath = /^effects\[([^\]]+)\]\.params\[([^\]]+)\]$/.exec(paramKey);
   if (effectPath) {
     const effect = layer.effects?.find((e) => e.id === effectPath[1]);

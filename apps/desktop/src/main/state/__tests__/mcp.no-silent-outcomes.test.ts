@@ -248,9 +248,9 @@ const CASES: Record<string, Case> = {
     to_track_id: val((i) => i.groupTrack2),
   } },
   rename_composition: { base: (i) => ({ composition_id: i.groupComp }), values: { label: lit('Renamed') } },
-  add_effect: { base: (i) => ({ layer_id: i.vl, kind: 'blur' }), values: { params: lit({ strength: 20 }) } },
+  add_effect: { base: (i) => ({ layer_id: i.vl, kind: 'blur' }), values: { params: lit({ strength: 20 }), mask: lit({ shape: 'ellipse' }) } },
   update_effect: { base: (i) => ({ layer_id: i.vl, effect_id: i.effect, patch: {} }), values: {
-    'patch.enabled': lit(false), 'patch.params': lit({ strength: 7 }),
+    'patch.enabled': lit(false), 'patch.params': lit({ strength: 7 }), 'patch.mask': lit({ shape: 'rect', w: 0.3 }),
   } },
   add_transition: { base: (i) => ({ from_layer_id: i.c, to_layer_id: i.c2, duration_us: 500_000 }), values: {
     kind: lit('Wipe', { with: () => ({ direction: 'left', placement: 'extend' }) }),

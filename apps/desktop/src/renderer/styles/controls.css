@@ -467,6 +467,20 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.app-color-pick[aria-pressed="true"] {
+  color: var(--foreground);
+  border-color: var(--ring);
+}
+/* An effect's mask row: the shape select fills, its canvas toggle sits after. */
+.prop-effect-mask-control {
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+}
+.prop-effect-mask-control > :first-child {
+  flex: 1;
+  min-width: 0;
+}
 
 /* Timecode field: one .app-input-skinned box holding four borderless numeric
  * segments with static ":" separators. Content-width (overrides .app-input's

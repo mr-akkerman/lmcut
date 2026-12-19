@@ -1,4 +1,5 @@
-import type { Animated, Effect, Project, Uuid } from '../model'
+import type { Animated, Effect, EffectMask, Project, Uuid } from '../model'
+import { MASK_DEFAULTS, MASK_FIELDS, MASK_SHAPES, maskValueProblem, type MaskField, type MaskShape } from '../../../shared/effects/mask'
 import { checkLayerEditable } from './helpers'
 import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
@@ -22,7 +23,13 @@ export interface EffectPatch {
   /** The file the effect reads (schema 6, ADR 0175); null clears it. Only
    *  the `lut` kind takes one, and only a `Lut` pool item. */
   asset?: { media_id: Uuid } | null
+  /** Where the effect applies (schema 6, ADR 0176); null removes it. The
+   *  fields sent merge into the mask; starting one needs `shape`, and a field
+   *  it leaves out starts at `MASK_DEFAULTS`. */
+  mask?: EffectMaskPatch | null
 }
+
+export type EffectMaskPatch = { shape?: MaskShape } & { [F in MaskField]?: Animated<number> }
 
 /** The kinds that read an `asset`, and the pool kind each needs. */
 const ASSET_KINDS: Readonly<Record<string, string>> = { lut: 'Lut' }
@@ -93,7 +100,9 @@ export function applyUpdateEffect(p: Project, layerId: Uuid, effectId: Uuid, pat
       if (item.kind !== need) throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `media ${item.id} is a ${item.kind} item; a ${e.kind} effect reads a ${need} item` })
     }
   }
+  const mask = patch.mask === undefined ? undefined : patch.mask === null ? null : mergedMask(e, patch.mask)
   if (typeof patch.enabled === 'boolean') e.enabled = patch.enabled
+  if (mask !== undefined) e.mask = mask
   if (patch.asset !== undefined) e.asset = patch.asset === null ? null : { media_id: patch.asset.media_id }
   if (patch.params && typeof patch.params === 'object') {
     // The SECOND effect-param write entry, alongside applyUpdateLayerParamTrack's
@@ -131,4 +140,27 @@ export function applyRemoveEffect(p: Project, layerId: Uuid, effectId: Uuid): vo
   const at = effects.findIndex((e) => e.id === effectId)
   if (at < 0) throw new CommandFailure({ error: 'EffectNotFound', effect: effectId })
   effects.splice(at, 1)
+}
+
+/** The mask `patch` makes of `e`'s, checked whole before anything is written:
+ *  an audio effect takes none, a new mask names its shape, and every value of
+ *  every field sits in its range. */
+function mergedMask(e: Effect, patch: EffectMaskPatch): EffectMask {
+  if (e.kind.startsWith('audio.')) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: 'an audio effect takes no mask' })
+  const shape = patch.shape ?? e.mask?.shape
+  if (shape === undefined) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `starting a mask needs shape (${MASK_SHAPES.join(' or ')})` })
+  if (!(MASK_SHAPES as readonly string[]).includes(shape)) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `mask shape must be ${MASK_SHAPES.join(' or ')}` })
+  const out = { shape } as EffectMask
+  for (const f of MASK_FIELDS) {
+    const track = patch[f] ? JSON.parse(JSON.stringify(patch[f])) as Animated<number> : e.mask ? JSON.parse(JSON.stringify(e.mask[f])) as Animated<number> : { mode: 'Static' as const, value: MASK_DEFAULTS[f] }
+    if (patch[f]) {
+      for (const v of track.mode === 'Static' ? [track.value] : track.value.map((k) => k.value)) {
+        const problem = maskValueProblem(f, v)
+        if (problem) throw new CommandFailure({ error: 'InvalidArgument', field: `mask.${f}`, detail: problem })
+      }
+      quantizeEffectTrack(track)
+    }
+    out[f] = track
+  }
+  return out
 }

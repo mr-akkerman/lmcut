@@ -1,4 +1,5 @@
 import { CropOverlayHost } from './CropOverlay';
+import { MaskOverlayHost } from './MaskOverlay';
 import { PreviewContextMenu } from './PreviewContextMenu';
 import { canEditCrop } from '../commands/cropCommands';
 import { canScaleLayer } from '../commands/scaleCommands';
@@ -217,6 +218,7 @@ export const PreviewSurface = forwardRef<PreviewSurfaceHandle, Props>(
         {visible && <AgentPresenceFrame />}
         {editing && <TransformGizmoHost />}
         {editing && <CropOverlayHost />}
+        {editing && <MaskOverlayHost />}
         {/* Above the selection's box, which takes presses over its whole
             footprint: a pin under a full-frame clip must still be pressable. */}
         {visible && screening && canvasReady && <BriefMarks />}

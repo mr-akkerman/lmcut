@@ -67,8 +67,11 @@ const PROPERTY_DESCRIPTION_CAP = 260
  *  prose was cut to what the schema does not say) and add_effect's
  *  `custom.<filter_id>` kind. Task 21.11 raised it to 168,000 B: the
  *  Adjustment layer's `add_layers` arm and its `update_layer_params` variant
- *  (about 450 B; add_effect's defaults list was cut to pay part of it). */
-const CATALOG_BYTE_BUDGET = 168_000
+ *  (about 450 B; add_effect's defaults list was cut to pay part of it).
+ *  Task 21.12 raised it to 169,500 B: an effect's `mask` on add_effect and
+ *  update_effect (eight typed fields in each schema, about 1,300 B after the
+ *  prose was cut to one shared line). */
+const CATALOG_BYTE_BUDGET = 169_500
 
 function compact(v: unknown): string { return JSON.stringify(v) }
 

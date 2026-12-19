@@ -380,9 +380,12 @@ on an effect without them, and written only when set:
 - `mask: { shape, x, y, w, h, rotation, feather, invert }` — where the effect
   applies ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md)): the
   effect's output mixed with its input inside a `rect` or `ellipse` of the
-  layer's own frame. `x, y, w, h` are 0..1 of that frame, `rotation`
-  degrees, `feather` a fraction of the mask's shorter side, `invert` 0 or 1;
-  each is an animated scalar. Another `shape`, a missing or extra field, or a
+  layer's own frame ([render.md](render.md) § Effect masks says which frame
+  each kind has). `x, y` are the top-left corner and `w, h` the size of the
+  unrotated box, as fractions of that frame (`x, y` in −1..2, `w, h` in
+  0..2, so a box may run off the frame), `rotation` degrees about the box
+  centre (±3600), `feather` 0..1 of the box's shorter side, `invert` 0 or 1;
+  each is an animated scalar (ranges: `src/shared/effects/mask.ts`). Another `shape`, a missing or extra field, or a
   mask on an `audio.*` effect is `InvalidArgument`; a file whose mask or asset
   has another shape is refused at load, and a mask track's keys meet the same
   keyframe rules as a param's.

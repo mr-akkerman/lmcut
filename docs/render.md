@@ -154,6 +154,24 @@ the audit) or an opacity of 0 the layer is skipped and nothing nests. At most
 16 Adjustment passes run per composition per frame (`MAX_ADJUSTMENT_PASSES`);
 a further one is skipped, in preview and export alike.
 
+### Effect masks
+
+An effect with a `mask` ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md))
+draws through `MaskFilter`: the effect runs on a copy of its input (some effects,
+Pixi's blur among them, draw into their input) into a pooled texture, and the
+result is mixed back with the untouched input by the mask's coverage. Coverage
+is measured in the layer's own frame through the sprite matrix the crop uses
+(`calculateSpriteMatrix`), so the mask follows the layer's motion: a sprite's
+texture frame around its anchor (a VideoClip's full source frame, before crop;
+a Group's composition), a Color layer's rectangle, an Adjustment layer's
+composition, and for any other kind its local bounds. Rotation and feather work
+in that frame's units, so they keep their shape on a non-square layer; the edge
+is softened over the feather (a fraction of the box's shorter side, centred on
+the edge) or at least one output pixel. Stored values are clamped to their
+ranges per frame. The preview draws the mask's handles while it is being edited
+(`MaskOverlay`); a drag previews through the effect overrides and lands as one
+history entry.
+
 ### Keyframe easing authoring
 
 User-facing behavior: [`features.md`](features.md#keyframe-curves). Mechanics:
