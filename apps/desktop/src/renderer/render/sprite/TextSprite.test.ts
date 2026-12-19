@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { isShrunk, TEXT_BOX_MIN_PX } from "../textBox";
 import { blockAnchorInBox, TextSprite } from "./TextSprite";
+import { loadFontsIntoFaceSet } from "../fonts/loadFontsIntoFaceSet";
 
 const base = {
   kind: "Text" as const, content: "x", font_family: "Liberation Sans", font_size_px: 54,
@@ -118,6 +119,19 @@ describe("TextSprite", () => {
     expect(s.text.text).toContain("<k>bbb</k>");
     s.update({ ...plain, content: "aaa  bbb", box_w: 40, karaoke: k, highlight: [5, 8] });
     expect(s.text.text).toContain("<k>bbb</k>");
+  });
+
+  it("lays the text out again once a font face lands, and not otherwise", async () => {
+    const s = new TextSprite({ layerId: "L" });
+    s.update({ ...plain, content: "late font" });
+    const first = s.text.style;
+    s.update({ ...plain, content: "late font" });
+    expect(s.text.style).toBe(first);
+    vi.stubGlobal("FontFace", class { async load() { return this; } });
+    await loadFontsIntoFaceSet(new Set() as unknown as FontFaceSet, [{ family: "Late Face", bytes: new ArrayBuffer(4) }]);
+    vi.unstubAllGlobals();
+    s.update({ ...plain, content: "late font" });
+    expect(s.text.style).not.toBe(first);
   });
 
   it("applies scale and rotation without rebuilding text style", () => {

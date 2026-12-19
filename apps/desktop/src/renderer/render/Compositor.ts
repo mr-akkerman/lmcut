@@ -42,8 +42,8 @@ import { isMotifReaderDiv, type MotifReaderDiv } from "../../shared/motifs/reade
 import { useAppSettingsStore } from "../settings/appSettingsStore";
 import { Nv12Ingest } from "./nv12/Nv12Ingest";
 import { TenBitIngest } from "./tenbit/TenBitIngest";
-import { loadBundledFontBytes } from "./fonts/registry";
-import { loadFontsIntoFaceSet } from "./fonts/loadFontsIntoFaceSet";
+import { libraryFontSources, loadBundledFontBytes } from "./fonts/registry";
+import { fontGeneration, loadFontsIntoFaceSet, type FontSource } from "./fonts/loadFontsIntoFaceSet";
 import { installCjkLineBreaking } from "./fonts/lineBreak";
 import type { TextFit } from "./textBox";
 import { STAGE, stageAdd, stageRecord } from "./perf/stageTimers";
@@ -393,10 +393,42 @@ export class Compositor {
       // Bundled fonts: same set as the export Worker, so preview matches the
       // burned-in output. Awaited off the constructor; the first post-load
       // redraw picks them up.
-      void loadBundledFontBytes().then((b) =>
-        loadFontsIntoFaceSet(document.fonts, b),
-      );
+      void loadBundledFontBytes().then((b) => this.adoptPreviewFonts(b));
     }
+  }
+
+  /// Library families the preview has asked for, so a new snapshot of the
+  /// same project does not fetch them again.
+  private previewFamilies = new Set<string>();
+
+  /// Preview only: register the library faces `summary`'s Text layers use.
+  /// Text measured before a face lands fell back to another font, so a landing
+  /// repaints; `TextSprite` keys its layout on `fontGeneration()`.
+  private loadPreviewLibraryFonts(summary: ProjectSummary): void {
+    if (this.mode !== "preview" || typeof document === "undefined") return;
+    const fresh: string[] = [];
+    for (const comp of Object.values(summary.compositions)) {
+      for (const track of comp.tracks) for (const layer of track.layers) {
+        if (layer.params.kind !== "Text" || !layer.params.font_family) continue;
+        if (!this.previewFamilies.has(layer.params.font_family)) {
+          this.previewFamilies.add(layer.params.font_family);
+          fresh.push(layer.params.font_family);
+        }
+      }
+    }
+    if (fresh.length === 0) return;
+    void libraryFontSources(fresh).then((faces) => this.adoptPreviewFonts(faces)).catch((err: unknown) => {
+      // Forget them, so the next snapshot retries; the text keeps its fallback.
+      for (const f of fresh) this.previewFamilies.delete(f);
+      console.warn("[fonts] library font load failed", err);
+    });
+  }
+
+  private async adoptPreviewFonts(faces: FontSource[]): Promise<void> {
+    if (faces.length === 0) return;
+    const before = fontGeneration();
+    await loadFontsIntoFaceSet(document.fonts, faces);
+    if (fontGeneration() !== before) this.scheduleRepaint();
   }
 
   /// The open composition's node, lent to it: `stage` is its container. Root
@@ -577,6 +609,7 @@ export class Compositor {
     this.decodePriorityPlanCache = null;
     const prevProjectId = this.projectSummary?.project_id ?? null;
     this.projectSummary = summary;
+    if (summary) this.loadPreviewLibraryFonts(summary);
     const composition = compositionOrRoot(summary, openId) ?? EMPTY_COMPOSITION;
     const sameNode =
       composition.id === this.root.composition.id &&

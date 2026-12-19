@@ -7,6 +7,7 @@
 import { CanvasTextMetrics, Text, TextStyle, type Container, type TextStyleFontWeight } from "pixi.js";
 
 import { DEFAULT_CAPTION_FONT_FAMILY } from "../../../shared/fonts";
+import { fontGeneration } from "../fonts/loadFontsIntoFaceSet";
 import type { ResolvedTextView } from "../resolveView";
 import { fitFontSize, type TextFit } from "../textBox";
 import { karaokeMarkup, karaokeTag } from "../karaokeMarkup";
@@ -271,7 +272,8 @@ export class TextSprite implements StageableSprite {
     this.boxW = boxW;
     this.boxH = boxH;
     const sig =
-      `${view.content}|${view.font_family}|${view.font_size_px}|${view.weight}|${view.italic}|${align}|` +
+      // A face landing late changes every measurement taken before it.
+      `${fontGeneration()}|${view.content}|${view.font_family}|${view.font_size_px}|${view.weight}|${view.italic}|${align}|` +
       `${view.color.r},${view.color.g},${view.color.b},${view.color.a}|` +
       // The box joins the signature because it IS a measurement input: a wrap
       // width change re-flows the lines. `valign` rides along so the two box

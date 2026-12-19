@@ -64,14 +64,29 @@ settings ignored).
 
 ## Fonts
 
-Liberation Sans and Noto Sans SC are bundled and loaded into the preview
-(`document.fonts`) and the export Worker (`self.fonts`) before compositing
-(`renderer/render/fonts/registry.ts`). The default caption family is the chain
-`"Liberation Sans, Noto Sans SC"`. Other families are resolved best-effort
-before the Worker starts (`resolveFontsForFamilies` → `font:resolve` →
-`main/fonts/resolveSystemFont.ts`, an sfnt `name`-table scan) and passed in as
-bytes; the Worker never resolves fonts. Unresolved families fall back to the
-bundled chain. Only the bundled fonts are deterministic across machines.
+Three sources, in the order a layer's `font.family` is looked up
+(`renderer/render/fonts/registry.ts`; [ADR 0173](adr/0173-fonts-are-a-shipped-library-and-pool-items.md)):
+
+- **Core.** Liberation Sans and Noto Sans SC are loaded into the preview
+  (`document.fonts`) and the export Worker (`self.fonts`) before compositing.
+  The default caption family is the chain `"Liberation Sans, Noto Sans SC"`.
+- **Library.** 32 open-licensed families with Latin and Cyrillic ship in
+  `assets/fonts/library/`, listed with their category (sans, display,
+  handwriting, serif, mono) and weight range in `shared/fontLibrary.ts`; each
+  family's SIL Open Font License is in `licenses/` beside them. A family is
+  fetched only when a layer names it: the export gets the faces of the
+  families its layers use, and the preview loads them on each project
+  snapshot. A variable face registers with its weight range, so every weight
+  between draws without synthesis; italic is synthesized. Text measured
+  before a face landed is laid out again (`TextSprite` keys its layout on
+  `fontGeneration()`), and the preview repaints.
+- **Installed.** Other families are resolved best-effort before the Worker
+  starts (`resolveFontsForFamilies` → `font:resolve` →
+  `main/fonts/resolveSystemFont.ts`, an sfnt `name`-table scan) and passed in
+  as bytes; the Worker never resolves fonts.
+
+Unresolved families fall back to the core chain. Core and library fonts look
+the same on every machine; an installed font only where it is installed.
 
 ## Caption panel
 

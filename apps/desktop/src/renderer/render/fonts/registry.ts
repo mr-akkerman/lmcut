@@ -13,6 +13,8 @@ import notoCjkUrl from "../../../../assets/fonts/NotoSansSC-VF.ttf?url";
 import liberationUrl from "../../../../assets/fonts/LiberationSans-Regular.woff2?url";
 
 import { BUNDLED_FONT_FAMILIES } from "../../../shared/fonts";
+import { familyLeaves, libraryFamily } from "../../../shared/fontLibrary";
+import type { FontSource } from "./loadFontsIntoFaceSet";
 export { BUNDLED_FONT_FAMILIES } from "../../../shared/fonts";
 
 // Re-exported, not defined here: the main process stamps this family onto every
@@ -30,6 +32,53 @@ const FONT_URLS: Record<string, string> = {
 /// transient fetch failure doesn't poison the session — the next call retries.
 let bundledFontBytesCache: Promise<Record<string, ArrayBuffer>> | null = null;
 
+/// The library's files by name (`shared/fontLibrary.ts`), as same-origin URLs.
+/// Lazy: a file is fetched only when a layer or the font picker asks for its
+/// family, never at startup — the library is megabytes nobody may use.
+const LIBRARY_URLS: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob("../../../../assets/fonts/library/*.ttf", { query: "?url", import: "default", eager: true }) as Record<string, string>)
+    .map(([path, url]) => [path.slice(path.lastIndexOf("/") + 1), url]),
+);
+
+/// Per-file fetch cache, reset on rejection like the bundled cache. Same
+/// hand-out-copies LANDMINE: the export transfers what it is given.
+const libraryFileCache = new Map<string, Promise<ArrayBuffer>>();
+
+/// The faces of every library family `families` name (fallback chains
+/// included), with their weight descriptors. Unknown families are skipped:
+/// they are the OS's or the project's to resolve.
+export async function libraryFontSources(families: readonly string[]): Promise<FontSource[]> {
+  const wanted = new Map<string, NonNullable<ReturnType<typeof libraryFamily>>>();
+  for (const value of families) {
+    for (const leaf of familyLeaves(value)) {
+      const lib = libraryFamily(leaf);
+      if (lib) wanted.set(lib.family, lib);
+    }
+  }
+  const out: FontSource[] = [];
+  for (const lib of wanted.values()) {
+    for (const face of lib.faces) {
+      const url = LIBRARY_URLS[face.file];
+      if (!url) throw new Error(`font library file missing from the build: ${face.file}`);
+      let p = libraryFileCache.get(face.file);
+      if (!p) {
+        const attempt: Promise<ArrayBuffer> = fetch(url).then(async (res) => {
+          if (!res.ok) throw new Error(`failed to load library font ${face.file}: ${res.status}`);
+          return res.arrayBuffer();
+        }).catch((err: unknown) => {
+          if (libraryFileCache.get(face.file) === attempt) libraryFileCache.delete(face.file);
+          throw err;
+        });
+        libraryFileCache.set(face.file, attempt);
+        p = attempt;
+      }
+      const [lo, hi] = face.weight;
+      out.push({ family: lib.family, bytes: (await p).slice(0), weight: lo === hi ? String(lo) : `${lo} ${hi}` });
+    }
+  }
+  return out;
+}
+
 /// Fetch every bundled font's bytes. Used to FontFace-register them into a
 /// face set (document.fonts for preview, self.fonts for the export Worker).
 /// LANDMINE: always returns fresh copies of the cached buffers — the export
@@ -37,7 +86,7 @@ let bundledFontBytesCache: Promise<Record<string, ArrayBuffer>> | null = null;
 /// postMessage), which DETACHES the sender's copy. Handing out the cache
 /// directly would detach it on the first export and silently blank the fonts
 /// of every later export.
-export async function loadBundledFontBytes(): Promise<Record<string, ArrayBuffer>> {
+export async function loadBundledFontBytes(): Promise<FontSource[]> {
   if (!bundledFontBytesCache) {
     const p = fetchBundledFontBytes().catch((err: unknown) => {
       // Only clear if no newer attempt has replaced the slot meanwhile.
@@ -47,11 +96,7 @@ export async function loadBundledFontBytes(): Promise<Record<string, ArrayBuffer
     bundledFontBytesCache = p;
   }
   const cached = await bundledFontBytesCache;
-  const out: Record<string, ArrayBuffer> = {};
-  for (const [family, buf] of Object.entries(cached)) {
-    out[family] = buf.slice(0);
-  }
-  return out;
+  return Object.entries(cached).map(([family, buf]) => ({ family, bytes: buf.slice(0) }));
 }
 
 async function fetchBundledFontBytes(): Promise<Record<string, ArrayBuffer>> {
@@ -72,7 +117,7 @@ async function fetchBundledFontBytes(): Promise<Record<string, ArrayBuffer>> {
 const resolvedFontCache = new Map<string, Promise<ArrayBuffer | null>>();
 
 /// Resolve OS fonts for non-bundled families used in a project (best-effort).
-/// Bundled families are skipped (already loaded). Unresolved families are
+/// Bundled and library families are skipped (the app ships them). Unresolved families are
 /// omitted so the renderer falls back to the bundled default chain (no tofu).
 /// MAIN-THREAD ONLY: touches window.api — never call from the export Worker
 /// (which has no window; the Worker only consumes the already-resolved bytes).
@@ -82,8 +127,8 @@ export async function resolveFontsForFamilies(families: string[]): Promise<Recor
   const seen = new Set<string>();
   for (const family of families) {
     // A family field may be a comma fallback chain; resolve each leaf.
-    for (const leaf of family.split(",").map((s) => s.trim()).filter(Boolean)) {
-      if (bundled.has(leaf) || seen.has(leaf)) continue;
+    for (const leaf of familyLeaves(family)) {
+      if (bundled.has(leaf) || libraryFamily(leaf) || seen.has(leaf)) continue;
       seen.add(leaf);
       let p = resolvedFontCache.get(leaf);
       if (!p) {

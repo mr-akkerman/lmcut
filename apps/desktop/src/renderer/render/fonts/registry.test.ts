@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   BUNDLED_FONT_FAMILIES,
   DEFAULT_CAPTION_FONT_FAMILY,
+  libraryFontSources,
   resolveFontsForFamilies,
 } from "./registry";
 
@@ -64,5 +65,30 @@ describe("resolveFontsForFamilies", () => {
     const out = await resolveFontsForFamilies(["RetryFont"]);
     expect(resolve).toHaveBeenCalledTimes(2);
     expect(new Uint8Array(out.RetryFont!)).toEqual(new Uint8Array([6]));
+  });
+});
+
+describe("libraryFontSources", () => {
+  it("fetches each face a chain names, with its weight descriptor, and skips the rest", async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      fetched.push(url);
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    }));
+    const faces = await libraryFontSources(["PT Sans, Liberation Sans", "montserrat", "Impact"]);
+    expect(faces.map((f) => [f.family, f.weight])).toEqual([["PT Sans", "400"], ["PT Sans", "700"], ["Montserrat", "100 900"]]);
+    expect(fetched).toHaveLength(3);
+    // Cached per file, and handed out as copies (the export transfers them).
+    const again = await libraryFontSources(["Montserrat"]);
+    expect(fetched).toHaveLength(3);
+    expect(again[0]!.bytes).not.toBe(faces[2]!.bytes);
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves library families to the library, never to the OS", async () => {
+    const resolve = vi.fn(async () => new Uint8Array([1]));
+    (globalThis as Record<string, unknown>).window = { api: { font: { resolve } } };
+    expect(await resolveFontsForFamilies(["Oswald"])).toEqual({});
+    expect(resolve).not.toHaveBeenCalled();
   });
 });

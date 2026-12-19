@@ -286,8 +286,10 @@ Decision and rejected options: [ADR 0049](adr/0049-text-box-lays-out-glyphs-it-d
 **Fonts.** Registration belongs to the document's or the export Worker's
 `FontFaceSet`, not to a Compositor. `loadFontsIntoFaceSet` registers each
 family once per set and shares in-flight loads; bytes come from
-`fonts/registry.ts` (bundled Liberation Sans + Noto Sans SC, OS resolution
-otherwise). Re-adding a `FontFace` does not replace the old one and the
+`fonts/registry.ts` (core Liberation Sans + Noto Sans SC, the font library's
+faces on demand, OS resolution otherwise; [captions.md § Fonts](captions.md#fonts)).
+A face is registered per family and weight descriptor, and every landing bumps
+`fontGeneration()`, which text layout keys on. Re-adding a `FontFace` does not replace the old one and the
 document keeps it alive, so reopening Preview reuses the document's fonts;
 the export Worker installs its own before the encode loop.
 

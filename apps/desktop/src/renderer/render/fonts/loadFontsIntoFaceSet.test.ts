@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // apps/desktop/src/renderer/render/fonts/loadFontsIntoFaceSet.test.ts
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadFontsIntoFaceSet } from "./loadFontsIntoFaceSet";
+import { fontGeneration, loadFontsIntoFaceSet } from "./loadFontsIntoFaceSet";
 
 describe("loadFontsIntoFaceSet", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -15,10 +15,10 @@ describe("loadFontsIntoFaceSet", () => {
       constructor(family: string) { this.family = family; }
       load() { return Promise.resolve(this); }
     });
-    await loadFontsIntoFaceSet(fakeSet, {
-      "Liberation Sans": new ArrayBuffer(4),
-      "Noto Sans SC": new ArrayBuffer(4),
-    });
+    await loadFontsIntoFaceSet(fakeSet, [
+      { family: "Liberation Sans", bytes: new ArrayBuffer(4) },
+      { family: "Noto Sans SC", bytes: new ArrayBuffer(4) },
+    ]);
     expect(added.sort()).toEqual(["Liberation Sans", "Noto Sans SC"]);
   });
 
@@ -33,11 +33,11 @@ describe("loadFontsIntoFaceSet", () => {
     });
     const faceSet = faces as unknown as FontFaceSet;
     // Each caller gets fresh byte copies, just like loadBundledFontBytes().
-    const first = loadFontsIntoFaceSet(faceSet, { "Preview Font": new ArrayBuffer(4) });
-    const second = loadFontsIntoFaceSet(faceSet, { "Preview Font": new ArrayBuffer(4) });
+    const first = loadFontsIntoFaceSet(faceSet, [{ family: "Preview Font", bytes: new ArrayBuffer(4) }]);
+    const second = loadFontsIntoFaceSet(faceSet, [{ family: "Preview Font", bytes: new ArrayBuffer(4) }]);
     finish();
     await Promise.all([first, second]);
-    await loadFontsIntoFaceSet(faceSet, { "Preview Font": new ArrayBuffer(4) });
+    await loadFontsIntoFaceSet(faceSet, [{ family: "Preview Font", bytes: new ArrayBuffer(4) }]);
     expect(construct).toHaveBeenCalledTimes(1);
     expect(faces.size).toBe(1);
   });
@@ -45,7 +45,7 @@ describe("loadFontsIntoFaceSet", () => {
   it("registers the same family separately in independent font sets", async () => {
     vi.stubGlobal("FontFace", class { async load() { return this; } });
     const preview = new Set<FontFace>(), worker = new Set<FontFace>();
-    const fonts = { "Shared Family": new ArrayBuffer(4) };
+    const fonts = [{ family: "Shared Family", bytes: new ArrayBuffer(4) }];
     await loadFontsIntoFaceSet(preview as unknown as FontFaceSet, fonts);
     await loadFontsIntoFaceSet(worker as unknown as FontFaceSet, fonts);
     expect(preview.size).toBe(1);
@@ -66,11 +66,30 @@ describe("loadFontsIntoFaceSet", () => {
       }
     });
     const faces = new Set<FontFace>();
-    const fonts = { Ready: new ArrayBuffer(4), Retry: new ArrayBuffer(4) };
+    const fonts = [{ family: "Ready", bytes: new ArrayBuffer(4) }, { family: "Retry", bytes: new ArrayBuffer(4) }];
     await expect(loadFontsIntoFaceSet(faces as unknown as FontFaceSet, fonts)).rejects.toThrow("font load failed");
     await loadFontsIntoFaceSet(faces as unknown as FontFaceSet, fonts);
     expect(attempts.filter(f => f === "Ready")).toHaveLength(1);
     expect(attempts.filter(f => f === "Retry")).toHaveLength(2);
     expect(faces.size).toBe(2);
+  });
+
+  it("registers each weight of a family as its own face and counts every landing", async () => {
+    const made: Array<[string, string | undefined]> = [];
+    vi.stubGlobal("FontFace", class {
+      constructor(family: string, _b: ArrayBuffer, d?: { weight?: string }) { made.push([family, d?.weight]); }
+      async load() { return this; }
+    });
+    const faces = new Set<FontFace>();
+    const before = fontGeneration();
+    await loadFontsIntoFaceSet(faces as unknown as FontFaceSet, [
+      { family: "PT Sans", bytes: new ArrayBuffer(4), weight: "400" },
+      { family: "PT Sans", bytes: new ArrayBuffer(4), weight: "700" },
+    ]);
+    expect(made).toEqual([["PT Sans", "400"], ["PT Sans", "700"]]);
+    expect(fontGeneration()).toBe(before + 2);
+    // Registered already: nothing lands, so nothing needs laying out again.
+    await loadFontsIntoFaceSet(faces as unknown as FontFaceSet, [{ family: "PT Sans", bytes: new ArrayBuffer(4), weight: "700" }]);
+    expect(fontGeneration()).toBe(before + 2);
   });
 });

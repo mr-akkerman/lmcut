@@ -9,6 +9,7 @@
 
 import type { ExportTransportFormat } from "../exportDecodeRouting";
 import type { MotifFramePacket } from "./motifStream";
+import type { FontSource } from "../fonts/loadFontsIntoFaceSet";
 
 /// Snapshot of project state needed to render the export. The Worker
 /// receives this as a structured-clone of the live `ProjectSummary`,
@@ -160,10 +161,10 @@ export type ExportRequest =
         outFormat: ExportTransportFormat;
         creditWindow?: number;
       };
-      /// Bundled font bytes (family → ArrayBuffer), FontFace-loaded into the
-      /// Worker's `self.fonts` before renderer init so burned-in Text/captions
-      /// don't tofu. Transferred, not copied.
-      fonts: Record<string, ArrayBuffer>;
+      /// Font faces (bundled, library and OS-resolved), FontFace-loaded into
+      /// the Worker's `self.fonts` before renderer init so burned-in
+      /// Text/captions don't tofu. Their bytes are transferred, not copied.
+      fonts: FontSource[];
     }
   | { type: "cancel" }
   | { type: "motif:frame"; packet: MotifFramePacket }

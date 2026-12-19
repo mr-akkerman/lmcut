@@ -10,7 +10,7 @@
 // this resolves.
 
 import { convertFileSrc } from "@/bridge/ipc";
-import { loadBundledFontBytes, resolveFontsForFamilies } from "../fonts/registry";
+import { libraryFontSources, loadBundledFontBytes, resolveFontsForFamilies } from "../fonts/registry";
 
 import type { MediaSummary, ProjectSummary } from "../../ipc";
 import { rendererOS } from "../../platform";
@@ -204,8 +204,12 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
   // cancellation here must not leave an idle worker behind.
   const hasMotifs = motifLayersToBake(summary, startUs, endUs, fpsNum, fpsDen).length > 0;
   const userFamilies = collectTextFontFamilies(summary);
-  const userBytes = await resolveFontsForFamilies(userFamilies);
-  const fontBytes = { ...(await loadBundledFontBytes()), ...userBytes };
+  const osBytes = await resolveFontsForFamilies(userFamilies);
+  const fontBytes = [
+    ...(await loadBundledFontBytes()),
+    ...(await libraryFontSources(userFamilies)),
+    ...Object.entries(osBytes).map(([family, bytes]) => ({ family, bytes })),
+  ];
   init.signal?.throwIfAborted();
 
   // 4. Spawn the Worker. Vite resolves the URL at bundle time via
@@ -413,7 +417,7 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
       () => {
         if (disposed) return;
         try {
-          worker.postMessage(startReq, [offscreen, ...Object.values(fontBytes)]);
+          worker.postMessage(startReq, [offscreen, ...fontBytes.map((f) => f.bytes)]);
           motifProducer?.start();
         } catch (error) { cleanup(); reject(error); }
       },
