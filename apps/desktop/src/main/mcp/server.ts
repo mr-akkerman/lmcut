@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, unknownExportArguments } from "./exportTools";
+import { matchLook, type MatchLookArgs } from '../luts/matchLook'
 import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { describeFault } from "./faultText";
 import { beatSamples } from "./frameSamples";
@@ -705,6 +706,25 @@ async function dispatchTool(
         const outcome = await tsHost.mediaImporter.importGenerated(`${a.name}.cube`, a.cube_text, { by })
         return toolRecord(importRecord(outcome, tsHost.actor.snapshot())) as unknown as ServerResult
       }
+      // A colour transfer from a reference, baked to a LUT and applied
+      // (ADR 0175): pictures through the export-path renderer.
+      if (name === 'match_look') {
+        const jobs = tsHost.exportJobs
+        if (!jobs) throw new ExportJobError('export_unavailable', 'Frame rendering is unavailable')
+        const a = mcpDef(name).parseDedicated!(args) as unknown as MatchLookArgs
+        const record = await matchLook(a, {
+          snapshot: () => tsHost.actor.snapshot(),
+          sourceImage: (media, src) => sourceFrameImage(backend, getTsHost, tsHost, media, src, decodeJpeg, 'match_look'),
+          timelineImages: async (times, width, off) => {
+            const r = await jobs.renderStills({ times_us: times, width, sheet: false, ...(off ? { compare_effect_ids: off } : {}) })
+            const frames = off ? r.frames.filter((f) => f.variant === 'before') : r.frames
+            return Promise.all(frames.map(async (f) => ({ t_us: f.t_us, image: await decodeJpeg(f.jpeg!) })))
+          },
+          importGenerated: (file, text) => tsHost.mediaImporter.importGenerated(file, text, { by }),
+          mcpCall: (tool, json) => tsHost.actor.mcpCall(tool, json, client),
+        })
+        return toolRecord(record) as unknown as ServerResult
+      }
       // Native-compute → TS-write.
       const hybridActor = tsHost.hybridDeps.actor
       const deps = { ...tsHost.hybridDeps, actor: { ...hybridActor, dispatch: (c: string, a: Record<string, unknown>) => hybridActor.dispatch(c, a, by) } }
@@ -1127,6 +1147,34 @@ const decodeJpeg: JpegDecoder = async (input) => {
   return { width, height, data }
 }
 
+/** One source frame of a pooled Video or Image item, decoded, from the
+ *  item's own bytes (refused when its file is missing or changed, ADR 0153):
+ *  what `analyze_look` and `match_look` read a reference from. */
+export async function sourceFrameImage(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, media: string, src: number, decode: JpegDecoder, tool: string): Promise<RgbaImage> {
+  const pool = tsHost.actor.snapshot().media_pool
+  const item = Object.hasOwn(pool, media) ? pool[media] : undefined
+  if (!item) throw new ExportJobError('invalid_params', `media_id ${media} is not in the pool; read project://media for ids`)
+  if (item.kind !== 'Video' && item.kind !== 'Image') throw new ExportJobError('invalid_params', `media ${media} is ${item.kind}: ${tool} reads a Video or Image item`)
+  if (item.kind === 'Image' && src !== 0) throw new ExportJobError('invalid_params', `media ${media} is a still: src_us must be 0`)
+  const held = await tsHost.poolFiles.settle(item)
+  if (held === 'missing') throw new ExportJobError('source_missing', `${tool}: the source file ${item.path_abs} is missing — import the original file again to restore it`, { error: 'SourceMissing', media_id: item.id })
+  if (held === 'changed') throw new ExportJobError('source_changed', `${tool}: ${item.path_abs} was changed outside LMCut and no longer holds this media — import the original file again, or import the new file as new media`, { error: 'SourceChanged', media_id: item.id })
+  // A still is decoded from its own file at full detail; the ffmpeg frame
+  // read (640 px, recompressed) is its fallback, as for its thumbnail.
+  if (item.kind === 'Image') { const still = await decode({ path: item.path_abs }).catch(() => undefined); if (still) return still }
+  let blob: string | undefined
+  try {
+    const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src}`)
+    blob = (res as { contents?: Array<{ blob?: string }> }).contents?.[0]?.blob
+  } catch (e) {
+    // A frame read that failed for its own reason (the memory budget, a
+    // file error) keeps that reason; describeFault names its family.
+    throw new ExportJobError('render_failed', (e as Error).message)
+  }
+  if (typeof blob !== 'string') throw new ExportJobError('invalid_params', `media ${media} has no frame at ${src} µs`)
+  return decode(new Uint8Array(Buffer.from(blob, 'base64')))
+}
+
 /** `analyze_look`: the numbers of a look (tone, zones, white balance,
  *  saturation, contrast, palette, noise, sharpness) on timeline frames drawn
  *  by the `render_frames` pipeline, or on one source frame (a reference
@@ -1139,33 +1187,7 @@ export async function analyzeLookTool(backend: Backend, getTsHost: () => TsActor
     if (typeof media !== 'string' || !media) throw new ExportJobError('invalid_params', 'media_id must be a media id from project://media')
     const src = args.src_us === undefined ? 0 : args.src_us
     if (!Number.isInteger(src) || (src as number) < 0) throw new ExportJobError('invalid_params', 'src_us must be a non-negative integer')
-    const pool = tsHost.actor.snapshot().media_pool
-    const item = Object.hasOwn(pool, media) ? pool[media] : undefined
-    if (!item) throw new ExportJobError('invalid_params', `media_id ${media} is not in the pool; read project://media for ids`)
-    if (item.kind !== 'Video' && item.kind !== 'Image') throw new ExportJobError('invalid_params', `media ${media} is ${item.kind}: analyze_look reads a Video or Image item`)
-    if (item.kind === 'Image' && src !== 0) throw new ExportJobError('invalid_params', `media ${media} is a still: src_us must be 0`)
-    // The bytes are the item's own, or the answer would describe a file the
-    // item no longer names (ADR 0153).
-    const held = await tsHost.poolFiles.settle(item)
-    if (held === 'missing') throw new ExportJobError('source_missing', `analyze_look: the source file ${item.path_abs} is missing — import the original file again to restore it`, { error: 'SourceMissing', media_id: item.id })
-    if (held === 'changed') throw new ExportJobError('source_changed', `analyze_look: ${item.path_abs} was changed outside LMCut and no longer holds this media — import the original file again, or import the new file as new media`, { error: 'SourceChanged', media_id: item.id })
-    // A still is decoded from its own file at full detail; the ffmpeg frame
-    // read (640 px, recompressed) is its fallback, as for its thumbnail.
-    let image: RgbaImage | undefined
-    if (item.kind === 'Image') image = await decode({ path: item.path_abs }).catch(() => undefined)
-    if (!image) {
-      let blob: string | undefined
-      try {
-        const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src as number}`)
-        blob = (res as { contents?: Array<{ blob?: string }> }).contents?.[0]?.blob
-      } catch (e) {
-        // A frame read that failed for its own reason (the memory budget, a
-        // file error) keeps that reason; describeFault names its family.
-        throw new ExportJobError('render_failed', (e as Error).message)
-      }
-      if (typeof blob !== 'string') throw new ExportJobError('invalid_params', `media ${media} has no frame at ${src as number} µs`)
-      image = await decode(new Uint8Array(Buffer.from(blob, 'base64')))
-    }
+    const image = await sourceFrameImage(backend, getTsHost, tsHost, media, src as number, decode, 'analyze_look')
     const stats = analyzeLook(image, rect)
     return { frames: [{ media_id: media, src_us: src, ...stats }], ...(rect ? { rect } : {}) }
   }

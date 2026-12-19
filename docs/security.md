@@ -51,7 +51,10 @@ characters, reduces it to letters, digits, space, `-`, `_` and `.` (no
 all-dot word, no leading or trailing dot, at most 80 characters and 150 UTF-8
 bytes, never a Windows device name such as `CON`), and writes the file only
 under the app cache's `generated/<content hash>/` folder, from where the
-ordinary import copies it into `Media/`.
+ordinary import copies it into `Media/`. `match_look` writes its baked table
+the same way, under the same name rules; its reference is a pool item read by
+id from its own bytes (a missing or changed file is refused, as for
+`analyze_look`) or a root timeline frame, never a path.
 
 `screen-pick.html` uses the same packaged CSP with its own sandbox preload
 (`preload/screenPick.ts`), not the editor's `window.api`. It reads only its own

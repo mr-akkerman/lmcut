@@ -1312,6 +1312,7 @@ const ruRU: RussianResources<Resources> = {
       "apply_subtitles": "Применить субтитры",
       "auto_split_by_shot": "Разрезать по планам",
       "create_lut": "Создать LUT",
+      "match_look": "Подобрать цвет по образцу",
       "remove_pauses": "Удалить паузы",
       "resources/read": "Прочитать ресурс",
       "resources/list": "Список ресурсов",

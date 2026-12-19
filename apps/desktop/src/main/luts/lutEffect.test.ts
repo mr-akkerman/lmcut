@@ -6,10 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { createActor } from '../state/actor'
-import { blankProject } from '../state/model'
-import { seededGen } from '../state/ids'
-import { createMediaImporter, type MediaImportDeps } from '../state/mediaImport'
+import { call, colorLayer, harness as baseHarness, ok, type Actor } from './lutTestHarness'
 import { McpArgError, mcpDef } from '../state/mcp-commands'
 import { CUBE_MAX_BYTES, writeCube } from '../../shared/look/cube'
 import { checkCubeText, lutFileStem, stageGeneratedFile } from './createLut'
@@ -20,50 +17,11 @@ import { validate } from '../state/validate'
 
 const dir = mkdtempSync(join(tmpdir(), 'lut-fx-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
+const harness = () => baseHarness(dir)
 
-const S = 1_000_000
-let seq = 0
-type Actor = ReturnType<typeof createActor>
-type Answer = Record<string, unknown>
-
-function harness() {
-  const idGen = seededGen()
-  const actor = createActor({ initial: blankProject(idGen, 'lut-fx'), idGen, clock: () => '<TS>' })
-  const deps: MediaImportDeps = {
-    statPath: () => ({ kind: 'file', readable: true }),
-    compute: {
-      probeMedia: async (p: string) => {
-        const n = (++seq).toString(16).padStart(12, '0')
-        const kind = p.endsWith('.cube') ? 'Lut' : 'Image'
-        return JSON.stringify({ id: `00000000-0000-4000-8000-${n}`, label: basename(p), path_abs: p, path_rel: null, kind,
-          metadata: { duration_us: null, video: kind === 'Image' ? { width: 64, height: 64, fps_num: 0, fps_den: 1, codec: 'png', pix_fmt: 'rgba' } : null, audio: null },
-          decode_route: { route: 'bypass' }, waveform_path: null, conform_path: null, thumbnails_dir: null,
-          file_hash_blake3: `pending-${n}`, file_size: 100, file_mtime: 1, imported_at: '<TS>' })
-      },
-      hashMediaSource: async (p: string) => JSON.stringify({ blake3_hex: Buffer.from(readFileSync(p)).toString('hex').padEnd(64, '0').slice(0, 64), size: 100, mtime: 1 }),
-    },
-    enqueueDerivatives: async () => {},
-    enqueueWorkspaceCopy: async () => null,
-    workspaceDir: () => null,
-    actor,
-    stageGenerated: (name, text) => stageGeneratedFile(join(dir, 'generated'), name, text),
-  }
-  return { actor, importer: createMediaImporter(deps) }
-}
-
-const call = (a: Actor, tool: string, args: Record<string, unknown>) => a.mcpCall(tool, JSON.stringify(args))
-function ok(r: ReturnType<Actor['mcpCall']>): Answer {
-  if (!r.ok) throw new Error(`refused: ${r.error.message}`)
-  return r.result.structuredContent as Answer
-}
 function refused(r: ReturnType<Actor['mcpCall']>): string {
   if (r.ok) throw new Error('expected a refusal')
   return `${r.error.message} ${JSON.stringify(r.error.data ?? {})}`
-}
-function colorLayer(a: Actor): string {
-  const trackId = a.snapshot().compositions[a.snapshot().root_id]!.tracks[0]!.id
-  const r = ok(call(a, 'add_layers', { layers: [{ track_id: trackId, t_start_us: 0, t_end_us: 2 * S, content: { kind: 'color', color: { r: 128, g: 128, b: 128, a: 255 } } }] }))
-  return (r.layers as Array<{ layer_id: string }>)[0]!.layer_id
 }
 const cubeFile = (name: string, scale: number) => { const p = join(dir, name); writeFileSync(p, writeCube(3, (r, g, b) => [r * scale, g, b])); return p }
 const effectsOf = (a: Actor, layer: string) => a.snapshot().compositions[a.snapshot().root_id]!.tracks.flatMap((t) => t.layers).find((l) => l.id === layer)!.effects

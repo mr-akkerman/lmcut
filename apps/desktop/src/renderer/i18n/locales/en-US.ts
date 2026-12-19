@@ -1550,6 +1550,7 @@ const enUS = {
     "apply_subtitles": "Apply subtitles",
     "auto_split_by_shot": "Split into shots",
     "create_lut": "Create LUT",
+    "match_look": "Match look",
     "remove_pauses": "Remove pauses",
     "resources/read": "Read resource",
     "resources/list": "List resources",

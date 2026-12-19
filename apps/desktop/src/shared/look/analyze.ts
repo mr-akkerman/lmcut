@@ -81,7 +81,7 @@ function percentile(sorted: Float64Array, p: number): number {
   return sorted[i]!;
 }
 
-function toLab(r: number, g: number, b: number): [number, number, number] {
+export function toLab(r: number, g: number, b: number): [number, number, number] {
   const R = toLinear(r), G = toLinear(g), B = toLinear(b);
   const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047;
   const Y = 0.2126 * R + 0.7152 * G + 0.0722 * B;

@@ -1,5 +1,6 @@
 import { RESTYLE_GROUPS } from './mutations/restyleTaste'
 import { checkCubeText, lutFileStem, LUT_NAME_ARG_MAX } from '../luts/createLut'
+import { MATCH_DEFAULT_STRENGTH, MATCH_TARGET_MAX_TIMES, parseMatchLookArgs } from '../luts/matchLook'
 import { CORRECTION_SCRIPT_MAX } from '../../shared/textCorrectionRequest'
 import { pauseAmpFromDb } from '../../shared/pauseLevel'
 import { TEXT_INTROS, TEXT_OUTROS } from '../../shared/textAnimation'
@@ -2625,6 +2626,21 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       if (!check.ok) throw new McpArgError(check.message, 'cube_text')
       return { cube_text: a.cube_text, name: lutFileStem(a.name) }
     } },
+  { name: 'match_look', exec: 'dedicated', annotations: ANN_WRITE,
+    description: "Grade a layer toward a reference picture: measures both, fits a CIELAB transfer (lightness follows the reference's distribution, cast and colourfulness its mean and spread; slope, highlights and skin protected), bakes it into a 33³ LUT media item and adds a lut effect reading it on the layer (last in its chain). Returns `lut_media_id`, `effect_id`, Lab summaries `reference`/`before`/`after` and `distance` {before, after} (lower is closer). Again with effect_id repoints that effect. Check it: render_frames { compare }.",
+    inputSchema: { type: 'object', properties: {
+      reference: { type: 'object', description: 'A pooled still or video frame { media_id, src_us? }, or a timeline frame { t_us }; rect narrows it.', properties: {
+        media_id: { type: 'string', description: 'A Video or Image item.' }, src_us: { type: 'integer', minimum: 0, description: 'Source µs; default 0.' }, t_us: { type: 'integer', minimum: 0, description: 'Root timeline µs.' }, rect: { type: 'object', description: 'Region, 0..1 from top left: { x, y, w, h }.' },
+      } },
+      target: { type: 'object', description: 'The layer to grade; read as the timeline draws it at t_us (default 25/50/75% of a root layer), its own effects on.', properties: {
+        layer_id: { type: 'string', description: 'A visual layer.' }, t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: MATCH_TARGET_MAX_TIMES, description: 'Root timeline µs, inside the layer.' }, rect: { type: 'object', description: 'Region, 0..1 from top left.' },
+      }, required: ['layer_id'] },
+      strength: { type: 'number', minimum: 0, maximum: 1, description: `How far toward the reference; default ${MATCH_DEFAULT_STRENGTH}.` },
+      apply_to: { type: 'string', enum: ['layer'], description: 'Where the effect goes: the target layer.' },
+      effect_id: { type: 'string', description: 'A lut effect on the layer to repoint (a second pass) instead of adding one.' },
+      name: { type: 'string', description: 'LUT name; default "Match <reference>".' },
+    }, required: ['reference', 'target'] },
+    parseDedicated: (a) => parseMatchLookArgs(a) as unknown as Record<string, unknown> },
   { name: 'auto_split_by_shot', exec: 'dedicated', annotations: ANN_DESTRUCTIVE,
     description: "Split a VideoClip at cached analyze_clip shot cuts as one edit. min_shot_us defaults to 500000. drop_short deletes shorter shots and overlapping link members. Returns layer_ids in timeline order (the original id alone when no interior cut exists) and `siblings: [{ layer_id, segments }]`, each link partner cut with it.",
     inputSchema: { type: 'object', properties: { layer_id: { type: 'string', description: 'The VideoClip to split.' }, min_shot_us: US_SCHEMA('Shortest shot to keep; default 500000'), drop_short: { type: 'boolean', description: 'Also delete segments shorter than min_shot_us, with the overlapping members of their link. Default false.' } }, required: ['layer_id'] },

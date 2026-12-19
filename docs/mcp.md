@@ -415,6 +415,8 @@ One line per tool with a near neighbour: why both exist (convention 6).
   removes placed layers, leaving the pool.
 - `import_media` of a `.cube` vs `create_lut`: a LUT file on disk vs one an
   agent writes as text; both answer a `Lut` media record.
+- `create_lut` vs `match_look`: a table the agent computes itself vs one the
+  host fits from a reference picture and applies to a layer.
 - `update_marker` vs `set_marker_anchor`: a marker's time, range, label, note,
   colour vs whether it follows a clip.
 - `add_marker` vs `create_tacks`: the user's saved content, only when asked vs
@@ -579,7 +581,24 @@ item placed as a layer is refused with the family to set instead
 valid table is refused before anything is written, and a Lut placed as a layer
 is refused, ADR 0175), `create_lut { cube_text, name }` (the same checks on
 text, before any write; `name` reduced to a safe file stem; staged and
-imported like a file, so the same text answers the same item), `delete_media`
+imported like a file, so the same text answers the same item),
+`match_look { reference, target, strength?, apply_to?, effect_id?, name? }`
+(the reference is a pooled still or video frame `{ media_id, src_us? }`,
+read from the item's own bytes, or a root timeline frame `{ t_us }`; the
+target layer is read as export draws the root at `target.t_us`, default 25,
+50 and 75 % of a root layer's span, a Group's layer needing times; a `rect`
+narrows either. The transfer is fitted in CIELAB — lightness by quantile
+matching with its slope bounded and highlights eased back to identity, `a`
+and `b` by mean and spread with the shift bounded and softened on skin hues —
+blended by `strength` (0..1, default 0.75), baked into a 33³ `.cube` and
+imported like `create_lut`, then a `lut` effect reading it is added last in
+the layer's chain, or `effect_id`'s lut effect is repointed and the target is
+read without it. `apply_to` is `layer` only (adjustment layers, ADR 0176,
+come with their drawing). Answers `lut_media_id`, `effect_id`, `effect`
+(`added` / `updated`), `target_t_us`, Lab summaries `reference`, `before`,
+`after` and `distance { before, after }`; `after` is the target sampled
+through the baked table. Two commits, the import and the effect; a refused
+effect leaves the LUT in the pool and says so), `delete_media`
 (`force` cascades like `delete_layers`; a LUT read by effects or look
 templates refuses with `MediaInUse { referenced_by, effects, looks }`, and
 `force` removes those effects and templates, never their layers or looks),

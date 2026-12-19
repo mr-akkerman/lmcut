@@ -794,3 +794,37 @@ test('luts: create_lut + a lut effect grade the preview and the export path; an 
   await mcp.close()
   await app.close()
 })
+
+test('match_look: a timeline reference grades the target layer through a baked LUT in the export path', async () => {
+  test.skip(
+    process.env.LMCUT_E2E_NO_EXPORT === '1',
+    'render_frames-backed tools need a real GPU not on headless CI; verified locally',
+  )
+  test.setTimeout(150_000)
+  const { app, page } = await launchApp()
+  const parent = tmpDir('lmcut-match-smoke-')
+  await newProject(page, { parentFolder: parent, name: 'match-smoke', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
+  const track = await invokeCmd<string>(page, 'add_track', {})
+  const target = await invokeCmd<string>(page, 'add_color_layer', { trackId: track, color: { r: 200, g: 110, b: 50, a: 255 }, tStartUs: 0, durationUs: 2_000_000 })
+  await invokeCmd<string>(page, 'add_color_layer', { trackId: track, color: { r: 40, g: 120, b: 170, a: 255 }, tStartUs: 2_000_000, durationUs: 2_000_000 })
+  const info = (await page.evaluate(() => (window as any).api.mcp.getInfo())) as McpInfo
+  const mcp = await connectMcp(info)
+  const json = (r: { content: unknown }) => JSON.parse((r.content as Array<{ type: string; text?: string }>).at(-1)!.text!) as any
+
+  const res = await mcp.callTool({ name: 'match_look', arguments: { reference: { t_us: 3_000_000 }, target: { layer_id: target }, strength: 1 } })
+  expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
+  const m = json(res)
+  console.log('MATCH_SMOKE distance before/after =', m.distance.before, m.distance.after)
+  expect(m.effect).toBe('added')
+  // Orange to teal is past the transfer's bounded chroma shift: closer, not equal.
+  expect(m.distance.after).toBeLessThan(m.distance.before * 0.75)
+
+  // The export Worker reads the baked table: the target's frame turns bluer.
+  const graded = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [1_000_000] } }))
+  const plain = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [1_000_000], without: ['effects'] } }))
+  const rgb = (f: any) => f.frames[0].zones.midtones.rgb as number[]
+  console.log('MATCH_SMOKE midtones graded/plain =', rgb(graded), rgb(plain))
+  expect(rgb(graded)[2]! - rgb(graded)[0]!).toBeGreaterThan(rgb(plain)[2]! - rgb(plain)[0]! + 60)
+  await mcp.close()
+  await app.close()
+})
