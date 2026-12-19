@@ -272,4 +272,10 @@ describe('a received filter is held to the MCP bounds', () => {
     expect(withFilter((f) => { (f.meta as Record<string, unknown>).summary = 'x'.repeat(301) })).toThrow(/at most 300/)
     expect(withFilter((f) => { (f.meta as Record<string, unknown>).owner = 'app' })).toThrow(/unknown field 'owner'/)
   })
+
+  it('refuses an uppercase id, an unknown filter field and a meta missing a list', () => {
+    expect(withFilter(() => {}, WARM.toUpperCase().replace('F1', 'F2'))).toThrow(/lowercase uuid/)
+    expect(withFilter((f) => { f.owner = 'x' })).toThrow(/unknown field owner/)
+    expect(withFilter((f) => { delete (f.meta as Record<string, unknown>).tags })).toThrow(/meta lacks a field/)
+  })
 })

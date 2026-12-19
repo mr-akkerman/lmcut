@@ -52,14 +52,24 @@ export class AuditStore {
   async prepare(p: Project): Promise<void> {
     const compiler = this.filters
     if (!compiler) return
-    // Kept here, not read back from the compiler's cache, which may evict.
-    const answers = new Map<string, FilterCompileResult>()
+    // Kept here, not read back from the compiler's cache, which may evict;
+    // merged, so a concurrent prepare of the same project loses nothing.
+    const keys = new Set<string>()
     await Promise.all(Object.values(p.filters ?? {}).map(async (f) => {
       const key = filterVersionKey(f.source_wgsl, f.params)
-      const r = await compiler.compile(f.source_wgsl, filterParamDecls(f.params)).catch(() => undefined)
-      if (r && !(!r.ok && r.retry)) answers.set(key, r)
+      keys.add(key)
+      let r: FilterCompileResult | undefined
+      // A busy answer (another compiler holds the native slots) asks again.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const got: FilterCompileResult = await compiler.compile(f.source_wgsl, filterParamDecls(f.params))
+          .catch((e: unknown) => ({ ok: false as const, hash: key, errors: [{ message: `the compiler failed: ${e instanceof Error ? e.message : String(e)}`, line: 0, column: 0 }] }))
+        r = got
+        if (got.ok || !got.retry) break
+        await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)))
+      }
+      this.compiled.set(key, r!)
     }))
-    this.compiled = answers
+    for (const key of [...this.compiled.keys()]) if (!keys.has(key)) this.compiled.delete(key)
   }
 
   private compiled = new Map<string, FilterCompileResult>()
@@ -71,7 +81,8 @@ export class AuditStore {
       const f = Object.hasOwn(p.filters, id) ? p.filters[id]! : null
       if (!f) return undefined
       const r = this.compiled.get(filterVersionKey(f.source_wgsl, f.params)) ?? compiler.peek(f.source_wgsl, filterParamDecls(f.params))
-      if (!r || (!r.ok && r.retry)) return undefined
+      if (!r) return undefined
+      if (!r.ok && r.retry) return 'the compiler was busy and could not check it — run check_composition again'
       return r.ok ? null : `it does not compile (${r.errors[0]?.line ? `line ${r.errors[0].line}:${r.errors[0].column}: ` : ''}${r.errors[0]?.message ?? 'unknown error'})`
     }
   }

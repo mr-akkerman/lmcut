@@ -69,7 +69,7 @@ function load(id: string, view: FilterView): Promise<void> {
     if (!answer) settle({ key: view.key, view, state: "failed", reason: "the project holds no such filter" });
     else if (answer.key !== view.key) settle({ key: view.key, view, state: "failed", reason: "the filter changed while it compiled" });
     else if ("errors" in answer) settle({ key: view.key, view, state: "failed", reason: answer.errors[0]?.message ?? "it does not compile" });
-    else settle({ key: view.key, view, state: "ready", descriptor: describe(id, view, answer), compiled: answer });
+    else settle({ key: view.key, view: entry.view, state: "ready", descriptor: describe(id, entry.view, answer), compiled: answer });
   }, (e: unknown) => settle({ key: view.key, view, state: "failed", reason: e instanceof Error ? e.message : String(e) }));
 }
 
@@ -78,6 +78,7 @@ function load(id: string, view: FilterView): Promise<void> {
 export function syncCustomFilters(filters: Readonly<Record<string, FilterView>> | undefined): void {
   const next = filters ?? {};
   for (const id of [...entries.keys()]) if (!Object.hasOwn(next, id)) entries.delete(id);
+  for (const set of [drawnNow, drawnBefore, savedNow, savedBefore]) for (const id of [...set]) if (!Object.hasOwn(next, id)) set.delete(id);
   for (const [id, view] of Object.entries(next)) {
     const cur = entries.get(id);
     // The same programs with other params or name (a new default, a range):
@@ -89,6 +90,7 @@ export function syncCustomFilters(filters: Readonly<Record<string, FilterView>> 
       }
       continue;
     }
+    if (cur?.state === "loading" && cur.key === view.key) { cur.view = view; continue; }
     if (cur && cur.key === view.key && !(cur.state === "failed" && cur.reason === "the filter changed while it compiled")) continue;
     void load(id, view);
   }
@@ -134,19 +136,29 @@ export function customFilterProblem(kind: string): string | null {
   return e?.state === "failed" ? e.reason : null;
 }
 
-/** Marks the start of a composited frame (`Compositor.compositeFrame`).
- *  A frame that drew no custom filter (a held scene, an early return) keeps
- *  the last ones, which the ticker may still be drawing. */
+let savedNow = new Set<string>();
+let savedBefore = new Set<string>();
+
+/** Marks the start of a composited frame (`Compositor.compositeFrame`). */
 export function beginCustomFilterFrame(): void {
-  if (drawnNow.size === 0) return;
+  savedNow = drawnNow;
+  savedBefore = drawnBefore;
   drawnBefore = drawnNow;
   drawnNow = new Set();
+}
+
+/** The frame kept the scene it had (hidden preview, a held scene): the
+ *  filters that scene draws are still the ones on screen. */
+export function holdCustomFilterFrame(): void {
+  drawnBefore = savedBefore;
+  drawnNow = new Set([...savedNow, ...drawnNow]);
 }
 
 /** After a lost device: stops drawing every filter the last frames drew,
  *  for the rest of the session, and answers them with their names. */
 export function disableDrawnCustomFilters(): Array<{ id: string; name: string }> {
-  const ids = [...new Set([...drawnBefore, ...drawnNow])];
+  // Only filters the project still holds: a removed one cannot be the cause.
+  const ids = [...new Set([...drawnBefore, ...drawnNow])].filter((id) => entries.has(id));
   for (const id of ids) { const k = entries.get(id)?.key; if (k !== undefined) lost.set(id, k); }
   drawnNow = new Set();
   drawnBefore = new Set();

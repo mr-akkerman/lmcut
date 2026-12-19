@@ -4,7 +4,7 @@
 // and a new version draws again.
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  beginCustomFilterFrame, clearCustomFilters, customDescriptor, customFilterProblem, disableDrawnCustomFilters,
+  beginCustomFilterFrame, clearCustomFilters, holdCustomFilterFrame, customDescriptor, customFilterProblem, disableDrawnCustomFilters,
   ensureCustomFilters, onCustomFilterChange, setCustomFilterLoader, syncCustomFilters, type CompiledFilterAnswer,
 } from "./customFilters";
 import type { FilterView } from "../../../../shared/filters/contract";
@@ -52,16 +52,32 @@ describe("customFilters", () => {
     expect(loads).toBe(1);
   });
 
+  it("forgets a filter two drawn frames without it later, and one the project no longer holds", async () => {
+    setCustomFilterLoader(async () => programs("k1"));
+    syncCustomFilters({ [ID]: view("k1") });
+    await tick();
+    const d = customDescriptor(KIND)!;
+    beginCustomFilterFrame();
+    d.frame!({ setUniforms: () => {} } as never, { effectId: "fx", tInLayerUs: 0 } as never);
+    beginCustomFilterFrame();
+    beginCustomFilterFrame();
+    expect(disableDrawnCustomFilters()).toEqual([]);
+    beginCustomFilterFrame();
+    d.frame!({ setUniforms: () => {} } as never, { effectId: "fx", tInLayerUs: 0 } as never);
+    syncCustomFilters({});
+    expect(disableDrawnCustomFilters()).toEqual([]);
+  });
+
   it("disables the versions the last frames drew after a lost device; a held frame keeps them; a new version draws again", async () => {
     setCustomFilterLoader(async (id) => programs(id === ID ? "k1" : "k2"));
     syncCustomFilters({ [ID]: view("k1") });
     await tick();
     const d = customDescriptor(KIND)!;
     beginCustomFilterFrame();
-    // A frame drawing the filter, then two frames that draw nothing (held).
+    // A frame drawing the filter, then two frames that keep that scene.
     d.frame!({ setUniforms: () => {} } as never, { effectId: "fx", tInLayerUs: 0 } as never);
-    beginCustomFilterFrame();
-    beginCustomFilterFrame();
+    beginCustomFilterFrame(); holdCustomFilterFrame();
+    beginCustomFilterFrame(); holdCustomFilterFrame();
     expect(disableDrawnCustomFilters()).toEqual([{ id: ID, name: "Warm" }]);
     expect(customDescriptor(KIND)).toBeNull();
     expect(customFilterProblem(KIND)).toMatch(/GPU device was lost/);

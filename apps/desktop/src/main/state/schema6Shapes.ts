@@ -18,6 +18,7 @@ export const FILTER_SOURCE_MAX_BYTES = 64 * 1024
 export const FILTER_PARAMS_MAX = 24
 /** The most filters a project holds: each compiles when the project opens. */
 export const FILTERS_MAX = 64
+const FILTER_FIELDS = new Set(['name', 'category', 'source_wgsl', 'params', 'meta', 'revision'])
 
 /** Why `track` is not an `Animated<number>`, or null. Keyframe records are
  *  `refuseRetiredKeyframeShape`'s; this checks the envelope and the values. */
@@ -76,8 +77,10 @@ export function filtersProblem(filters: Record<string, unknown>): string | null 
   if (Object.keys(filters).length > FILTERS_MAX) return `a project holds at most ${FILTERS_MAX} filters`
   for (const [id, f] of Object.entries(filters)) {
     const at = `filters[${id}]`
-    if (!UUID.test(id)) return `${at}: a filter id is a uuid`
+    // Lowercase, as `custom.<filter_id>` names it.
+    if (!UUID.test(id) || id !== id.toLowerCase()) return `${at}: a filter id is a lowercase uuid`
     if (!isObj(f)) return `${at} must be an object`
+    for (const k of Object.keys(f)) if (!FILTER_FIELDS.has(k)) return `${at} has an unknown field ${k}`
     if (nestsDeeperThan(f, LIBRARY_RECORD_MAX_DEPTH)) return `${at} nests too deep`
     if (typeof f.source_wgsl !== 'string' || Buffer.byteLength(f.source_wgsl, 'utf8') > FILTER_SOURCE_MAX_BYTES) return `${at}.source_wgsl must be a string of at most 64 KB`
     if (!isObj(f.params) || Object.keys(f.params).length > FILTER_PARAMS_MAX) return `${at}.params must be an object of at most ${FILTER_PARAMS_MAX} entries`
@@ -91,7 +94,7 @@ export function filtersProblem(filters: Record<string, unknown>): string | null 
       // Parsed in place: the stored record is what the parser would answer.
       const params = parseFilterParams(f.params)
       if (canonicalString(params) !== canonicalString(f.params)) return `${at}.params holds a field or value its kind does not take`
-      parseFilterMeta(f.meta, () => new Date(0), undefined, true)
+      if (canonicalString(parseFilterMeta(f.meta, () => new Date(0), undefined, true)) !== canonicalString(f.meta)) return `${at}.meta lacks a field or holds one untrimmed`
     } catch (e) {
       return `${at}: ${e instanceof Error ? e.message : String(e)}`
     }

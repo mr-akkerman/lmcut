@@ -16,7 +16,7 @@
 // Plan: docs/render.md
 
 import { onLutChange, syncLutMedia } from "./effects/filters/lutTextures";
-import { beginCustomFilterFrame, onCustomFilterChange, syncCustomFilters } from "./effects/filters/customFilters";
+import { beginCustomFilterFrame, holdCustomFilterFrame, onCustomFilterChange, syncCustomFilters } from "./effects/filters/customFilters";
 import { Application, Container } from "pixi.js";
 import { PreviewSyncTracker, type PreviewSyncSnapshot } from "./previewSync";
 import { observePreviewSubmit } from "./previewPresentation";
@@ -487,6 +487,7 @@ export class Compositor {
     // the export fails admission. Async arrivals wait for the driver's next frame.
     if (this.mode === "export") return;
     if (!this.presentationVisible) {
+      holdCustomFilterFrame();
       this.presentationDirty = true;
       return;
     }

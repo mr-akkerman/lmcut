@@ -34,10 +34,12 @@ export function createFilterCompiler(load: () => FilterCompilerNative = () => cr
   let native: FilterCompilerNative | null = null
   let running = 0
   const waiting: Array<() => void> = []
+  // A freed slot passes straight to the first waiter, so no caller arriving
+  // meanwhile can take it as well.
   const slot = async (): Promise<() => void> => {
-    if (running >= FILTER_COMPILE_SLOTS) await new Promise<void>((resolve) => waiting.push(resolve))
-    running++
-    return () => { running--; waiting.shift()?.() }
+    if (running < FILTER_COMPILE_SLOTS) running++
+    else await new Promise<void>((resolve) => waiting.push(resolve))
+    return () => { const next = waiting.shift(); if (next) next(); else running-- }
   }
   const run = async (hash: string, source: string, decls: readonly FilterParamDecl[]): Promise<FilterCompileResult> => {
     native ??= load()

@@ -605,6 +605,7 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
             stillCtx!.drawImage(req.canvas as unknown as CanvasImageSource, 0, 0, stillWidth, stillHeight);
             const blob = await stillCanvas!.convertToBlob({ type: "image/jpeg", quality: stills.quality });
             const jpeg = await blob.arrayBuffer();
+            await webgpuDeviceOf(app.renderer)?.queue.onSubmittedWorkDone().catch(() => {});
             assertDeviceAlive();
             post({ type: "still", index: i, tUs, width: stillWidth, height: stillHeight, jpeg }, [jpeg]);
             captureMs += performance.now() - capT0;
@@ -759,10 +760,14 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
     // main thread calls exportVideoSinkFinish after receiving `done`.
     // WebCodecs: flush the encoder and finalize the mediabunny mux (flushes
     // trailing fMP4 fragments through the same onChunk path).
+    // WebGPU reports a loss asynchronously: let the queue drain first, and
+    // look again after the encoder flushed.
+    await webgpuDeviceOf(app.renderer)?.queue.onSubmittedWorkDone().catch(() => {});
     assertDeviceAlive();
     if (encoder) {
       await encoder.finalize();
     }
+    assertDeviceAlive();
     post({ type: "progress", framesEncoded: totalFrames, totalFrames });
 
     // Perf counters for the E2E harness (decode efficiency / re-seek redundancy;

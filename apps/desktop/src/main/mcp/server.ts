@@ -52,6 +52,7 @@ import { mergeMcpCatalog, mergeMcpResources } from './mcpCatalog.js'
 import { MCP_TOOL_DEFS, MCP_TOOLS, McpArgError, mcpDef, type McpErrorCode, type McpToolErrorJson, type ToolAnnotations } from '../state/mcp-commands.js'
 import { NO_PROJECT_OPEN_MESSAGE, noProjectOpenResult, toolErrorResult, thrownToToolError, UnknownToolError } from './toolResult.js'
 import { sharedFilterCompiler, type FilterCompileResult } from '../filters/compileFilter.js'
+import { FILTERS_MAX } from '../state/schema6Shapes.js'
 import { parseFilterParams, parseFilterSource } from '../filters/filterDefinition.js'
 import { filterParamDecls, filterStoredSpecs, filterVersionKey, type FilterParamDecl } from '../../shared/filters/contract.js'
 import type { FilterParamDef } from '../state/model.js'
@@ -719,6 +720,9 @@ async function dispatchTool(
       // writes it, so a filter that does not compile is never stored by MCP.
       if (name === 'create_filter' || name === 'update_filter') {
         const a = mcpDef(name).parseDedicated!(args) as { filter_id?: string; source_wgsl?: string; params?: Record<string, FilterParamDef> }
+        // The project's filter cap, before the compile is spent (the actor
+        // checks it again on write).
+        if (name === 'create_filter' && Object.keys(tsHost.actor.snapshot().filters).length >= FILTERS_MAX) throw new McpArgError(`a project holds at most ${FILTERS_MAX} filters — delete_filter one it no longer uses`, 'source_wgsl')
         if (a.source_wgsl !== undefined || a.params !== undefined) {
           const filters = tsHost.actor.snapshot().filters
           const stored = a.filter_id !== undefined && Object.hasOwn(filters, a.filter_id) ? filters[a.filter_id] : undefined

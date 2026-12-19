@@ -1,4 +1,5 @@
 import { ROOT_CLOCK, localAt, type CompositionClock } from './compositionClock';
+import { holdCustomFilterFrame } from "./effects/filters/customFilters";
 import { approximateTime } from '../timeMapping';
 import { layerRateNumber, contentAtUs } from '../layerTiming';
 // One composition INSTANCE's sprites and Pixi Container, drawn at a time
@@ -638,6 +639,7 @@ export class CompositionNode {
     if (this.host.mode === "preview" && !this.canPresentClipsAt(tUs) && this.container.children.length > 0) {
       this.host.noteLateLayer();
       this.host.noteHeldScene?.(this.lastPresentedRootUs);
+      holdCustomFilterFrame();
       return;
     }
     this.lastPresentedRootUs = effectOpts.rootTimeUs!;
