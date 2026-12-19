@@ -81,7 +81,7 @@ describe('update_layer_params advertises one variant per kind, from the table th
       for (const k of Object.keys(v.properties)) {
         if (k === 'kind') continue
         // The value type is the field's own business; the KEY must pass the gate.
-        const probe: Record<string, unknown> = { kind, [k]: v.properties[k].type === 'boolean' ? true : v.properties[k].type === 'string' ? 'x' : v.properties[k].type === 'integer' ? 1 : k === 'props' ? {} : k === 'color' || k === 'outline_color' ? { r: 0, g: 0, b: 0, a: 255 } : k === 'shadow' ? null : 1 }
+        const probe: Record<string, unknown> = { kind, [k]: v.properties[k].type === 'boolean' ? true : v.properties[k].type === 'string' ? 'x' : v.properties[k].type === 'integer' ? 1 : k === 'props' ? {} : k === 'color' || k === 'outline_color' ? { r: 0, g: 0, b: 0, a: 255 } : k === 'shadow' || k === 'karaoke' ? null : 1 }
         if (k === 'crop') probe[k] = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
         if (k === 'font_weight') probe[k] = 700
         if (k === 'align') probe[k] = 'Left'
@@ -202,6 +202,8 @@ describe('null arms are advertised only where null means something omission does
     // null clears the role.
     'update_layer_params.patch.graphic_role',
     'update_layer_params.patch.intro', 'update_layer_params.patch.outro',
+    // null turns the word highlight off.
+    'update_layer_params.patch.karaoke',
     'update_effect.patch.params.*',
     // null selects the untagged Text and Motif layers.
     'restyle_to_taste.graphic_role',

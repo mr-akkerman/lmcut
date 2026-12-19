@@ -25,7 +25,7 @@ export type RestyleGroup = 'look' | 'position' | 'motion'
 export const RESTYLE_GROUPS: readonly RestyleGroup[] = ['look', 'position', 'motion']
 
 const GROUP_FIELDS: Record<RestyleGroup, readonly string[]> = {
-  look: ['family', 'size_px', 'weight', 'italic', 'color', 'align', 'outline', 'shadow', 'box_w'],
+  look: ['family', 'size_px', 'weight', 'italic', 'color', 'align', 'outline', 'shadow', 'box_w', 'karaoke'],
   position: ['position', 'anchor'],
   motion: ['intro', 'outro'],
 }

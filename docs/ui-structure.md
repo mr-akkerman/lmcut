@@ -724,7 +724,8 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
   - карточка видео (`VideoClip`): Crop (правка оверлеем на превью / Reset) и Flip;
   - карточки типа клипа:
     - **Text:** карточка Content / Font / Size / Color и раскрывающиеся карточки
-      «Text box & spacing» и «Outline»;
+      «Text box & spacing», «Outline» и «Word highlight» (Off / Current word /
+      Fill as spoken и цвет подсветки);
     - **Color:** Width, Height, Color;
     - **Motif:** статус pre-bake, карточка параметров Motif, раскрывающиеся карточки
       «Manage Motif» (Edit, Duplicate, Update, Save as new, Discard, Install, Delete) и
@@ -753,7 +754,8 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
 
 ### 3.7 Caption
 - **Секция стиля:** заголовок с кнопкой Text correction (открывает диалог) и карточка
-  `CardGroup` со строками Size, Outline, Color.
+  `CardGroup` со строками Size, Outline, Color, Word highlight (и цвет подсветки,
+  когда она включена) — для всех субтитров проекта одним шагом отмены.
 - Статус задач транскрибации.
 - **Фильтры и список реплик:** пилюли выбора дорожки (когда дорожек субтитров больше
   одной), поиск по тексту реплик и скруглённые строки с кнопкой seek и полем текста.

@@ -84,6 +84,8 @@ const KNOWN_NON_TOOLS = new Set([
   'adjusted',
   // SKILL.md — a field of a layer envelope (resource-views.ts)
   'stitch_id',
+  // SKILL.md — a Text param (update_layer_params) and caption token
+  'karaoke',
   // SKILL.md — tack feedback: a mutating call's and end_agent_session's
   // result fields (activity.ts, server.ts)
   'affected_tacks', 'tacks_to_review',

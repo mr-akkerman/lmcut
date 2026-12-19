@@ -115,6 +115,7 @@ pub fn cue_to_text_params(cue: &Cue, comp_w: u32, comp_h: u32) -> TextParams {
         letter_spacing: 0.0,
         // A cue has no graphic role: caption identity is the caption track.
         graphic_role: None,
+        karaoke: None,
     }
 }
 

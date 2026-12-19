@@ -9,6 +9,7 @@ import { CanvasTextMetrics, Text, TextStyle, type Container, type TextStyleFontW
 import { DEFAULT_CAPTION_FONT_FAMILY } from "../../../shared/fonts";
 import type { ResolvedTextView } from "../resolveView";
 import { fitFontSize, type TextFit } from "../textBox";
+import { karaokeMarkup, karaokeTag } from "../karaokeMarkup";
 import type { StageableSprite } from "./StageableSprite";
 
 export interface TextSpriteInit {
@@ -266,6 +267,7 @@ export class TextSprite implements StageableSprite {
     const boxH = boxW === null ? null : boxAxis(view.box_h);
     const lineHeight = finiteOr0(view.line_height);
     const letterSpacing = finiteOr0(view.letter_spacing);
+    const k = view.karaoke ?? null, hl = view.highlight ?? null;
     this.boxW = boxW;
     this.boxH = boxH;
     const sig =
@@ -280,7 +282,9 @@ export class TextSprite implements StageableSprite {
       // cost an unchanged box zero re-measures per frame.
       `${boxW ?? "-"},${boxH ?? "-"},${valign},${lineHeight},${letterSpacing}|` +
       `${o ? `${o.width}:${o.color.r},${o.color.g},${o.color.b}` : "-"}|` +
-      `${sh ? `${sh.offset_x},${sh.offset_y},${sh.blur}:${sh.color.r},${sh.color.g},${sh.color.b},${sh.color.a}` : "-"}`;
+      `${sh ? `${sh.offset_x},${sh.offset_y},${sh.blur}:${sh.color.r},${sh.color.g},${sh.color.b},${sh.color.a}` : "-"}|` +
+      // The lit span re-rasterizes the block once per word, never per frame.
+      `${hl && k ? `${hl[0]},${hl[1]}:${k.color.r},${k.color.g},${k.color.b},${k.color.a}` : "-"}`;
 
     if (sig !== this.appliedSig) {
       this.appliedSig = sig;
@@ -321,8 +325,10 @@ export class TextSprite implements StageableSprite {
       }
       // Re-create the style (TextStyle is mutable but Pixi recommends
       // re-assignment for predictable atlas invalidation).
-      this.text.text = view.content;
-      this.text.style = style ?? textStyleFor(si, this.fitState.effectivePx);
+      const plain = style ?? textStyleFor(si, this.fitState.effectivePx);
+      const lit = k && hl ? litText(view.content, plain, hl, k.color) : null;
+      this.text.text = lit?.text ?? view.content;
+      this.text.style = lit?.style ?? plain;
     }
 
     // Per-frame transforms and alpha are cheap and do not rebuild the atlas.
@@ -368,6 +374,20 @@ export class TextSprite implements StageableSprite {
   dispose(): void {
     this.text.destroy({ children: true, texture: true });
   }
+}
+
+/// The karaoke highlight drawn over `plain`: the same lines the plain text
+/// wraps into, the lit span in its own fill. Only the fill differs, so the
+/// block keeps the size the box fit measured. Null when the markup cannot be
+/// built, which draws the text unlit.
+function litText(content: string, plain: TextStyle, range: [number, number], color: { r: number; g: number; b: number; a: number }): { text: string; style: TextStyle } | null {
+  const lines = CanvasTextMetrics.measureText(content, plain).lines;
+  const tag = karaokeTag(content);
+  const text = karaokeMarkup(content, lines, range, tag);
+  if (text === null) return null;
+  const style = plain.clone();
+  style.tagStyles = { [tag]: { fill: { color: (color.r << 16) | (color.g << 8) | color.b, alpha: color.a / 255 } } };
+  return { text, style };
 }
 
 /// Local bounds are anchor-independent in width/height (`Text.updateBounds`

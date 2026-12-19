@@ -7,6 +7,7 @@
 // Fallback constants mirror the view builder's per-property defaults
 // (`src/main/state/summary.ts`) when a track is absent (x/y/rotation -> 0,
 // scale/opacity -> 1, text WHITE, color BLACK).
+import { karaokeRange } from "../../shared/karaoke";
 import { textAnimationAt } from "../../shared/textAnimation";
 import type {
   ColorView,
@@ -64,6 +65,9 @@ export interface ResolvedTextView
   extends Omit<TextView, TransformTrackKey | "color" | "scale_linked">,
     ResolvedTransform {
   color: Rgba;
+  /// The span of `content` the karaoke style lights now, UTF-16 offsets
+  /// `[from, to)`; absent or null when nothing is lit.
+  highlight?: [number, number] | null;
 }
 export interface ResolvedColorView extends Omit<ColorView, "color"> {
   color: Rgba;
@@ -127,6 +131,12 @@ export function resolveTextView(v: TextView, tInLayerUs: number, durUs?: number)
     resolved.opacity *= a.opacity;
     resolved.y += a.dy;
     if (a.visibleChars !== null) resolved.content = [...v.content].slice(0, a.visibleChars).join("");
+  }
+  if (v.karaoke && v.karaoke_words) {
+    const r = karaokeRange(v.karaoke_words, v.karaoke.mode, tInLayerUs);
+    // A typewriter entrance shows a prefix; light only what is on screen.
+    const to = r ? Math.min(r[1], resolved.content.length) : 0;
+    resolved.highlight = r && to > r[0] ? [r[0], to] : null;
   }
   return resolved;
 }

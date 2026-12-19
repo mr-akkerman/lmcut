@@ -1,6 +1,7 @@
 import { parseManifestIsland } from '../../shared/motifs/catalog';
 import type { TimingFields } from '../../shared/timeMapping'
 import type { CropRect } from '../../shared/crop';
+import type { KaraokeStyle, KaraokeWord } from '../../shared/karaoke';
 // Renderer-side IPC surface: typed `invoke` wrappers plus the wire shapes the
 // renderer reads back. It owns no state and no persistence.
 //
@@ -533,6 +534,10 @@ export interface TextView {
   /// What the layer is for (`shared/graphicRole.ts`); null = untagged. Main
   /// always sends it; optional here because no renderer code reads it yet.
   graphic_role?: string | null;
+  /// Word-by-word highlight and its timed words (`shared/karaoke.ts`); main
+  /// sends the words only while the highlight is on.
+  karaoke?: KaraokeStyle | null;
+  karaoke_words?: KaraokeWord[] | null;
 }
 
 export interface ColorView {
@@ -748,6 +753,8 @@ export interface TextPatch {
   /// same patch or the mutation refuses.
   outline_width?: number;
   outline_color?: Rgba;
+  /// Word-by-word highlight; null turns it off.
+  karaoke?: KaraokeStyle | null;
 }
 
 export interface VideoClipPatch {
@@ -3563,6 +3570,8 @@ export interface CaptionStylePatch {
   font_size_px?: number;
   color?: Rgba;
   outline_width?: number;
+  /// Null turns the word highlight off; absent leaves it.
+  karaoke?: KaraokeStyle | null;
 }
 
 /// Project-wide caption restyle: patch every caption-role Track's Text layers

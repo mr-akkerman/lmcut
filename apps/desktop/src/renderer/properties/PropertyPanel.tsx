@@ -105,6 +105,7 @@ import { EditControls, LayerReadOnly } from "./LayerEditing";
 import { layerEditLock } from "../../shared/layerLocks";
 import { layerIsReadOnly } from "../state/layerEditability";
 import { AppIcon } from "@/components/AppIcon";
+import { KARAOKE_DEFAULT_COLOR, KARAOKE_MODES, type KaraokeMode } from "../../shared/karaoke";
 
 export interface AttributePanelProps {
   tracks: TrackSummary[];
@@ -1397,6 +1398,11 @@ function TextFields({
   // rule for its colour swatch).
   const outlineColorDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (outlineColorDebounce.current) clearTimeout(outlineColorDebounce.current); }, []);
+  const karaoke = v.karaoke ?? null;
+  const [karaokeColor, setKaraokeColor] = useState<Rgba>(karaoke?.color ?? KARAOKE_DEFAULT_COLOR);
+  useEffect(() => { if (karaoke) setKaraokeColor(karaoke.color); }, [karaoke]);
+  const karaokeColorDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (karaokeColorDebounce.current) clearTimeout(karaokeColorDebounce.current); }, []);
   // While a number in this section is being edited, suppress the prop→local
   // resync so a mid-typing debounced commit's round-trip can't clobber the
   // in-progress edit.
@@ -1587,6 +1593,35 @@ function TextFields({
     </PropSection>
   );
 
+  const karaokeSection = (
+    <PropSection layerKind={layer.kind} sectionId="text_karaoke" title={t("property_panel.karaoke")} defaultCollapsed={karaoke === null}>
+      <Field label={t("property_panel.karaoke_mode")} hint={t("property_panel.karaoke_hint")}>
+        <AppSelect
+          value={karaoke?.mode ?? "off"}
+          ariaLabel={t("property_panel.karaoke_mode")}
+          onValueChange={(next) => commit({ kind: "Text", karaoke: next === "off" ? null : { mode: next as KaraokeMode, color: karaokeColor } })}
+          options={["off", ...KARAOKE_MODES].map((o) => ({ value: o, label: t(`property_panel.karaoke_${o.toLowerCase()}`) }))}
+        />
+      </Field>
+      {karaoke !== null && (
+        <Field label={t("property_panel.karaoke_color")}>
+          <AppColorField
+            value={rgbaToHex(karaokeColor)}
+            ariaLabel={t("property_panel.karaoke_color")}
+            onValueChange={(hex) => {
+              const next = hexToRgba(hex, karaokeColor.a);
+              setKaraokeColor(next);
+              if (karaokeColorDebounce.current) clearTimeout(karaokeColorDebounce.current);
+              karaokeColorDebounce.current = setTimeout(() => {
+                void commit({ kind: "Text", karaoke: { mode: karaoke.mode, color: next } });
+              }, 250);
+            }}
+          />
+        </Field>
+      )}
+    </PropSection>
+  );
+
   if (framed) {
     return (
       <>
@@ -1602,6 +1637,7 @@ function TextFields({
         </CardGroup>
         {layoutSection}
         {outlineSection}
+        {karaokeSection}
       </>
     );
   }
@@ -1611,6 +1647,7 @@ function TextFields({
       {primaryFields}
       {layoutSection}
       {outlineSection}
+      {karaokeSection}
     </PropSection>
   );
 }

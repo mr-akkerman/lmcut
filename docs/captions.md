@@ -78,13 +78,46 @@ bundled chain. Only the bundled fonts are deterministic across machines.
 `CaptionsPanel` lists the cues of **every** caption-role track in the project,
 flattened in time order. Activating a cue selects its layer, seeks to its
 start and reveals it in the Timeline; inline text edits commit on blur via
-`update_layer_params`. The style row (size, outline width, colour) calls
+`update_layer_params`. The style row (size, outline width, colour, word
+highlight and its colour) calls
 `restyle_captions` over all caption tracks in one undo step; outline width 0
 stores `null` (no outline); colour commits are debounced. It is the panel's
 channel, not an MCP tool: an agent changes the caption tokens and calls
 `restyle_to_taste { captions: true }`. `merge_captions` folds
 cues of one lane into the earliest; `export_captions` returns an SRT/VTT body
 (MCP only), with `range` clipped to a range export's span and shifted to 0.
+
+## Karaoke highlight
+
+A Text layer's `karaoke` (`null` = off, [ADR 0172](adr/0172-karaoke-is-a-text-style-with-derived-words.md)) lights its words as they are
+spoken: `Word` lights the word being spoken, `Fill` every word spoken so far.
+A word stays lit through the pause after it until the next one starts. Any Text
+layer may carry it; captions are what it is for.
+
+The words are derived, never stored (`shared/karaoke.ts`). The caption's
+`lmcut.caption_timing` words are used while that record still describes the
+layer: same text (whitespace aside), same duration, provenance other than
+`none`. Otherwise — an imported subtitle, an edited or trimmed cue — the
+layer's span is shared out by word length in characters; unspaced CJK text
+lights one character at a time. The summary projection times the words
+(`karaoke_words`) and `resolveView.ts` picks the lit span at each frame, so
+preview and export light the same words.
+
+Drawing (`render/karaokeMarkup.ts`, `TextSprite`): the lit span is Pixi tagged
+text in its own fill over the exact lines the plain text wraps into, joined
+with hard breaks, because Pixi's tagged layout wraps on spaces only and would
+otherwise run a CJK caption off its box once lit. Only the fill changes, so the
+box fit, outline and shadow are the plain text's. The tag name is chosen per
+text so caption text cannot spell it. A typewriter entrance lights only what it
+has typed.
+
+Surfaces: the Inspector's **Word highlight** section (Off / Current word / Fill
+as spoken, and a colour) on one layer; the caption panel's style card on every
+caption (`restyle_captions`, one undo step). Over MCP, `update_layer_params`
+`karaoke` on one layer, or the caption token `karaoke: { mode, color }` in
+`TASTE.md` (a palette name or hex; `null` turns it off) and
+`restyle_to_taste { captions: true }` for all of them; new captions take the
+token as they are laid.
 
 ## Text correction
 
@@ -140,5 +173,5 @@ linked, transitioned or marker-anchored captions keep their boundaries.
 An export burns captions in by default and can write them as an SRT or WebVTT
 file beside the video instead of, or as well as, burning them in
 ([export.md § Captions](export.md#captions)); there is no soft-subtitle stream
-muxed into the video. Not built: word-level/karaoke highlight, per-project
-font files, kinsoku line breaking.
+muxed into the video. Not built: per-project font files, kinsoku line
+breaking.

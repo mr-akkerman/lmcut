@@ -6,12 +6,14 @@ import type { CropRect } from '../../shared/crop'
 import { positionView, type PositionAnimation } from '../../shared/position'
 import { mediaPictureKey, parseMediaRef } from '../../shared/motifs/mediaProp'
 // apps/desktop/src/main/state/summary.ts
-import type { Animated, Composition, Effect, Link, Layer, LayerParams, Marker, MarkerAnchor, MediaItem, Outline, Project, Rational, Rgba, RoleMixSettings, Shadow, TextAlign, TextAnimPreset, Track, TransitionKind, Uuid, VAlign } from './model'
+import type { Animated, Composition, Effect, Karaoke, Link, Layer, LayerParams, Marker, MarkerAnchor, MediaItem, Outline, Project, Rational, Rgba, RoleMixSettings, Shadow, TextAlign, TextAnimPreset, Track, TransitionKind, Uuid, VAlign } from './model'
 import { videoDisplaySize } from './model'
 import type { HistoryStatus } from './history'
 import type { MediaFiles } from './poolFiles'
 import { hasSourceWindow } from './mutations/helpers'
 import { snapFrameRound } from './snap'
+import { karaokeWords, type KaraokeWord } from '../../shared/karaoke'
+import { CAPTION_TIMING_KEY } from '../../shared/captionTiming'
 import type { DecodeRoute } from '../../shared/decode-route'
 
 // ── per-kind view structs — the layer-params projection the renderer reads
@@ -43,6 +45,10 @@ export interface TextView {
   /** Entrance and exit presets, played by the renderer from the layer's own
    *  start and end (`shared/textAnimation.ts`). */
   intro: TextAnimPreset | null; outro: TextAnimPreset | null
+  /** Word-by-word highlight, and its timed words when it is on (null when
+   *  off): the words come from the layer's metadata and length, which a
+   *  params view alone does not see (`withKaraokeWords`). */
+  karaoke: Karaoke | null; karaoke_words: KaraokeWord[] | null
 }
 export interface ColorView { kind: 'Color'; color: Animated<Rgba>; width: number; height: number }
 export interface AudioView extends TimingFields {
@@ -299,7 +305,7 @@ export function layerParamsView(params: LayerParams, pool: Record<Uuid, MediaIte
         shadow: params.shadow, outline: params.outline,
         box_w: params.box_w, box_h: params.box_h, valign: params.valign,
         line_height: params.line_height, letter_spacing: params.letter_spacing, graphic_role: params.graphic_role,
-        intro: params.intro, outro: params.outro }
+        intro: params.intro, outro: params.outro, karaoke: params.karaoke ?? null, karaoke_words: null }
     }
     case 'Color':
       return { kind: 'Color', color: params.color, width: params.width, height: params.height }
@@ -520,7 +526,7 @@ export function buildProjectSummary(
         layers: t.layers.map((l: Layer): LayerSummary => ({
           id: l.id, label: l.label, t_start_us: l.t_start_us, t_end_us: l.t_end_us, kind: layerKind(l.params),
           color_hint: layerColorHint(l), enabled: l.enabled, locked: l.locked,
-          params: layerParamsView(l.params, p.media_pool, p.compositions), effects: l.effects,
+          params: withKaraokeWords(l, layerParamsView(l.params, p.media_pool, p.compositions)), effects: l.effects,
         })),
       })),
       markers,
@@ -546,6 +552,12 @@ export function buildProjectSummary(
   }
   if (history.lock_reason !== undefined) view.history.lock_reason = history.lock_reason
   return view
+}
+
+/** A Text view with karaoke on gets its timed words (`shared/karaoke.ts`). */
+function withKaraokeWords(l: Layer, view: LayerParamsView): LayerParamsView {
+  if (view.kind !== 'Text' || !view.karaoke) return view
+  return { ...view, karaoke_words: karaokeWords(view.content, l.t_end_us - l.t_start_us, l.metadata?.[CAPTION_TIMING_KEY]) }
 }
 
 function timingView(p: TimingFields): TimingFields {

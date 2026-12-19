@@ -57,6 +57,10 @@ export function styleText(base: TextParams, t: TextTokens | CaptionTokens | unde
   if (t.shadow !== undefined) { const s = shadow(tokens, t.shadow, scale); if (s !== undefined) out.shadow = s }
   if ('intro' in t && t.intro !== undefined) out.intro = t.intro
   if ('outro' in t && t.outro !== undefined) out.outro = t.outro
+  if ('karaoke' in t && t.karaoke !== undefined) {
+    if (t.karaoke === null) out.karaoke = null
+    else { const c = resolveColor(tokens, t.karaoke.color); if (c) out.karaoke = { mode: t.karaoke.mode, color: c } }
+  }
   return out
 }
 

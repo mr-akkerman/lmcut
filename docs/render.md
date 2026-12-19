@@ -273,6 +273,9 @@ applies them, so preview and export play the same frames:
   away);
 - `Typewriter` reveals one character per 40 ms over at most half the layer.
 
+`TextParams.karaoke` lights words as they are spoken; how the words are timed
+and drawn is in [captions.md § Karaoke highlight](captions.md#karaoke-highlight).
+
 Set through `update_layer_params` (`null` clears). The properties panel does
 not expose them.
 

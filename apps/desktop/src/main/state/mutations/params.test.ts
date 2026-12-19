@@ -178,6 +178,17 @@ describe('Text box patch', () => {
     expect(t().outline).toBeNull()
   })
 
+  // The word highlight is a whole record or null (off), never half of one.
+  it('karaoke sets the word highlight and null turns it off', () => {
+    const { p, id } = textLayer()
+    const t = () => layerOf(p, id).params as TextParams
+    const style = { mode: 'Fill' as const, color: { r: 255, g: 210, b: 0, a: 255 } }
+    applyUpdateLayerParams(p, id, { kind: 'Text', karaoke: style }, new MotifCatalog())
+    expect(t().karaoke).toEqual(style)
+    applyUpdateLayerParams(p, id, { kind: 'Text', karaoke: null }, new MotifCatalog())
+    expect(t().karaoke).toBeNull()
+  })
+
   // Width and colour in one patch is how an agent adds a coloured outline in
   // one commit — the width lands first, then the colour lands on it.
   it('outline_width and outline_color in one patch create a coloured stroke', () => {
@@ -204,6 +215,7 @@ describe('Text box patch', () => {
     // A colour with no stroke to land on, and none arriving in the same patch:
     // refused rather than answered with a guessed width.
     ['outline_color', { outline_color: { r: 1, g: 2, b: 3, a: 255 } }],
+    ['karaoke.mode', { karaoke: { mode: 'Bounce', color: { r: 1, g: 2, b: 3, a: 255 } } }],
   ] as Array<[string, Record<string, unknown>]>)('refuses a bogus %s from the wire', (field, bad) => {
     const { p, id } = textLayer()
     const before = JSON.stringify(p)

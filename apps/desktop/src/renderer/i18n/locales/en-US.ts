@@ -2684,6 +2684,13 @@ const enUS = {
     outline_width: "Outline (px)",
     outline_width_hint: "0 = no outline.",
     outline_color: "Outline color",
+    karaoke: "Word highlight",
+    karaoke_mode: "Highlight",
+    karaoke_hint: "Lights words as they are spoken: the transcript's word timing when the text is unchanged, else spread by word length",
+    karaoke_off: "Off",
+    karaoke_word: "Current word",
+    karaoke_fill: "Fill as spoken",
+    karaoke_color: "Highlight color",
     color: "Color",
     // `position` / `anchor` caption a MERGED axis row; `x` / `y` / `anchor_x`
     // / `anchor_y` stay as the per-axis accessible names inside it.

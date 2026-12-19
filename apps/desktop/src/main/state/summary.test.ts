@@ -8,7 +8,7 @@ import { seededGen } from './ids'
 import { blankProject } from './model'
 import { createActor } from './actor'
 import { mkProject, root, withGroup, groupedProject } from './__tests__/fixtures/project'
-import { applyAddLayer, colorParams } from './mutations/add'
+import { applyAddLayer, colorParams, textParamsDefault } from './mutations/add'
 import type { MediaFiles } from './poolFiles'
 
 const stat = <T>(value: T) => ({ mode: 'Static' as const, value })
@@ -161,6 +161,23 @@ describe('marker projection work', () => {
   })
 })
 
+describe('karaoke words in the summary', () => {
+  it('a Text layer with the highlight on carries its timed words; one without carries none', () => {
+    const p = mkProject()
+    const gen = seededGen()
+    const comp = root(p)
+    const text = (karaoke: boolean): Layer => ({
+      id: gen(), label: null, t_start_us: 0, t_end_us: 1_000_000, enabled: true, locked: false, metadata: {},
+      params: { ...textParamsDefault('ab cd', comp), karaoke: karaoke ? { mode: 'Word', color: { r: 255, g: 210, b: 0, a: 255 } } : null }, effects: [],
+    })
+    comp.tracks = [{ id: gen(), label: null, enabled: true, locked: false, muted: false, solo: false, removable: true, role: 'Caption', transient: false, height_px: 40, layers: [text(true), text(false)] }]
+    const actor = createActor({ initial: p, idGen: gen, clock: () => '<TS>' })
+    const [lit, plain] = buildProjectSummary(actor.snapshot(), actor.historyStatus(), NEVER).compositions[comp.id]!.tracks[0]!.layers
+    expect(lit!.params).toMatchObject({ karaoke_words: [{ from: 0, to: 2, start_us: 0, end_us: 500_000 }, { from: 3, to: 5, start_us: 500_000, end_us: 1_000_000 }] })
+    expect(plain!.params).toMatchObject({ karaoke: null, karaoke_words: null })
+  })
+})
+
 describe('layerParamsView Text arm (mirror text_view_tests)', () => {
   it('carries font/weight/italic/align/anchor/outline/shadow', () => {
     const tp: LayerParams = {
@@ -171,7 +188,7 @@ describe('layerParamsView Text arm (mirror text_view_tests)', () => {
       shadow: { color: { r: 0, g: 0, b: 0, a: 255 }, offset_x: 2, offset_y: 2, blur: 2 },
       outline: { color: { r: 0, g: 0, b: 0, a: 255 }, width: 3 },
       intro: null, outro: null,
-      box_w: null, box_h: null, valign: 'Middle', line_height: 0, letter_spacing: 0, graphic_role: null,
+      box_w: null, box_h: null, valign: 'Middle', line_height: 0, letter_spacing: 0, graphic_role: null, karaoke: null,
     }
     const v = layerParamsView(tp, {})
     expect(v.kind).toBe('Text')
@@ -315,7 +332,7 @@ function textParamsLite(): Omit<Extract<LayerParams, { kind: 'Text' }>, 'kind'> 
     content: '', font: { family: 'f', size_px: 10, weight: 400, italic: false },
     color: stat({ r: 0, g: 0, b: 0, a: 255 }), align: 'Center', transform: xf(), opacity: stat(1),
     shadow: null, outline: null, intro: null, outro: null,
-    box_w: null, box_h: null, valign: 'Middle', line_height: 0, letter_spacing: 0, graphic_role: null,
+    box_w: null, box_h: null, valign: 'Middle', line_height: 0, letter_spacing: 0, graphic_role: null, karaoke: null,
   }
 }
 

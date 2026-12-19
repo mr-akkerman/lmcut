@@ -120,7 +120,10 @@ Which tool for a job — the descriptions carry the rest:
   `apply_transcripts` (the `/auto-caption` prompt). Leave line breaks and cue
   lengths to the style. A subtitle file: `import_media`, then
   `apply_subtitles`. Names and jargon: `correct_caption_text`. Caption look:
-  the caption tokens, then `restyle_to_taste`.
+  the caption tokens, then `restyle_to_taste`. Word-by-word (karaoke)
+  highlight: the caption token `karaoke: { mode: Word | Fill, color }`, then
+  `restyle_to_taste { captions: true }`; one layer: `update_layer_params`
+  `karaoke`.
 - Your own speech model: `extract_clip_audio`, then `apply_transcripts`.
 - Voiceover: `synthesize_speech` (the `/voiceover` prompt).
 - Rough cut: `analyze_clip` or `auto_split_by_shot`, then trim and

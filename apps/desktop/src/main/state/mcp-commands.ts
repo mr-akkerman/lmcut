@@ -2,6 +2,7 @@ import { RESTYLE_GROUPS } from './mutations/restyleTaste'
 import { CORRECTION_SCRIPT_MAX } from '../../shared/textCorrectionRequest'
 import { pauseAmpFromDb } from '../../shared/pauseLevel'
 import { TEXT_INTROS, TEXT_OUTROS } from '../../shared/textAnimation'
+import { KARAOKE_MODES } from '../../shared/karaoke'
 import { validateTimeFraction } from '../../renderer/layerTiming'
 import { readExactTime } from '../../renderer/timeMapping'
 import { cropProblem } from '../../shared/crop'
@@ -494,7 +495,7 @@ type PatchKeysOf<K extends LayerParamsPatch['kind']> = Exclude<keyof Extract<Lay
  *  its length is `trim_layer`'s, its rate `retime_layers`'. */
 const keysOf = <K extends LayerParamsPatch['kind']>(_kind: K, table: Record<PatchKeysOf<K>, true>): readonly string[] => Object.keys(table).filter((k) => k !== 'src_out_us')
 export const LAYER_PARAMS_KEYS: Readonly<Record<string, readonly string[]>> = {
-  Text: keysOf('Text', { content: true, font_family: true, font_size_px: true, font_weight: true, italic: true, color: true, x: true, y: true, opacity: true, rotation_deg: true, anchor_x: true, anchor_y: true, align: true, valign: true, box_w: true, box_h: true, line_height: true, letter_spacing: true, outline_width: true, outline_color: true, shadow: true, graphic_role: true, intro: true, outro: true }),
+  Text: keysOf('Text', { content: true, font_family: true, font_size_px: true, font_weight: true, italic: true, color: true, x: true, y: true, opacity: true, rotation_deg: true, anchor_x: true, anchor_y: true, align: true, valign: true, box_w: true, box_h: true, line_height: true, letter_spacing: true, outline_width: true, outline_color: true, shadow: true, graphic_role: true, intro: true, outro: true, karaoke: true }),
   VideoClip: keysOf('VideoClip', { crop: true, src_in_us: true, src_out_us: true, x: true, y: true, scale_x: true, scale_y: true, rotation_deg: true, anchor_x: true, anchor_y: true, opacity: true, flip_h: true, flip_v: true, fade_in_us: true, fade_out_us: true }),
   ImageOverlay: keysOf('ImageOverlay', { x: true, y: true, scale_x: true, scale_y: true, rotation_deg: true, anchor_x: true, anchor_y: true, opacity: true, fade_in_us: true, fade_out_us: true, graphic_role: true }),
   Motif: keysOf('Motif', { x: true, y: true, scale_x: true, scale_y: true, rotation_deg: true, anchor_x: true, anchor_y: true, opacity: true, src_in_us: true, motif_id: true, motif_version: true, props: true, graphic_role: true }),
@@ -527,7 +528,7 @@ function parseOneOf(v: unknown, options: readonly string[], field: string): stri
 function parseLayerParamValue(k: string, v: unknown): unknown {
   const field = `patch.${k}`
   if (v === null) {
-    if (k === 'box_w' || k === 'box_h' || k === 'shadow' || k === 'crop' || k === 'graphic_role' || k === 'intro' || k === 'outro') return null
+    if (k === 'box_w' || k === 'box_h' || k === 'shadow' || k === 'crop' || k === 'graphic_role' || k === 'intro' || k === 'outro' || k === 'karaoke') return null
     throw new McpArgError(`${field} is null, which is not a value for ${k} — omit the field to leave it alone`, field)
   }
   switch (k) {
@@ -546,6 +547,11 @@ function parseLayerParamValue(k: string, v: unknown): unknown {
       const o = parseObj(v, field)
       for (const key of Object.keys(o)) if (!['color', 'offset_x', 'offset_y', 'blur'].includes(key)) throw new McpArgError(`${field}.${key} is not a shadow field — a shadow is { color, offset_x, offset_y, blur }`, field)
       return { color: parseRgba(o.color, `${field}.color`), offset_x: parseNum(o.offset_x, `${field}.offset_x`), offset_y: parseNum(o.offset_y, `${field}.offset_y`), blur: parseNum(o.blur, `${field}.blur`) }
+    }
+    case 'karaoke': {
+      const o = parseObj(v, field)
+      for (const key of Object.keys(o)) if (!['mode', 'color'].includes(key)) throw new McpArgError(`${field}.${key} is not a karaoke field — karaoke is { mode, color }`, field)
+      return { mode: parseOneOf(o.mode, KARAOKE_MODES, `${field}.mode`), color: parseRgba(o.color, `${field}.color`) }
     }
     case 'color': case 'outline_color': return parseRgba(v, field)
     case 'flip_h': case 'flip_v': case 'mute': case 'scale_linked': return parseBool(v, field)
@@ -1611,6 +1617,10 @@ const LAYER_PARAM_FIELD_SCHEMAS: Readonly<Record<string, Record<string, unknown>
   motif_version: { type: 'integer', description: 'Motif version to bind.' },
   props: { type: 'object', description: "Motif props, matched against its props_schema." },
   graphic_role: { ...GRAPHIC_ROLE_SCHEMA, type: ['string', 'null'], description: 'Graphic role; null clears.' },
+  karaoke: { type: ['object', 'null'], description: 'Word-by-word highlight, or null for none. Words come from the transcript timing when the text is unchanged, else are spread by length.', properties: {
+    mode: { type: 'string', enum: [...KARAOKE_MODES], description: 'Word: the word being spoken; Fill: every word spoken so far.' },
+    color: { ...RGBA_SCHEMA, description: 'Highlight colour.' },
+  }, required: ['mode', 'color'] },
   intro: { type: ['string', 'null'], enum: [...TEXT_INTROS, null], description: 'Entrance played from the layer start (400 ms, or a third of a short layer); null: none.' },
   outro: { type: ['string', 'null'], enum: [...TEXT_OUTROS, null], description: 'Exit played into the layer end; null: none.' },
 }

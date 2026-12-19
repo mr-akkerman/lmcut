@@ -170,6 +170,10 @@ pub struct TextParams {
     /// Opaque to Rust: TS validates it and nothing native reads it.
     #[serde(default)]
     pub graphic_role: Option<String>,
+    /// Word-by-word highlight (`shared/karaoke.ts`); `None` = off. Opaque to
+    /// Rust like `graphic_role`: TS validates it and the renderer draws it.
+    #[serde(default)]
+    pub karaoke: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

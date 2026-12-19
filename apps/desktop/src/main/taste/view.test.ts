@@ -65,6 +65,13 @@ describe('TASTE.md over its style', () => {
     expect(v.tokens.text?.title?.shadow).toEqual({ color: 'shade', offset_x: 2, offset_y: 2, blur: 0 })
   })
 
+  it('reads a caption karaoke token, and refuses an unknown mode', () => {
+    const on = tasteView(dirs(), project('---\ntokens:\n  caption: { karaoke: { mode: Fill, color: accent } }\n---\n'))
+    expect(on.tokens.caption?.karaoke).toEqual({ mode: 'Fill', color: 'accent' })
+    const bad = tasteView(dirs(), project('---\ntokens:\n  caption: { karaoke: { mode: Bounce, color: accent } }\n---\n'))
+    expect(bad.diagnostics.map((d) => d.path)).toContain('tokens.caption.karaoke.mode')
+  })
+
   it('drops a bad field with a diagnostic and keeps the style value for it', () => {
     const v = tasteView(dirs(), project('---\ntokens:\n  text:\n    title: { size_px: "huge", weight: 650, colour: ink }\n  caption: { max_lines: 9 }\n  shapes: {}\n---\n'))
     const paths = v.diagnostics.map((d) => d.path)

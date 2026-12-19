@@ -95,7 +95,10 @@ export interface TextParams {
   /** What the layer is for (`shared/graphicRole.ts`); null = untagged. A
    *  caption cue is always null — its identity is the caption track. */
   graphic_role: string | null
+  /** Word-by-word highlight (`shared/karaoke.ts`); null = off. */
+  karaoke: Karaoke | null
 }
+export interface Karaoke { mode: 'Word' | 'Fill'; color: Rgba }
 export interface MotifParams extends TimingFields {
   kind: 'Motif'; motif_id: string; motif_version: number; props: Record<string, unknown>
   src_in_us: TimeUs; transform: Transform; opacity: Animated<number>

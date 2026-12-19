@@ -273,6 +273,7 @@ function normalizeTextParams(o: Record<string, unknown>): void {
     if (params.valign === undefined) params.valign = 'Middle'
     if (params.line_height === undefined) params.line_height = 0
     if (params.letter_spacing === undefined) params.letter_spacing = 0
+    if (params.karaoke === undefined) params.karaoke = null
   })
 }
 

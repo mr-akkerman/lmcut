@@ -344,6 +344,12 @@ pivot or source window.
 caller names one. Roles are described in [mcp.md](mcp.md). A caption cue's is
 always `null`.
 
+**Text `karaoke`** is `null` (off) or `{ mode: "Word" | "Fill", color: Rgba }`,
+the word-by-word highlight ([captions.md § Karaoke highlight](captions.md#karaoke-highlight)).
+Added without a schema bump: an absent field reads as `null` (`serialize.ts`
+`normalizeTextParams`); Rust keeps it opaque. The words it lights are derived,
+never stored.
+
 **Motif.** `props` are checked against the manifest's `props_schema` at write
 (add and patch; a patch merges into existing props, a rebind starts from the
 patch alone); a Motif the catalog does not know stays permissive. `src_in_us` is

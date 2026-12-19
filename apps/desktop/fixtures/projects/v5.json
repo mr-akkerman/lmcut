@@ -366,7 +366,8 @@
                 "valign": "Middle",
                 "line_height": 0,
                 "letter_spacing": 0,
-                "graphic_role": null
+                "graphic_role": null,
+                "karaoke": null
               },
               "effects": [
                 {
