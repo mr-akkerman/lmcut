@@ -3,18 +3,28 @@
 // maintain a second list of supported properties. No React or GPU imports.
 import type { AnimTrack, EffectView, LayerSummary, Rgba } from "../ipc";
 import { effectMaskKey, MASK_DEFAULTS, MASK_FIELDS, MASK_RANGES, parseEffectMaskKey, type MaskField } from "../../shared/effects/mask";
-import { VISUAL_EFFECT_PARAMS } from "../../shared/effects/params";
+import { effectParamSpecs, VISUAL_EFFECT_PARAMS, type EffectParamRange } from "../../shared/effects/params";
+import { customFilterId } from "../../shared/filters/contract";
+import { projectFilters } from "../state/projectFilters";
 import {
   animatableParams, readParamTrack, readPositionMode, readScaleLinked,
   type NumberParamDescriptor, type ParamDescriptor, type ParamTrack,
   type RgbaParamDescriptor,
 } from "./descriptors";
 
+/** A visual kind's animatable params: the built-in catalog's, or for a
+ *  `custom.<id>` kind the open project's filter of that id (ADR 0174). */
+function visualParamSpecs(kind: string): Readonly<Record<string, EffectParamRange>> | undefined {
+  if (customFilterId(kind) !== null) return effectParamSpecs(kind, projectFilters()) ?? undefined;
+  return Object.hasOwn(VISUAL_EFFECT_PARAMS, kind) ? VISUAL_EFFECT_PARAMS[kind] : undefined;
+}
+
 export function effectParamDescriptor(
   effect: Pick<EffectView, "id" | "kind">,
   param: string,
 ): NumberParamDescriptor | null {
-  const spec = VISUAL_EFFECT_PARAMS[effect.kind]?.[param];
+  const specs = visualParamSpecs(effect.kind);
+  const spec = specs && Object.hasOwn(specs, param) ? specs[param] : undefined;
   if (!spec) return null;
   return {
     valueKind: "number",
@@ -55,12 +65,15 @@ export function layerParams(layer: LayerSummary, includeHiddenScale = false): Pa
     layer.kind, !includeHiddenScale && readScaleLinked(layer.params), readPositionMode(layer.params),
   );
   for (const [index, effect] of (layer.effects ?? []).entries()) {
-    for (const param of Object.keys(VISUAL_EFFECT_PARAMS[effect.kind] ?? {})) {
+    const customId = customFilterId(effect.kind);
+    // A project filter has no translation: its own name labels the owner.
+    const ownerName = (customId !== null ? projectFilters()?.[customId]?.name : undefined) ?? effect.kind;
+    for (const param of Object.keys(visualParamSpecs(effect.kind) ?? {})) {
       const desc = effectParamDescriptor(effect, param)!;
       descriptors.push({
         ...desc,
         owner: {
-          labelKey: `effects.${effect.kind}.name`, name: effect.kind,
+          labelKey: `effects.${effect.kind}.name`, name: ownerName,
           ordinal: index + 1, layerLabel: layer.label ?? layer.id,
         },
       });
@@ -71,7 +84,7 @@ export function layerParams(layer: LayerSummary, includeHiddenScale = false): Pa
       descriptors.push({
         ...desc,
         owner: {
-          labelKey: `effects.${effect.kind}.name`, name: effect.kind,
+          labelKey: `effects.${effect.kind}.name`, name: ownerName,
           ordinal: index + 1, layerLabel: layer.label ?? layer.id,
         },
       });

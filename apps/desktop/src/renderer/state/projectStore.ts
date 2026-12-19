@@ -37,6 +37,7 @@ import {
   refreshActiveProjectPublication, settleActiveProjectPublication,
 } from './projectPublication';
 import { retainTrackViewState } from "./viewState";
+import { setProjectFilters } from "./projectFilters";
 
 /// Frontend mirror of the main-process TS state actor's project, kept in sync
 /// via `project:changed` backend events. The PixiJS preview consumes this
@@ -163,6 +164,7 @@ export const useProjectStore = create<
   ready: false,
 
   apply: (summary) => {
+    setProjectFilters(summary?.filters);
     const previous = get();
     const indices = buildIndices(summary);
     // Index subscribers should wake only when their entries changed, too.
