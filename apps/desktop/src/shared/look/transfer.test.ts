@@ -57,6 +57,7 @@ describe('match_look transfer', () => {
     const m = fitTransfer(lookSamples(dark), lookSamples(bright), 1)
     expect(transferLab(m, 100, 0, 0)[0]).toBeCloseTo(100, 5)
     expect(transferLab(m, 96, 0, 0)[0]).toBeLessThan(100)
+    expect(transferLab(m, 87, 0, 0)[0]).toBeLessThanOrEqual(95)
     // The midtones do lift toward the brighter reference.
     expect(transferLab(m, 40, 0, 0)[0]).toBeGreaterThan(40)
   })
@@ -66,6 +67,42 @@ describe('match_look transfer', () => {
     const skin = toLab(0.85, 0.62, 0.5), sky = toLab(0.45, 0.6, 0.85)
     const shift = (lab: [number, number, number]) => { const o = transferLab(m, ...lab); return Math.hypot(o[1] - lab[1], o[2] - lab[2]) }
     expect(shift(skin)).toBeLessThan(shift(sky))
+  })
+
+  it('keeps the lightness curve increasing over 0..100, whatever the pair', () => {
+    const flat = { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4).map((_, i) => (i % 4 === 3 ? 255 : 30)) }
+    const pairs = [[picture([0.5, 0.5, 0.5]), picture([1.25, 1.25, 1.25])], [picture([1.25, 1.25, 1.25]), picture([0.4, 0.4, 0.4])], [cool, warm], [flat, warm]] as const
+    for (const [t, r] of pairs) {
+      const m = fitTransfer(lookSamples(t), lookSamples(r), 1)
+      let prev = -1
+      for (let L = 0; L <= 100; L += 0.5) {
+        const y = transferLab(m, L, 0, 0)[0]
+        expect(y, `L=${L}`).toBeGreaterThanOrEqual(prev - 1e-9)
+        expect(y).toBeLessThanOrEqual(100)
+        prev = y
+      }
+      expect(transferLab(m, 87, 0, 0)[0]).toBeLessThanOrEqual(95)
+    }
+  })
+
+  it('maps a flat target to the reference median, not to its brightest quantile', () => {
+    const grey = { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4).map((_, i) => (i % 4 === 3 ? 255 : 119)) }
+    const m = fitTransfer(lookSamples(grey), lookSamples(picture([1, 1, 1])), 1)
+    const L = toLab(119 / 255, 119 / 255, 119 / 255)[0]
+    expect(Math.abs(transferLab(m, L, 0, 0)[0] - 50)).toBeLessThan(12)
+  })
+
+  it('weighs the effect intensity into what the target looks like after', () => {
+    const t = lookSamples(cool), text = transferCube(fitTransfer(t, lookSamples(warm), 1), 'w')
+    const full = labSummary(samplesThroughCube(t, text)), half = labSummary(samplesThroughCube(t, text, 0.5)), none = labSummary(samplesThroughCube(t, text, 0))
+    expect(none.b_mean).toBeCloseTo(labSummary(t).b_mean, 1)
+    expect(half.b_mean).toBeGreaterThan(none.b_mean)
+    expect(half.b_mean).toBeLessThan(full.b_mean)
+  })
+
+  it('reads a malformed picture as no pixels', () => {
+    expect(lookSamples({ width: 4, height: 4, data: new Uint8Array(8) }).count).toBe(0)
+    expect(labSummary({ rgb: new Float32Array(0), lab: new Float32Array(0), count: 0 }).l_mean).toBe(0)
   })
 
   it('refuses a region with too few opaque pixels', () => {

@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { parseCube } from '../../shared/look/cube'
 import type { RgbaImage } from '../../shared/look/analyze'
 import { McpArgError } from '../state/mcp-commands'
-import { matchLook, parseMatchLookArgs, type MatchLookDeps } from './matchLook'
+import { matchLook, MatchLookRefusal, parseMatchLookArgs, type MatchLookDeps } from './matchLook'
 import { colorLayer, harness, S, type Actor } from './lutTestHarness'
 
 const dir = mkdtempSync(join(tmpdir(), 'match-look-'))
@@ -25,19 +25,24 @@ function picture(tint: [number, number, number], w = 48, h = 27): RgbaImage {
   }
   return { width: w, height: h, data }
 }
+/** The timeline time the fake renders the warm reference at. */
+const REF_T = 3_100_000
 const warm = picture([1.15, 0.95, 0.7]), cool = picture([0.8, 0.95, 1.15])
 
 function world() {
   const { actor, importer } = harness(dir)
-  const renders: Array<{ times: number[]; off?: string[] }> = []
+  const renders: Array<{ times: number[]; width: number; off?: string[] }> = []
+  const sources: Array<[string, number]> = []
+  const state = { current: true }
   const deps: MatchLookDeps = {
     snapshot: () => actor.snapshot(),
-    sourceImage: async () => warm,
-    timelineImages: async (times, _w, off) => { renders.push({ times, ...(off ? { off } : {}) }); return times.map((t_us) => ({ t_us, image: cool })) },
+    sourceImage: async (id, src) => { sources.push([id, src]); return warm },
+    timelineImages: async (times, width, off) => { renders.push({ times, width, ...(off ? { off } : {}) }); return times.map((t_us) => ({ t_us, image: t_us === REF_T ? warm : cool })) },
+    assertCurrent: () => { if (!state.current) throw new Error('project replaced') },
     importGenerated: (file, text) => importer.importGenerated(file, text),
     mcpCall: (tool, json) => actor.mcpCall(tool, json),
   }
-  return { actor, deps, renders }
+  return { actor, deps, renders, sources, state }
 }
 const run = (deps: MatchLookDeps, a: Record<string, unknown>) => matchLook(parseMatchLookArgs(a), deps)
 const layerOf = (a: Actor, id: string) => Object.values(a.snapshot().compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers)).find((l) => l.id === id)!
@@ -48,6 +53,7 @@ describe('match_look', () => {
     const layer = colorLayer(actor)
     const r = await run(deps, { reference: { media_id: 'ref' }, target: { layer_id: layer } })
     expect(renders[0]!.times).toEqual([0.5 * S, 1 * S, 1.5 * S])
+    expect(r.t_target_us).toEqual([0.5 * S, 1 * S, 1.5 * S])
     expect(r.effect).toBe('added')
     expect(r.distance.after).toBeLessThan(r.distance.before)
     expect(r.after.b_mean).toBeGreaterThan(r.before.b_mean)
@@ -66,9 +72,56 @@ describe('match_look', () => {
     const second = await run(deps, { reference: { media_id: 'ref' }, target: { layer_id: layer, t_us: [S] }, strength: 0.4, effect_id: first.effect_id })
     expect(second.effect).toBe('updated')
     expect(second.effect_id).toBe(first.effect_id)
-    expect(renders[1]).toEqual({ times: [S], off: [first.effect_id] })
+    expect(renders[1]).toEqual({ times: [S], width: 640, off: [first.effect_id] })
     expect(second.lut_media_id).not.toBe(first.lut_media_id)
     expect(layerOf(actor, layer).effects.map((e) => e.asset?.media_id)).toEqual([second.lut_media_id])
+  })
+
+  it('switches a repointed effect back on and reports its intensity in after', async () => {
+    const { actor, deps } = world()
+    const layer = colorLayer(actor)
+    const first = await run(deps, { reference: { media_id: 'ref' }, target: { layer_id: layer } })
+    const upd = actor.mcpCall('update_effect', JSON.stringify({ layer_id: layer, effect_id: first.effect_id, patch: { enabled: false, params: { intensity: 0 } } }))
+    expect(upd.ok).toBe(true)
+    const again = await run(deps, { reference: { media_id: 'ref' }, target: { layer_id: layer }, effect_id: first.effect_id })
+    expect(layerOf(actor, layer).effects[0]!.enabled).toBe(true)
+    expect(again.after).toEqual(again.before)
+  })
+
+  it('reads a timeline reference, rects and a name as given', async () => {
+    const { actor, deps, renders, sources } = world()
+    const layer = colorLayer(actor)
+    colorLayer(actor, 2 * S)
+    const r = await run(deps, { reference: { t_us: REF_T, rect: { x: 0, y: 0, w: 0.5, h: 1 } }, target: { layer_id: layer, rect: { x: 0.5, y: 0, w: 0.5, h: 0.5 } }, name: 'Teal night' })
+    expect(sources).toEqual([])
+    expect(renders.map((x) => [x.times, x.width])).toEqual([[[REF_T], 1280], [[0.5 * S, 1 * S, 1.5 * S], 1280]])
+    expect(actor.snapshot().media_pool[r.lut_media_id]!.label).toBe('Teal night.cube')
+    await run(deps, { reference: { media_id: 'still', src_us: 0 }, target: { layer_id: layer } })
+    expect(sources).toEqual([['still', 0]])
+    await expect(run(deps, { reference: { t_us: 9 * S }, target: { layer_id: layer } })).rejects.toThrow(/past the end of the timeline/)
+  })
+
+  it('refuses a locked or hidden target before any frame renders, with the command layer\'s error', async () => {
+    const { actor, deps, renders } = world()
+    const layer = colorLayer(actor)
+    expect(actor.mcpCall('set_layer_flags', JSON.stringify({ layer_ids: [layer], locked: true })).ok).toBe(true)
+    const locked = await run(deps, { reference: { t_us: 0 }, target: { layer_id: layer } }).catch((e) => e)
+    expect(locked).toBeInstanceOf(MatchLookRefusal)
+    expect((locked as MatchLookRefusal).json.data).toMatchObject({ error: 'LayerLocked' })
+    expect(actor.mcpCall('set_layer_flags', JSON.stringify({ layer_ids: [layer], locked: false })).ok).toBe(true)
+    expect(actor.mcpCall('set_layer_flags', JSON.stringify({ layer_ids: [layer], enabled: false })).ok).toBe(true)
+    await expect(run(deps, { reference: { t_us: 0 }, target: { layer_id: layer } })).rejects.toThrow(/is disabled/)
+    expect(renders).toEqual([])
+  })
+
+  it('writes nothing when the project changed while the frames rendered', async () => {
+    const { actor, deps, state } = world()
+    const layer = colorLayer(actor)
+    const pool = Object.keys(actor.snapshot().media_pool).length
+    const slow = { ...deps, timelineImages: async (t: number[], w: number, off?: string[]) => { state.current = false; return deps.timelineImages(t, w, off) } }
+    await expect(run(slow, { reference: { t_us: 0 }, target: { layer_id: layer } })).rejects.toThrow(/project replaced/)
+    expect(Object.keys(actor.snapshot().media_pool).length).toBe(pool)
+    expect(layerOf(actor, layer).effects).toEqual([])
   })
 
   it('answers the same pictures with the same table', async () => {

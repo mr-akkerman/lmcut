@@ -109,7 +109,7 @@ export function createExportJobController(deps: Omit<Parameters<typeof createExp
         }),
         // `render_frames`: export-path stills for an agent, queued behind any
         // export so the two never share the pipeline.
-        listen<{ request_id: string; renderer_token: string; times_us: number[]; width: number; sheet: boolean; settings: ExportRun['settings']; timeout_ms?: number; without?: OmittableFeature[]; compare_effect_ids?: string[]; rect?: NormRect }>('render_frames:run', ({ payload: r }) => {
+        listen<{ request_id: string; renderer_token: string; times_us: number[]; width: number; sheet: boolean; settings: ExportRun['settings']; timeout_ms?: number; without?: OmittableFeature[]; compare_effect_ids?: string[]; disabled_effect_ids?: string[]; rect?: NormRect }>('render_frames:run', ({ payload: r }) => {
           if (disposed || r.renderer_token !== token) return;
           void enqueue(undefined, async () => {
             const reply = (body: Record<string, unknown>) => invoke('export_job_stills', { request_id: r.request_id, renderer_token: token, ...body });

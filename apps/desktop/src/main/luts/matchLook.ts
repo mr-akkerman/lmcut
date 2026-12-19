@@ -8,8 +8,10 @@
 
 import { isNormRect, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { fitTransfer, labSummary, lookDistance, lookSamples, mergeSamples, samplesThroughCube, transferCube, type LabSummary } from '../../shared/look/transfer'
-import type { Project } from '../state/model'
-import { McpArgError, type McpCallResult } from '../state/mcp-commands'
+import type { Project, Uuid } from '../state/model'
+import { mapCommandError, McpArgError, type McpCallResult, type McpToolErrorJson } from '../state/mcp-commands'
+import { checkLayerEditable } from '../state/mutations/helpers'
+import { CommandFailure } from '../state/errors'
 import { lutFileStem, LUT_NAME_ARG_MAX } from './createLut'
 
 /** Frames of the target read at most; three when none are named. */
@@ -93,6 +95,9 @@ export interface MatchLookDeps {
   /** Root-timeline frames as export draws them; with `offEffectIds`, drawn
    *  with those effects switched off. */
   timelineImages(timesUs: number[], width: number, offEffectIds?: string[]): Promise<Array<{ t_us: number; image: RgbaImage }>>
+  /** Throws when the project was replaced or closed, or an export started,
+   *  since the call began: nothing is written then. */
+  assertCurrent(): void
   importGenerated(fileName: string, text: string): Promise<{ mediaId: string }>
   mcpCall(name: string, argsJson: string): McpCallResult
 }
@@ -104,7 +109,7 @@ export interface MatchLookRecord extends Record<string, unknown> {
   /** `added` a new effect, or `updated` the one `effect_id` named. */
   effect: 'added' | 'updated'
   strength: number
-  target_t_us: number[]
+  t_target_us: number[]
   reference: LabSummary
   before: LabSummary
   after: LabSummary
@@ -113,14 +118,45 @@ export interface MatchLookRecord extends Record<string, unknown> {
 }
 
 type Layer = Project['compositions'][string]['tracks'][number]['layers'][number]
+type Track = Project['compositions'][string]['tracks'][number]
 
-/** Where the target is: its layer, and its span when it sits on the root
- *  timeline (a Group's layers have no root span to sample by default). */
-function findTarget(p: Project, id: string): { layer: Layer; rootSpan: [number, number] | null } {
+/** A refusal that keeps the command layer's own error (its code and data:
+ *  `LayerLocked`, `TrackLocked`, a commit's own refusal), answered as is. */
+export class MatchLookRefusal extends Error {
+  constructor(readonly json: McpToolErrorJson) { super(json.message); this.name = 'MatchLookRefusal' }
+}
+
+/** Where the target is: its layer and track, and its span when it sits on
+ *  the root timeline (a Group's layers have no root span to sample by default). */
+function findTarget(p: Project, id: string): { layer: Layer; track: Track; rootSpan: [number, number] | null } {
   for (const [compId, comp] of Object.entries(p.compositions)) for (const t of comp.tracks) for (const l of t.layers) {
-    if (l.id === id) return { layer: l, rootSpan: compId === p.root_id ? [l.t_start_us, l.t_end_us] : null }
+    if (l.id === id) return { layer: l, track: t, rootSpan: compId === p.root_id ? [l.t_start_us, l.t_end_us] : null }
   }
   throw new McpArgError(`target.layer_id ${id} is not a layer of this project; read project://tracks for ids`, 'target.layer_id')
+}
+
+/** The target as it stands in `p`, checked for this call: a visible,
+ *  editable visual layer, and `effect_id` (when given) a lut effect of it.
+ *  Run before any picture is read and again before anything is written. */
+function checkTarget(p: Project, a: MatchLookArgs) {
+  const found = findTarget(p, a.target.layer_id)
+  const { layer, track } = found
+  if (layer.params.kind === 'Audio') throw new McpArgError(`layer ${layer.id} is Audio: match_look grades a visual layer`, 'target.layer_id')
+  try { checkLayerEditable(p, layer.id as Uuid) } catch (e) {
+    if (e instanceof CommandFailure) throw new MatchLookRefusal(mapCommandError(e.err, 'match_look'))
+    throw e
+  }
+  // A hidden layer is not in the frames: the transfer would be fitted to
+  // whatever shows beneath it.
+  if (!layer.enabled) throw new McpArgError(`layer ${layer.id} is disabled: enable it (update_layer) before matching its look`, 'target.layer_id')
+  if (!track.enabled) throw new McpArgError(`layer ${layer.id} sits on disabled track ${track.id}: enable the track before matching its look`, 'target.layer_id')
+  let effect: Layer['effects'][number] | undefined
+  if (a.effect_id !== undefined) {
+    effect = layer.effects.find((e) => e.id === a.effect_id)
+    if (!effect) throw new McpArgError(`effect_id ${a.effect_id} is not an effect of layer ${layer.id}`, 'effect_id')
+    if (effect.kind !== 'lut') throw new McpArgError(`effect ${a.effect_id} is ${effect.kind}: effect_id names a lut effect to repoint`, 'effect_id')
+  }
+  return { ...found, effect }
 }
 
 /** The analysis width a region keeps ~640 px across at (`analyze_look`'s rule). */
@@ -129,19 +165,16 @@ const widthFor = (rect?: NormRect) => (rect ? Math.min(1920, Math.ceil(640 / rec
 /** Run `match_look`. Arguments come checked (`parseMatchLookArgs`). */
 export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<MatchLookRecord> {
   const snap = deps.snapshot()
-  const { layer, rootSpan } = findTarget(snap, a.target.layer_id)
-  if (layer.params.kind === 'Audio') throw new McpArgError(`layer ${layer.id} is Audio: match_look grades a visual layer`, 'target.layer_id')
-  if (a.effect_id !== undefined) {
-    const fx = layer.effects.find((e) => e.id === a.effect_id)
-    if (!fx) throw new McpArgError(`effect_id ${a.effect_id} is not an effect of layer ${layer.id}`, 'effect_id')
-    if (fx.kind !== 'lut') throw new McpArgError(`effect ${a.effect_id} is ${fx.kind}: effect_id names a lut effect to repoint`, 'effect_id')
+  const { layer, rootSpan } = checkTarget(snap, a)
+  if ('t_us' in a.reference) {
+    const root = snap.compositions[snap.root_id]!
+    if (a.reference.t_us >= root.duration_us) throw new McpArgError(`reference.t_us ${a.reference.t_us} is past the end of the timeline (${root.duration_us} µs)`, 'reference.t_us')
   }
   let times = a.target.t_us
   if (!times) {
     if (!rootSpan) throw new McpArgError(`layer ${layer.id} is inside a Group: pass target.t_us (root timeline times where it shows)`, 'target.t_us')
     const [t0, t1] = rootSpan
-    times = [0.25, 0.5, 0.75].map((f) => Math.floor(t0 + (t1 - t0) * f))
-    times = [...new Set(times)]
+    times = [...new Set([0.25, 0.5, 0.75].map((f) => Math.floor(t0 + (t1 - t0) * f)))]
   } else if (rootSpan) {
     const outside = times.filter((t) => t < rootSpan[0] || t >= rootSpan[1])
     if (outside.length) throw new McpArgError(`target.t_us ${outside.join(', ')} lie outside layer ${layer.id} (${rootSpan[0]}..${rootSpan[1]} µs)`, 'target.t_us')
@@ -156,22 +189,35 @@ export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<
   const targetSamples = mergeSamples(targetFrames.map((f) => lookSamples(f.image, a.target.rect)))
 
   let model
-  try { model = fitTransfer(targetSamples, refSamples, a.strength) } catch (e) { throw new McpArgError((e as Error).message, 'target') }
+  try { model = fitTransfer(targetSamples, refSamples, a.strength) } catch (e) {
+    const msg = (e as Error).message
+    throw new McpArgError(msg, msg.startsWith('the reference') ? 'reference' : 'target')
+  }
   const refLabel = 'media_id' in a.reference ? snap.media_pool[a.reference.media_id]?.label ?? 'reference' : `frame ${a.reference.t_us}`
   const stem = lutFileStem(a.name ?? `Match ${refLabel}`)
   const cube = transferCube(model, stem)
-  const reference = labSummary(refSamples), before = labSummary(targetSamples), after = labSummary(samplesThroughCube(targetSamples, cube))
+
+  // The pictures took seconds: the project, the export state and the target
+  // are read again before anything is written.
+  deps.assertCurrent()
+  const { effect } = checkTarget(deps.snapshot(), a)
+  // A repointed effect keeps its intensity; `after` mixes by it, as drawn.
+  const iv = effect?.params.intensity
+  const intensity = iv && iv.mode === 'Static' && typeof iv.value === 'number' ? Math.min(100, Math.max(0, iv.value)) / 100 : 1
+  const reference = labSummary(refSamples), before = labSummary(targetSamples), after = labSummary(samplesThroughCube(targetSamples, cube, intensity))
 
   const { mediaId } = await deps.importGenerated(`${stem}.cube`, cube)
+  deps.assertCurrent()
   const asset = { media_id: mediaId }
+  // A repointed effect is switched on: a table nobody sees is no match.
   const r = a.effect_id
-    ? deps.mcpCall('update_effect', JSON.stringify({ layer_id: layer.id, effect_id: a.effect_id, patch: { asset } }))
+    ? deps.mcpCall('update_effect', JSON.stringify({ layer_id: layer.id, effect_id: a.effect_id, patch: { asset, enabled: true } }))
     : deps.mcpCall('add_effect', JSON.stringify({ layer_id: layer.id, kind: 'lut', asset }))
-  if (!r.ok) throw new McpArgError(`the LUT ${mediaId} was made, but its effect was refused: ${r.error.message}`, 'target')
+  if (!r.ok) throw new MatchLookRefusal({ ...r.error, message: `the LUT ${mediaId} was made (it stays in the pool), but its effect was refused: ${r.error.message}` })
   const effectId = a.effect_id ?? (r.result.structuredContent?.effect_id as string)
   return {
     lut_media_id: mediaId, effect_id: effectId, layer_id: layer.id, effect: a.effect_id ? 'updated' : 'added',
-    strength: a.strength, target_t_us: targetFrames.map((f) => f.t_us),
+    strength: a.strength, t_target_us: targetFrames.map((f) => f.t_us),
     reference, before, after, distance: { before: lookDistance(before, reference), after: lookDistance(after, reference) },
   }
 }

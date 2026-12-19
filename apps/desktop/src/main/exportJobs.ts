@@ -116,9 +116,10 @@ export class ExportJobs {
    *  `sheet`). Never alongside an export; the renderer must have announced the
    *  open project's session. `without: ['effects']` draws them with effects
    *  skipped; export has no such switch. `compare_effect_ids` renders each
-   *  time twice ("before" with those effects off, then "after"); `rect`
+   *  time twice ("before" with those effects off, then "after");
+   *  `disabled_effect_ids` renders it once with those effects off; `rect`
    *  crops every frame to a normalised region at `width`. */
-  async renderStills(req: { times_us: number[]; width: number; sheet: boolean; without?: ['effects']; compare_effect_ids?: string[]; rect?: { x: number; y: number; w: number; h: number } }): Promise<StillsResult> {
+  async renderStills(req: { times_us: number[]; width: number; sheet: boolean; without?: ['effects']; compare_effect_ids?: string[]; disabled_effect_ids?: string[]; rect?: { x: number; y: number; w: number; h: number } }): Promise<StillsResult> {
     const h = this.host();
     if (this.active) throw new ExportJobError('export_active', 'An export is running; render frames after it finishes');
     if (!this.ready || this.ready.session !== this.session(h)) throw new ExportJobError('renderer_unavailable', 'The app window is not ready to render this project yet; retry in a moment');

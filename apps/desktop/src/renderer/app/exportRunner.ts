@@ -288,9 +288,10 @@ export function createExportRunner(deps: {
   /// ["effects"]` composites with clip effects skipped (the preview's
   /// effects-off mode) and marks each frame that held one `omitted`.
   /// `compare_effect_ids` renders each time twice, "before" with those effects
-  /// switched off and "after" as the project stands, in that order.
+  /// switched off and "after" as the project stands, in that order;
+  /// `disabled_effect_ids` renders each time once with those effects off.
   async function runStills(
-    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[]; compare_effect_ids?: readonly string[] },
+    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[]; compare_effect_ids?: readonly string[]; disabled_effect_ids?: readonly string[] },
     signal: AbortSignal,
   ): Promise<Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[]; variant?: "before" | "after" }>> {
     if (runningRef.current || pendingFinalization.current) throw new Error("an export is running; render frames after it finishes");
@@ -322,7 +323,7 @@ export function createExportRunner(deps: {
       const summaryMedia = new Map(summary.media.map((m) => [m.id, m]));
       const passes: Array<{ variant?: "before" | "after"; disabled?: ReadonlySet<string> }> = compared
         ? [{ variant: "before", disabled: compared }, { variant: "after" }]
-        : [{}];
+        : request.disabled_effect_ids ? [{ disabled: new Set(request.disabled_effect_ids) }] : [{}];
       for (const t of times) for (const pass of passes) {
         if (signal.aborted) throw new Error("render cancelled");
         const range = { startUs: t, endUs: t + frameUs };

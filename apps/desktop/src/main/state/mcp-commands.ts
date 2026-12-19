@@ -1733,6 +1733,8 @@ const KEYFRAME_ARG_OWNERS: Readonly<Record<string, string>> = {
 // at minimum — a non-object patch must reject, never commit-nothing-and-succeed.
 // The dedicated stubs exist only so the MCP_TOOLS projection stays complete;
 // their behavior lives in actor.ts arms.
+/** A normalised region of a frame, as render_frames and analyze_look take it. */
+const MATCH_RECT = { type: 'object', additionalProperties: false, required: ['x', 'y', 'w', 'h'], description: 'Region, 0..1 from top left.', properties: Object.fromEntries(([['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']] as const).map(([k, d]) => [k, { type: 'number', minimum: 0, maximum: 1, description: d }])) }
 export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
   {name:'set_position',exec:'table',annotations:ANN_DESTRUCTIVE,description:"Replace a layer's position outright, motion included: XY tracks, or a motion path with a scalar `progress` track. Keys are timed `local_t_us` (layer-local) and need only local_t_us/value (Linear, identity tangents); nodes need only point (Line, Corner, zero handles); IDs are generated, so omit them. A static `update_layer_params` x/y also flattens XY animation; `translate_position` offsets it instead. One undo step; returns the position as committed.",inputSchema:{type:'object',properties:{layer_id:LAYER_ID_SCHEMA,position:POSITION_SCHEMA},required:['layer_id','position']},parseArgs:(a,idGen)=>({op:'set_position',args:{layer:parseUuid(a.layer_id,'layer_id'),position:parsePosition(a.position,idGen)}})},
   { name: 'translate_position', exec: 'table', annotations: ANN_WRITE,
@@ -2612,7 +2614,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       return { media: parseUuid(a.media_id, 'media_id'), t_start_us: t, composition_id: parseCompositionIdOpt(a.composition_id) }
     } },
   { name: 'create_lut', exec: 'dedicated', annotations: ANN_WRITE,
-    description: "Make a LUT media item from .cube text (3D up to 65³ or 1D up to 4096, at most 8 MB; DOMAIN_MIN/MAX honoured), copied into the project like an import; the same text answers the same item. Returns the media record (`media_id`, kind Lut). Apply it with add_effect { kind: lut, asset: { media_id } }; a .cube file on disk: import_media.",
+    description: "Make a LUT media item from .cube text (3D up to 65³ or 1D up to 4096, at most 8 MB; DOMAIN_MIN/MAX honoured), copied into the project like an import; the same text answers the same item. Returns the media record (`media_id`, kind Lut). Apply it with add_effect { kind: lut, asset: { media_id } }; a .cube file on disk: import_media; fitted from a reference picture and applied: match_look.",
     inputSchema: { type: 'object', properties: {
       cube_text: { type: 'string', description: 'The whole .cube file: LUT_3D_SIZE or LUT_1D_SIZE, then one "r g b" row per entry, red fastest.' },
       name: { type: 'string', description: 'The file and label name; reduced to letters, digits, space, - _ . (at most 80).' },
@@ -2627,13 +2629,13 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       return { cube_text: a.cube_text, name: lutFileStem(a.name) }
     } },
   { name: 'match_look', exec: 'dedicated', annotations: ANN_WRITE,
-    description: "Grade a layer toward a reference picture: measures both, fits a CIELAB transfer (lightness follows the reference's distribution, cast and colourfulness its mean and spread; slope, highlights and skin protected), bakes it into a 33³ LUT media item and adds a lut effect reading it on the layer (last in its chain). Returns `lut_media_id`, `effect_id`, Lab summaries `reference`/`before`/`after` and `distance` {before, after} (lower is closer). Again with effect_id repoints that effect. Check it: render_frames { compare }.",
+    description: "Grade a layer toward a reference picture: measures both, fits a CIELAB transfer (lightness follows the reference's distribution, cast and colourfulness its mean and spread; slope, highlights and skin protected), bakes it into a 33³ LUT media item and adds a lut effect reading it on the layer (last in its chain). Refuses a locked, disabled or Audio target before rendering. Returns `lut_media_id`, `effect_id`, `effect` (added/updated), `t_target_us`, Lab summaries `reference`/`before`/`after` and `distance` {before, after} (lower is closer). Again with effect_id repoints (and enables) that effect. A table you compute yourself: create_lut. Check it: render_frames { compare }.",
     inputSchema: { type: 'object', properties: {
       reference: { type: 'object', description: 'A pooled still or video frame { media_id, src_us? }, or a timeline frame { t_us }; rect narrows it.', properties: {
-        media_id: { type: 'string', description: 'A Video or Image item.' }, src_us: { type: 'integer', minimum: 0, description: 'Source µs; default 0.' }, t_us: { type: 'integer', minimum: 0, description: 'Root timeline µs.' }, rect: { type: 'object', description: 'Region, 0..1 from top left: { x, y, w, h }.' },
+        media_id: { type: 'string', description: 'A Video or Image item.' }, src_us: { type: 'integer', minimum: 0, description: 'Source µs; default 0.' }, t_us: { type: 'integer', minimum: 0, description: 'Root timeline µs.' }, rect: MATCH_RECT,
       } },
       target: { type: 'object', description: 'The layer to grade; read as the timeline draws it at t_us (default 25/50/75% of a root layer), its own effects on.', properties: {
-        layer_id: { type: 'string', description: 'A visual layer.' }, t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: MATCH_TARGET_MAX_TIMES, description: 'Root timeline µs, inside the layer.' }, rect: { type: 'object', description: 'Region, 0..1 from top left.' },
+        layer_id: { type: 'string', description: 'A visual layer.' }, t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: MATCH_TARGET_MAX_TIMES, description: 'Root timeline µs, inside the layer.' }, rect: MATCH_RECT,
       }, required: ['layer_id'] },
       strength: { type: 'number', minimum: 0, maximum: 1, description: `How far toward the reference; default ${MATCH_DEFAULT_STRENGTH}.` },
       apply_to: { type: 'string', enum: ['layer'], description: 'Where the effect goes: the target layer.' },

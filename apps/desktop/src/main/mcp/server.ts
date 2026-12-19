@@ -1,6 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, unknownExportArguments } from "./exportTools";
-import { matchLook, type MatchLookArgs } from '../luts/matchLook'
+import { matchLook, MatchLookRefusal, type MatchLookArgs } from '../luts/matchLook'
 import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { describeFault } from "./faultText";
 import { beatSamples } from "./frameSamples";
@@ -39,6 +38,7 @@ import { mediaPropProblem } from '../../shared/motifs/mediaProp.js'
 import { agentMotifRow, shapeMotifMcpResult } from './motifResult.js'
 import { composeMotifSheet } from './motifSheet.js'
 import { runHybrid } from '../state/hybrids.js'
+import { captureImportSession } from '../state/mediaImport.js'
 import { CLIP_SLICE_TOOLS, HEARD_SLICE_TOOLS, resolveClipSliceArgs, resolveHeardSliceArgs, resolvePauseComputeArgs, TWO_SLICE_TOOLS, resolveTwoSliceArgs } from '../state/clip-slice-forward.js'
 import { resolvePauseSubject } from '../state/pauseSubject.js'
 import { sourceSignature } from '../state/mutations/textCorrection.js'
@@ -712,17 +712,24 @@ async function dispatchTool(
         const jobs = tsHost.exportJobs
         if (!jobs) throw new ExportJobError('export_unavailable', 'Frame rendering is unavailable')
         const a = mcpDef(name).parseDedicated!(args) as unknown as MatchLookArgs
-        const record = await matchLook(a, {
+        // The project this call began on: a write after the pictures lands
+        // only if it is still the open one and no export has started since.
+        const stillCurrent = captureImportSession(tsHost.hybridDeps)
+        let record
+        try { record = await matchLook(a, {
           snapshot: () => tsHost.actor.snapshot(),
           sourceImage: (media, src) => sourceFrameImage(backend, getTsHost, tsHost, media, src, decodeJpeg, 'match_look'),
           timelineImages: async (times, width, off) => {
-            const r = await jobs.renderStills({ times_us: times, width, sheet: false, ...(off ? { compare_effect_ids: off } : {}) })
-            const frames = off ? r.frames.filter((f) => f.variant === 'before') : r.frames
-            return Promise.all(frames.map(async (f) => ({ t_us: f.t_us, image: await decodeJpeg(f.jpeg!) })))
+            const r = await jobs.renderStills({ times_us: times, width, sheet: false, ...(off ? { disabled_effect_ids: off } : {}) })
+            return Promise.all(r.frames.map(async (f) => ({ t_us: f.t_us, image: await decodeJpeg(f.jpeg!) })))
+          },
+          assertCurrent: () => {
+            try { stillCurrent() } catch { throw new ExportJobError('project_changed', 'match_look: the project was closed or replaced while its frames rendered; nothing was written') }
+            jobs.assertWritable()
           },
           importGenerated: (file, text) => tsHost.mediaImporter.importGenerated(file, text, { by }),
           mcpCall: (tool, json) => tsHost.actor.mcpCall(tool, json, client),
-        })
+        }) } catch (e) { if (e instanceof MatchLookRefusal) return toolErrorResult(e.json); throw e }
         return toolRecord(record) as unknown as ServerResult
       }
       // Native-compute → TS-write.
@@ -1125,12 +1132,32 @@ async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | nul
  *  buffers or a long stall. */
 export type JpegDecoder = (bytes: Uint8Array | { path: string }) => Promise<RgbaImage>
 const ANALYZE_MAX_PIXELS = 1920 * 1920
+/** The largest still read whole for analysis, and the most pixels it may
+ *  declare: past either, the bounded ffmpeg frame read stands in, so a huge
+ *  or bomb-shaped file in a received project cannot exhaust main. */
+const STILL_MAX_BYTES = 64 * 1024 * 1024
+const STILL_MAX_PIXELS = 40_000_000
+/** A pooled still's bytes: a regular file opened without following a link or
+ *  blocking on a pipe, no larger than `STILL_MAX_BYTES`, read on the open
+ *  handle so a swap after the pool check is not followed. */
+async function readStillFile(path: string): Promise<Buffer> {
+  const { constants, promises } = await import('node:fs')
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (process.platform === 'win32' ? 0 : constants.O_NONBLOCK)
+  const handle = await promises.open(path, flags)
+  try {
+    const st = await handle.stat()
+    if (!st.isFile() || st.size > STILL_MAX_BYTES) throw new ExportJobError('render_failed', 'the still is not a regular file within the size analysed whole')
+    const buf = Buffer.alloc(st.size)
+    const { bytesRead } = await handle.read(buf, 0, st.size, 0)
+    return buf.subarray(0, bytesRead)
+  } finally { await handle.close() }
+}
 const decodeJpeg: JpegDecoder = async (input) => {
   const { nativeImage } = await import('electron')
   // Bytes, never `createFromPath`: that one reads `name@2x.png` as a HiDPI
   // representation (DIP size, a bitmap twice as wide) and loads a `@2x`
   // sibling no pool check covered.
-  const bytes = 'path' in input ? await readFile(input.path) : Buffer.from(input.buffer, input.byteOffset, input.byteLength)
+  const bytes = 'path' in input ? await readStillFile(input.path) : Buffer.from(input.buffer, input.byteOffset, input.byteLength)
   let img = nativeImage.createFromBuffer(bytes)
   if (img.isEmpty()) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
   let { width, height } = img.getSize()
@@ -1143,7 +1170,12 @@ const decodeJpeg: JpegDecoder = async (input) => {
   const bgra = img.toBitmap()
   if (bgra.length !== width * height * 4) throw new ExportJobError('render_failed', 'a frame decoded to an unexpected size for analysis')
   const data = new Uint8Array(width * height * 4)
-  for (let i = 0; i < data.length; i += 4) { data[i] = bgra[i + 2]!; data[i + 1] = bgra[i + 1]!; data[i + 2] = bgra[i]!; data[i + 3] = bgra[i + 3]! }
+  // Skia's bitmap is premultiplied: a translucent pixel is read as its own
+  // colour, not darkened toward black.
+  for (let i = 0; i < data.length; i += 4) {
+    const a = bgra[i + 3]!, k = a > 0 && a < 255 ? 255 / a : 1
+    data[i] = Math.min(255, Math.round(bgra[i + 2]! * k)); data[i + 1] = Math.min(255, Math.round(bgra[i + 1]! * k)); data[i + 2] = Math.min(255, Math.round(bgra[i]! * k)); data[i + 3] = a
+  }
   return { width, height, data }
 }
 
@@ -1161,7 +1193,8 @@ export async function sourceFrameImage(backend: Backend, getTsHost: () => TsActo
   if (held === 'changed') throw new ExportJobError('source_changed', `${tool}: ${item.path_abs} was changed outside LMCut and no longer holds this media — import the original file again, or import the new file as new media`, { error: 'SourceChanged', media_id: item.id })
   // A still is decoded from its own file at full detail; the ffmpeg frame
   // read (640 px, recompressed) is its fallback, as for its thumbnail.
-  if (item.kind === 'Image') { const still = await decode({ path: item.path_abs }).catch(() => undefined); if (still) return still }
+  const declared = (item.metadata?.video?.width ?? 0) * (item.metadata?.video?.height ?? 0)
+  if (item.kind === 'Image' && declared <= STILL_MAX_PIXELS) { const still = await decode({ path: item.path_abs }).catch(() => undefined); if (still) return still }
   let blob: string | undefined
   try {
     const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src}`)

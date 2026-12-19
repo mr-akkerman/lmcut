@@ -24,8 +24,11 @@ export const MIN_SAMPLES = 64;
 const QUANTILES = [0.005, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.995];
 /** Bounds on the lightness curve's slope: no crushed or flattened band. */
 const SLOPE_MIN = 0.4, SLOPE_MAX = 2.5;
-/** Lightness from which the curve eases back to identity (highlights). */
-const HIGHLIGHT_EASE_FROM = 88;
+/** Lightness from which the curve runs straight to white (highlights). */
+const HIGHLIGHT_KNEE = 88;
+/** The most the curve may lift anything below the knee: headroom that keeps
+ *  the top of the range from being pushed into clip. */
+const HIGHLIGHT_CEILING = 95;
 /** Bounds on the chroma spread ratio and on the chroma shift, Lab units. */
 const SPREAD_MIN = 0.6, SPREAD_MAX = 1.6, SHIFT_MAX = 25;
 /** How much of the chroma change a fully skin-like pixel keeps. */
@@ -62,6 +65,7 @@ const smoothstep = (e0: number, e1: number, x: number) => { const t = clamp((x -
 /** The opaque pixels of `img` over `rect`, at most `MAX_SAMPLES`, read on a
  *  regular grid so one picture always gives one sample. */
 export function lookSamples(img: RgbaImage, rect?: NormRect): LookSamples {
+  if (!(img.width > 0 && img.height > 0) || img.data.length < img.width * img.height * 4) return { rgb: new Float32Array(0), lab: new Float32Array(0), count: 0 };
   const { x0, y0, x1, y1 } = rectBox(img.width, img.height, rect);
   const area = (x1 - x0) * (y1 - y0);
   const step = Math.max(1, Math.ceil(Math.sqrt(area / MAX_SAMPLES)));
@@ -94,8 +98,9 @@ function channel(s: LookSamples, c: number): Float64Array {
   for (let i = 0; i < s.count; i++) out[i] = s.lab[i * 3 + c]!;
   return out;
 }
-const quantile = (sorted: Float64Array, q: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]!;
+const quantile = (sorted: Float64Array, q: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]! : 0);
 function meanStd(v: Float64Array): [number, number] {
+  if (!v.length) return [0, 0];
   let m = 0; for (const x of v) m += x; m /= v.length;
   let s = 0; for (const x of v) s += (x - m) ** 2;
   return [m, Math.sqrt(s / v.length)];
@@ -106,14 +111,16 @@ function meanStd(v: Float64Array): [number, number] {
  *  where the reference's are. */
 function lightnessCurve(target: Float64Array, ref: Float64Array): { lIn: number[]; lOut: number[] } {
   const ts = target.slice().sort(), rs = ref.slice().sort();
-  const pts: Array<[number, number]> = [];
+  // [input, sum of outputs, count]: equal inputs (a flat band of the
+  // target) keep the plain mean of their outputs.
+  const groups: Array<[number, number, number]> = [];
   for (const q of QUANTILES) {
     const x = quantile(ts, q), y = quantile(rs, q);
-    const last = pts[pts.length - 1];
-    // Equal inputs (a flat band of the target) keep their mean output.
-    if (last && x - last[0] < 1e-6) { last[1] = (last[1] + y) / 2; continue; }
-    pts.push([x, y]);
+    const last = groups[groups.length - 1];
+    if (last && x - last[0] < 1e-6) { last[1] += y; last[2]++; continue; }
+    groups.push([x, y, 1]);
   }
+  const pts = groups.map(([x, sum, n]) => [x, sum / n] as [number, number]);
   const mid = Math.floor(pts.length / 2);
   const out = pts.map((p) => p[1]);
   for (let i = mid + 1; i < pts.length; i++) {
@@ -124,7 +131,7 @@ function lightnessCurve(target: Float64Array, ref: Float64Array): { lIn: number[
     const dx = pts[i + 1]![0] - pts[i]![0];
     out[i] = out[i + 1]! - clamp(out[i + 1]! - pts[i]![1], SLOPE_MIN * dx, SLOPE_MAX * dx);
   }
-  return { lIn: pts.map((p) => p[0]), lOut: out };
+  return { lIn: pts.map((p) => p[0]), lOut: out.map((y) => clamp(y, 0, 100)) };
 }
 
 function chromaAxis(target: Float64Array, ref: Float64Array): { from: number; to: number; k: number } {
@@ -143,23 +150,26 @@ export function fitTransfer(target: LookSamples, reference: LookSamples, strengt
   return { lIn, lOut, a: chromaAxis(channel(target, 1), channel(reference, 1)), b: chromaAxis(channel(target, 2), channel(reference, 2)), strength: clamp(strength, 0, 1) };
 }
 
-function curveAt(m: TransferModel, L: number): number {
+function rawCurve(m: TransferModel, L: number): number {
   const { lIn, lOut } = m;
-  let y: number;
   // Past the measured range the curve runs straight to black at 0 and to
-  // white at 100, so neither end is pushed into clip.
+  // white at 100 (its ends are inside 0..100, so both tails rise).
   const x0 = lIn[0]!, y0 = lOut[0]!, x1 = lIn[lIn.length - 1]!, y1 = lOut[lOut.length - 1]!;
-  if (L <= x0) y = x0 > 1e-6 ? (y0 * L) / x0 : y0;
-  else if (L >= x1) y = x1 < 100 - 1e-6 ? y1 + ((L - x1) * (100 - y1)) / (100 - x1) : y1;
-  else {
-    let i = 1; while (lIn[i]! < L) i++;
-    const f = (L - lIn[i - 1]!) / (lIn[i]! - lIn[i - 1]!);
-    y = lOut[i - 1]! + f * (lOut[i]! - lOut[i - 1]!);
-  }
-  // The top of the range eases back to identity: highlights keep their
-  // detail rather than being lifted into clip.
-  const w = smoothstep(HIGHLIGHT_EASE_FROM, 100, L);
-  return clamp(y * (1 - w) + L * w, 0, 100);
+  if (L <= x0) return x0 > 1e-6 ? (y0 * L) / x0 : y0;
+  if (L >= x1) return x1 < 100 - 1e-6 ? y1 + ((L - x1) * (100 - y1)) / (100 - x1) : y1;
+  let i = 1; while (lIn[i]! < L) i++;
+  const f = (L - lIn[i - 1]!) / (lIn[i]! - lIn[i - 1]!);
+  return lOut[i - 1]! + f * (lOut[i]! - lOut[i - 1]!);
+}
+
+/** The lightness curve, increasing over 0..100: the fitted curve below the
+ *  knee, held under a ceiling, then a straight run from there to white, so
+ *  highlights keep their order and detail instead of being pushed into clip.
+ *  (The minimum of two increasing functions is increasing.) */
+function curveAt(m: TransferModel, L: number): number {
+  if (L < HIGHLIGHT_KNEE) return clamp(Math.min(rawCurve(m, L), HIGHLIGHT_CEILING), 0, 100);
+  const yk = clamp(Math.min(rawCurve(m, HIGHLIGHT_KNEE), HIGHLIGHT_CEILING), 0, 100);
+  return yk + ((L - HIGHLIGHT_KNEE) * (100 - yk)) / (100 - HIGHLIGHT_KNEE);
 }
 
 /** How skin-like a colour is, 0..1: warm hues of moderate chroma in the
@@ -216,12 +226,15 @@ export function labSummary(s: LookSamples): LabSummary {
 
 /** Samples as they come out of the baked table: what the target looks like
  *  once the `lut` effect is on it (the table the GPU reads, on the CPU). */
-export function samplesThroughCube(s: LookSamples, cubeText: string): LookSamples {
+export function samplesThroughCube(s: LookSamples, cubeText: string, intensity = 1): LookSamples {
   const parsed = parseCube(cubeText);
   if (!parsed.ok) throw new Error(`the baked table does not parse: ${parsed.message}`);
   const rgb = new Float32Array(s.count * 3), lab = new Float32Array(s.count * 3);
   for (let i = 0; i < s.count; i++) {
-    const o = applyCube(parsed.lut, [s.rgb[i * 3]!, s.rgb[i * 3 + 1]!, s.rgb[i * 3 + 2]!]);
+    const src = [s.rgb[i * 3]!, s.rgb[i * 3 + 1]!, s.rgb[i * 3 + 2]!] as const;
+    // The lut effect mixes the graded colour with the source by its intensity.
+    const g = applyCube(parsed.lut, src);
+    const o = [0, 1, 2].map((c) => src[c]! + (g[c]! - src[c]!) * intensity) as [number, number, number];
     rgb.set(o, i * 3);
     lab.set(toLab(o[0], o[1], o[2]), i * 3);
   }

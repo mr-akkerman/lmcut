@@ -593,11 +593,15 @@ and `b` by mean and spread with the shift bounded and softened on skin hues —
 blended by `strength` (0..1, default 0.75), baked into a 33³ `.cube` and
 imported like `create_lut`, then a `lut` effect reading it is added last in
 the layer's chain, or `effect_id`'s lut effect is repointed and the target is
-read without it. `apply_to` is `layer` only (adjustment layers, ADR 0176,
+read without it (one pass with that effect off) and switched on. A locked,
+disabled or Audio target is refused before any frame renders, with the
+command layer's own error (`LayerLocked`, `TrackLocked`); the target is
+checked again, and the project must still be the open one with no export
+running, before anything is written. `apply_to` is `layer` only (adjustment layers, ADR 0176,
 come with their drawing). Answers `lut_media_id`, `effect_id`, `effect`
-(`added` / `updated`), `target_t_us`, Lab summaries `reference`, `before`,
+(`added` / `updated`), `t_target_us`, Lab summaries `reference`, `before`,
 `after` and `distance { before, after }`; `after` is the target sampled
-through the baked table. Two commits, the import and the effect; a refused
+through the baked table, mixed by a repointed effect's intensity. Two commits, the import and the effect; a refused
 effect leaves the LUT in the pool and says so), `delete_media`
 (`force` cascades like `delete_layers`; a LUT read by effects or look
 templates refuses with `MediaInUse { referenced_by, effects, looks }`, and
