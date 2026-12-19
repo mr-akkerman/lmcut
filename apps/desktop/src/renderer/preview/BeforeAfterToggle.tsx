@@ -1,4 +1,5 @@
 // The before/after button in the preview's status area (`beforeAfter.ts`).
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { SplitSquareHorizontal } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
@@ -8,6 +9,9 @@ import { setPreviewBefore, useBeforeAfterStore } from "./beforeAfter";
 export function BeforeAfterToggle() {
   const { t } = useTranslation();
   const before = useBeforeAfterStore((s) => s.before);
+  // The compare lives only while its button is on screen: leaving Editing or
+  // closing the project unmounts it, and no other player shows the button.
+  useEffect(() => () => setPreviewBefore(false), []);
   const label = t(before ? "preview.before_after_on" : "preview.before_after");
   return (
     <button

@@ -22,5 +22,10 @@ export function customCatalog(filters: Readonly<Record<string, FilterView>>): Ui
     ...(f.summary ? { summary: f.summary } : {}),
     category: (EFFECT_CATEGORY_ORDER as readonly string[]).includes(f.category ?? "") && f.category !== "audio" ? (f.category as EffectCategory) : "stylize",
     params: filterStoredSpecs(f.params),
+    // A `color3` param is stored as three scalars and picked as one colour
+    // (ADR 0174), like the chroma key's.
+    colorGroups: Object.entries(f.params)
+      .filter(([, def]) => def.kind === "color3")
+      .map(([key]) => ({ params: [`${key}_r`, `${key}_g`, `${key}_b`] as [string, string, string], label: key })),
   }));
 }

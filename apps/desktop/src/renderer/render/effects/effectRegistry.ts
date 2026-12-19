@@ -82,7 +82,9 @@ export interface UiEffectDescriptor {
   /// RGB triplets of 0–1 scalar params that get an inspector eyedropper
   /// (docs/features.md#color-picker-eyedropper). Names must
   /// exist in `params`.
-  colorGroups?: Array<{ params: [string, string, string] }>;
+  /** `label` names a project filter's `color3` param; a built-in group is
+   *  the key colour. */
+  colorGroups?: Array<{ params: [string, string, string]; label?: string }>;
   /// Which two params carry a sample region. Present only on audio effects;
   /// the pair renders as one region row, never as two number fields.
   region?: AudioEffectRegion;

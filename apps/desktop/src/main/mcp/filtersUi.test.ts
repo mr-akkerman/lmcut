@@ -16,10 +16,10 @@ const dirs: string[] = []
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'lmcut-filtersui-')); dirs.push(d); return d }
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 
-function setup(open = true) {
+function setup(open = true, switching = false) {
   const h = harness(tmp())
   const library = new FilterLibrary(join(tmp(), 'lib'), { trash: async (p) => rmSync(p, { recursive: true }) })
-  const host = { actor: h.actor, filterLibrary: library, openedProject: () => (open ? {} : null) } as unknown as TsActorHost
+  const host = { actor: h.actor, filterLibrary: library, openedProject: () => (open ? {} : null), projectOperationPending: () => switching } as unknown as TsActorHost
   return { ...h, host, library }
 }
 
@@ -74,5 +74,11 @@ describe('filters_ui', () => {
     const { host } = setup(false)
     await expect(runFiltersUiTool(host, { tool: 'list_library' })).resolves.toEqual({ entries: [] })
     await expect(runFiltersUiTool(host, { tool: 'list_looks' })).rejects.toThrow()
+  })
+
+  it('refuses project tools while the project is changing, and still lists the library', async () => {
+    const { host } = setup(true, true)
+    await expect(runFiltersUiTool(host, { tool: 'list_looks' })).rejects.toThrow(/changing/)
+    await expect(runFiltersUiTool(host, { tool: 'list_library' })).resolves.toEqual({ entries: [] })
   })
 })

@@ -160,13 +160,15 @@ export function ShotsPanelBody(_: PanelBodyProps) {
   return <ShotsPanel />;
 }
 
-/// Reads its cut/playhead/selection inputs from the stores inside
-/// `applyTransition.ts`'s kernel, so the only contract it needs is the
-/// refresh callback every renderer-initiated mutation must invoke.
+/// The selected clip is what a click applies to; `visible` gates the reads
+/// of looks and the library from main.
 export function FiltersPanelBody({ contracts, visible }: PanelBodyProps) {
   return <FiltersPanel selectedLayerId={contracts.selectedLayerId} visible={visible} />;
 }
 
+/// Reads its cut/playhead/selection inputs from the stores inside
+/// `applyTransition.ts`'s kernel, so the only contract it needs is the
+/// refresh callback every renderer-initiated mutation must invoke.
 export function TransitionsPanelBody({ contracts }: PanelBodyProps) {
   return <TransitionsPanel onMutated={contracts.onMutated} />;
 }

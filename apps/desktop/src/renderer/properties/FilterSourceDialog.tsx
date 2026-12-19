@@ -14,6 +14,9 @@ export function FilterSourceDialog({ filterId, name, onClose }: { filterId: stri
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     let live = true;
+    setSource(null);
+    setErr(null);
+    setCopied(false);
     filtersUi<{ source_wgsl: string }>("filter_source", { filter_id: filterId })
       .then((r) => { if (live) setSource(r.source_wgsl); })
       .catch((e) => { if (live) setErr(refusalText(e)); });

@@ -162,8 +162,12 @@ a prompt, because nothing in it reaches script or the file system:
   runs only a fixed list: `add_effect`, the four look tools, the four library
   tools and `filter_source`. Each goes through the MCP tool's own argument
   checks and limits, records as the user, and refuses the same way an agent's
-  call is refused (no project open, an export writing). `filter_source`
-  answers the open project's own filter of that id and nothing a path names.
+  call is refused (no project open, a project being switched, an export
+  writing). Main answers only the editor window's main frame, as for
+  `filter:compiled`. `filter_source` answers the open project's own filter of
+  that id and nothing a path names. A drop on the timeline is taken only when
+  it is the drag the panel itself started (`panels/filterDrag.ts`): the drag's
+  MIME type alone proves nothing, since any page can set it.
 
 ## Motif documents
 

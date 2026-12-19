@@ -8,7 +8,7 @@
 // The look and library tools run through `filters_ui`, the MCP host's own
 // tool functions recorded as the user, so the panel and an agent can never
 // disagree about what a look or a library entry does.
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Menu } from "@base-ui/react/menu";
 import { MoreHorizontal } from "lucide-react";
@@ -20,13 +20,13 @@ import { AppInput } from "../components/AppInput";
 import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { AppMenuPositioner } from "../components/PopupPositioner";
 import { refusalText } from "../errors/tryMutate";
-import { addEffect, filtersUi, type LibraryRecord, type LookRecord } from "../ipc";
+import { filtersUi, type LibraryRecord, type LookRecord } from "../ipc";
 import { EFFECT_CATEGORY_ORDER, effectI18nBase, listEffects } from "../render/effects/effectRegistry";
 import { useProjectStore } from "../state/projectStore";
 import { BUILTIN_LOOK_PREFIX } from "../../shared/filters/builtinLooks";
 import { CUSTOM_KIND_PREFIX } from "../../shared/filters/contract";
 import { FilterSourceDialog } from "../properties/FilterSourceDialog";
-import { applyFilterToLayer, setFilterDrag, type FilterDragPayload } from "./filterDrag";
+import { applyFilterToLayer, endFilterDrag, setFilterDrag, type FilterDragPayload } from "./filterDrag";
 
 type FiltersTab = "builtin" | "project" | "library" | "looks" | "luts";
 
@@ -74,28 +74,46 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
 
   // Looks are the project's plus the app's, read from main: re-read when the
   // project changes (a look saved or deleted, by the user or an agent).
+  // Only the latest read lands: an earlier list answering after a delete
+  // would bring the deleted row back.
+  const looksSeq = useRef(0);
+  const librarySeq = useRef(0);
   const refreshLooks = useCallback(() => {
-    filtersUi<{ looks: LookRecord[] }>("list_looks").then((r) => setLooks(r.looks), () => setLooks([]));
+    const seq = ++looksSeq.current;
+    filtersUi<{ looks: LookRecord[] }>("list_looks").then(
+      (r) => { if (seq === looksSeq.current) setLooks(r.looks); },
+      () => { if (seq === looksSeq.current) setLooks([]); },
+    );
   }, []);
   const refreshLibrary = useCallback(() => {
-    filtersUi<{ entries: LibraryRecord[] }>("list_library").then((r) => setLibrary(r.entries), fail);
+    const seq = ++librarySeq.current;
+    filtersUi<{ entries: LibraryRecord[] }>("list_library").then(
+      (r) => { if (seq === librarySeq.current) setLibrary(r.entries); },
+      (e) => { if (seq === librarySeq.current) fail(e); },
+    );
   }, []);
   useEffect(() => {
-    if (visible && tab === "looks" && summary) refreshLooks();
+    if (!summary) { looksSeq.current++; setLooks([]); return; }
+    if (visible && tab === "looks") refreshLooks();
   }, [visible, tab, summary, refreshLooks]);
   useEffect(() => {
     if (visible && tab === "library") refreshLibrary();
   }, [visible, tab, refreshLibrary]);
 
+  // An action already in flight is not started again: a second click on
+  // "Add to project" while the first compiles would add the filter twice.
+  const inFlight = useRef(new Set<string>());
   const run = (label: string, fn: () => Promise<unknown>, after?: () => void) => {
+    if (inFlight.current.has(label)) return;
+    inFlight.current.add(label);
     setStatus(null);
-    fn().then(() => { ok(label); after?.(); }, fail);
+    fn().then(() => { ok(label); after?.(); }, fail).finally(() => inFlight.current.delete(label));
   };
 
   const apply = (p: FilterDragPayload) => {
     if (!selected) { setStatus({ text: t("filters_panel.no_selection"), error: true }); return; }
     if (selected.params.kind === "Audio") { setStatus({ text: t("filters_panel.audio_selected"), error: true }); return; }
-    run(t("filters_panel.applied", { name: p.name }), () => (p.type === "effect" ? addEffect(selected.id, p.kind) : applyFilterToLayer(selected.id, p)));
+    run(t("filters_panel.applied", { name: p.name }), () => applyFilterToLayer(selected.id, p));
   };
 
   const tabs = useMemo<PillTabItem<FiltersTab>[]>(() => [
@@ -218,7 +236,7 @@ function FilterRow({ row, onApply }: { row: Row; onApply: (p: FilterDragPayload)
       </span>
       {row.summary && <span className="filters-row-summary">{row.summary}</span>}
       {row.lines?.map((line) => <span key={line} className="filters-row-line">{line}</span>)}
-      {row.tags && row.tags.length > 0 && <span className="filters-row-tags">{row.tags.map((tag) => <span key={tag} className="filters-row-tag">{tag}</span>)}</span>}
+      {row.tags && row.tags.length > 0 && <span className="filters-row-tags">{row.tags.map((tag, i) => <span key={`${i}-${tag}`} className="filters-row-tag">{tag}</span>)}</span>}
     </>
   );
   return (
@@ -230,6 +248,7 @@ function FilterRow({ row, onApply }: { row: Row; onApply: (p: FilterDragPayload)
           draggable
           title={t("filters_panel.apply_hint")}
           onDragStart={(e) => setFilterDrag(e.dataTransfer, row.payload!)}
+          onDragEnd={endFilterDrag}
           onClick={() => onApply(row.payload!)}
         >
           {body}

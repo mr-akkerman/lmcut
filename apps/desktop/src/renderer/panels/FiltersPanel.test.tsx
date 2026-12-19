@@ -9,7 +9,7 @@ import type { LayerSummary, ProjectSummary } from "../ipc";
 import { useProjectStore } from "../state/projectStore";
 import { summaryFixture } from "../testing/summaryFixture";
 import { FiltersPanel } from "./FiltersPanel";
-import { FILTER_DRAG_TYPE, parseFilterDrag } from "./filterDrag";
+import { droppedFilter, endFilterDrag, FILTER_DRAG_TYPE, isFilterDrag, parseFilterDrag, setFilterDrag } from "./filterDrag";
 
 const ipc = vi.hoisted(() => ({
   addEffect: vi.fn().mockResolvedValue("e1"),
@@ -39,7 +39,7 @@ beforeEach(() => {
   ipc.addEffect.mockClear();
   ipc.filtersUi.mockReset();
   ipc.filtersUi.mockImplementation(async (tool: string) => {
-    if (tool === "list_looks") return { looks: [{ look_id: "builtin.noir", name: "Noir", written_by: "app", meta: { summary: "Black and white.", use_for: ["night"] }, effects: [] }] };
+    if (tool === "list_looks") return { looks: [{ look_id: "builtin.noir", name: "Raw noir", written_by: "app", meta: { summary: "Black and white.", use_for: ["night"] }, effects: [] }] };
     if (tool === "list_library") return { entries: [{ entry_id: "lib1", type: "filter", name: "Grain", meta: { summary: "Film grain.", use_for: ["film"], tags: ["film"] }, saved_at: "2026-01-01T00:00:00.000Z", filters: [], effects: [], luts: [] }] };
     return {};
   });
@@ -74,7 +74,9 @@ describe("FiltersPanel", () => {
     tab(/project/i);
     expect(screen.getByText("CRT lines.")).toBeTruthy();
     fireEvent.click(screen.getByTestId(`filters-row-${FILTER_ID}`).querySelector("button")!);
-    await waitFor(() => expect(ipc.addEffect).toHaveBeenCalledWith("pic", `custom.${FILTER_ID}`));
+    // Through the MCP host's add_effect, which refuses a filter deleted meanwhile.
+    await waitFor(() => expect(ipc.filtersUi).toHaveBeenCalledWith("add_effect", { layer_id: "pic", kind: `custom.${FILTER_ID}` }));
+    expect(ipc.addEffect).not.toHaveBeenCalled();
   });
 
   it("applies a look through apply_look and names a built-in by its translation", async () => {
@@ -119,5 +121,36 @@ describe("parseFilterDrag", () => {
     expect(parseFilterDrag(dt(JSON.stringify({ type: "effect", name: "x" })))).toBeNull();
     expect(parseFilterDrag(dt(JSON.stringify({ type: "shell", name: "x", kind: "y" })))).toBeNull();
     expect(parseFilterDrag(dt(JSON.stringify({ type: "lut", name: "x", mediaId: "m" })))).toEqual({ type: "lut", name: "x", mediaId: "m" });
+  });
+});
+
+describe("droppedFilter", () => {
+  const transfer = () => {
+    const data = new Map<string, string>();
+    return {
+      setData: (k: string, v: string) => { data.set(k, v); },
+      getData: (k: string) => data.get(k) ?? "",
+      get types() { return [...data.keys()]; },
+      effectAllowed: "",
+    } as unknown as DataTransfer;
+  };
+  afterEach(endFilterDrag);
+
+  it("takes only the drag the panel started", () => {
+    const own = transfer();
+    setFilterDrag(own, { type: "effect", kind: "contrast", name: "Contrast" });
+    expect(droppedFilter(own)).toEqual({ type: "effect", kind: "contrast", name: "Contrast" });
+    // Same MIME type, other data: what a foreign page could set.
+    const foreign = transfer();
+    foreign.setData(FILTER_DRAG_TYPE, JSON.stringify({ type: "effect", kind: "x".repeat(64), name: "x" }));
+    expect(droppedFilter(foreign)).toBeNull();
+  });
+
+  it("takes nothing once the panel's drag has ended", () => {
+    const own = transfer();
+    setFilterDrag(own, { type: "look", lookId: "builtin.noir", name: "Noir" });
+    endFilterDrag();
+    expect(isFilterDrag(own)).toBe(false);
+    expect(droppedFilter(own)).toBeNull();
   });
 });

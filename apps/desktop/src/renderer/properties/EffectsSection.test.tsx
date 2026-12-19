@@ -579,6 +579,13 @@ describe("project filters", () => {
     expect(within(screen.getByTestId("effect-row-0")).getByText("Scanlines")).toBeTruthy();
   });
 
+  it("says a card's filter is missing when the project holds none of that id", () => {
+    const custom: EffectView = { id: "E1", kind: `custom.${FID}`, enabled: true, params: {} } as unknown as EffectView;
+    render(<EffectsSection catalog={CATALOG} layer={layerWith([custom])} tInLayerUs={0} playheadInSpan onMutated={onMutated} />);
+    // The stub `t` answers with the key: the not-drawn line is there.
+    expect(screen.getByTestId("effect-problem-0").textContent).toBe("effects.filter_not_drawn");
+  });
+
   it("offers no project filter on an audio layer", () => {
     seedFilters();
     render(<EffectsSection catalog={audioCatalogForUi} layer={{ id: "A1", params: { kind: "Audio" }, effects: [] } as unknown as LayerSummary} tInLayerUs={0} playheadInSpan onMutated={onMutated} />);

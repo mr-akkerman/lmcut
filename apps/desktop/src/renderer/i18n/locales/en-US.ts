@@ -2609,6 +2609,7 @@ const enUS = {
     lut_table: "LUT",
     lut_choose: "Choose a LUT",
     lut_none: "Import a .cube file to use it here",
+    filter_missing: "the project holds no such filter",
     custom_filter: "Custom filter",
     view_source: "View shader source",
     source_title: "{{name}}: shader source",

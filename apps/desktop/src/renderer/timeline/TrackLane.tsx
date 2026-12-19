@@ -42,7 +42,7 @@ import {
   type MediaDropSnapOptions,
 } from "./mediaDrag";
 import { previewTrackId } from "./placement";
-import { applyFilterAsAdjustment, applyFilterToLayer, isFilterDrag, parseFilterDrag } from "../panels/filterDrag";
+import { applyFilterAsAdjustment, applyFilterToLayer, droppedFilter, endFilterDrag, isFilterDrag, revealDroppedLayer } from "../panels/filterDrag";
 import { tryMutate } from "../errors/tryMutate";
 import { ReviewCuts, ReviewFocusWash, ReviewGhosts, ReviewWasFrames } from "./ReviewMarks";
 
@@ -330,7 +330,8 @@ export function TrackLane({
   const onFilterDrop = (e: React.DragEvent<HTMLDivElement>): boolean => {
     if (!isFilterDrag(e.dataTransfer)) return false;
     setFilterOver(false);
-    const payload = parseFilterDrag(e.dataTransfer);
+    const payload = droppedFilter(e.dataTransfer);
+    endFilterDrag();
     if (!payload || track.locked) return true;
     e.preventDefault();
     const target = e.target instanceof Element ? e.target.closest("[data-layer-id]") : null;
@@ -340,7 +341,8 @@ export function TrackLane({
     void tryMutate(
       () => (layerId !== null
         ? applyFilterToLayer(layerId, payload)
-        : applyFilterAsAdjustment(payload, { compositionId, pointerXPx, pxPerSec, fpsNum, fpsDen })),
+        : applyFilterAsAdjustment(payload, { compositionId, pointerXPx, pxPerSec, fpsNum, fpsDen })
+          .then((id) => { if (id !== null) revealDroppedLayer(id); })),
       `filter drop: ${payload.name}`,
     );
     return true;

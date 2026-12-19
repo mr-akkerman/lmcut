@@ -20,7 +20,6 @@ import {
 import { AUDIO_EFFECTS, isAudioKind } from "../../shared/audioEffects/catalog";
 import { AppSwitch } from "../components/AppSwitch";
 import {
-  addEffect,
   updateEffect,
   moveEffect,
   removeEffect,
@@ -49,6 +48,7 @@ import { useProjectStore } from "../state/projectStore";
 import { customFilterId } from "../../shared/filters/contract";
 import { customFilterProblem, onCustomFilterChange } from "../render/effects/filters/customFilters";
 import { customCatalog } from "./effectCatalog";
+import { addEffectKind } from "../panels/filterDrag";
 import { FilterSourceDialog } from "./FilterSourceDialog";
 
 interface Props {
@@ -118,7 +118,7 @@ export function EffectsSection({ layer, catalog: builtIn, tInLayerUs, playheadIn
 
   const add = (kind: string) => {
     setErr(null);
-    addEffect(layer.id, kind).then(onMutated).catch((e) => setErr(refusalText(e)));
+    addEffectKind(layer.id, kind).then(onMutated).catch((e) => setErr(refusalText(e)));
   };
 
   return (
@@ -213,7 +213,11 @@ function EffectRow({
     ? descriptor.label ?? t(descriptor.nameI18nKey, { defaultValue: effect.kind })
     : effect.kind;
   const filterId = customFilterId(effect.kind);
-  const problem = useCustomFilterProblem(effect.kind);
+  // A `custom.<id>` kind the project holds no filter for has no catalog
+  // entry: nothing draws it and there is no source to show.
+  const filterMissing = filterId !== null && descriptor === null;
+  const cacheProblem = useCustomFilterProblem(effect.kind);
+  const problem = filterMissing ? t("effects.filter_missing") : cacheProblem;
   const [sourceOpen, setSourceOpen] = useState(false);
   const run = (fn: () => Promise<unknown>) => () => {
     setErr(null);
@@ -365,7 +369,7 @@ function EffectRow({
                 >
                   <span className="app-menu-item-label">{t("effects.move_down")}</span>
                 </Menu.Item>
-                {filterId !== null && (
+                {filterId !== null && !filterMissing && (
                   <Menu.Item
                     className="app-menu-item"
                     data-testid={`effect-source-${index}`}
@@ -401,7 +405,7 @@ function EffectRow({
               it edits three color scalars, so it belongs to the body. */}
           {colorGroups.map((group, gi) => (
             <div className="prop-field prop-effect-colorgroup" key={`cg-${gi}`}>
-              <span className="prop-field-label">{t("effects.key_color")}</span>
+              <span className="prop-field-label">{group.label ?? t("effects.key_color")}</span>
               <div className="prop-field-control">
                 <button
                   type="button"
@@ -454,11 +458,10 @@ function EffectRow({
 
 /// Why a project filter is not drawn now (its compile error, a lost device),
 /// or null; follows the renderer's filter cache.
+const subscribeCustomFilters = (notify: () => void): (() => void) => onCustomFilterChange(notify);
+
 function useCustomFilterProblem(kind: string): string | null {
-  return useSyncExternalStore(
-    (notify) => onCustomFilterChange(notify),
-    () => customFilterProblem(kind),
-  );
+  return useSyncExternalStore(subscribeCustomFilters, () => customFilterProblem(kind));
 }
 
 /// A `lut` effect's table (ADR 0175): one of the pool's LUT items, written as

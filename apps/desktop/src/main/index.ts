@@ -2093,7 +2093,12 @@ app.whenReady().then(async () => {
     }
     // The Filters panel's look and library tools: served by the MCP host's
     // own tool functions, recorded as the user.
-    if (tsHost && channel === 'filters_ui') return runFiltersUiTool(tsHost, (args ?? {}) as { tool?: unknown; args?: unknown })
+    if (tsHost && channel === 'filters_ui') {
+      // The editor's own panel only, as `filter:compiled`: the library's writes
+      // and trash are not for another window or frame.
+      if (_e.sender !== mainWindow?.webContents || _e.senderFrame !== mainWindow?.webContents.mainFrame) throw new Error('The Filters panel requires the editor window');
+      return runFiltersUiTool(tsHost, (args ?? {}) as { tool?: unknown; args?: unknown })
+    }
     // TS actor splitter: route non-Rust channels into the TS host.
     // Consulted AFTER main-only intercepts above, BEFORE the Rust fallthrough.
     if (tsHost) {

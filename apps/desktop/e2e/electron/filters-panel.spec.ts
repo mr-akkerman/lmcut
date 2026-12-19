@@ -73,6 +73,9 @@ test('the Filters panel applies by click and by drag', async () => {
     const tracks = await layersNow()
     const adjustment = tracks.flatMap((t) => t.layers ?? []).find((l) => l.kind === 'Adjustment')
     expect(adjustment!.t_start_us).toBeGreaterThanOrEqual(2_000_000)
+    // Its fresh lane has no role, which the A/B Roll view hides: the drop
+    // reveals it and selects the layer.
+    await expect(page.locator(`[data-layer-id="${adjustment!.layer_id}"]`).first()).toBeVisible()
 
     // Before/after toggles and returns.
     const toggle = page.getByTestId('preview-before-after')

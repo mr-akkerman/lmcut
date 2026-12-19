@@ -1179,6 +1179,9 @@ export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unkn
   const args = (typeof input.args === 'object' && input.args !== null && !Array.isArray(input.args) ? input.args : {}) as Record<string, unknown>
   const libraryOnly = tool === 'list_library' || tool === 'delete_from_library'
   if (!libraryOnly && noProjectOpen(tsHost)) throw new Error(NO_PROJECT_OPEN_MESSAGE)
+  // A project being opened, switched or closed still answers openedProject()
+  // with the old one: a write now would land in the project on its way out.
+  if (!libraryOnly && tsHost.projectOperationPending?.()) throw new Error('Project is changing; retry after it finishes')
   if (FILTERS_UI_WRITES.has(tool) || tool === 'save_to_library') tsHost.exportJobs?.assertWritable()
   if (tool === 'filter_source') {
     const id = typeof args.filter_id === 'string' ? args.filter_id : ''
