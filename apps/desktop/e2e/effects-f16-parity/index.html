@@ -370,93 +370,124 @@ void main(){ float v = vUV.x < 0.5 ? 0.4 : 0.6; finalColor=vec4(v,v,v,1.0); }`;
             };
           });
 
-          // Colour grading (render/effects/filters/colorOps): each kind's GLSL
-          // on a hue-and-tone strip, compared with the CPU reference applied to
-          // the strip as read back, so the probe measures the shader alone.
-          const CO = require("./colorOps.cjs");
-          const STRIP_FRAG = `#version 300 es
+          // Single-pass shader ops (render/effects/filters/shaderOps): each
+          // kind's GLSL on a hue-and-tone image whose lower half is half
+          // transparent, compared pixel for pixel with the CPU reference applied
+          // to the image as read back, so the probe measures the shader alone.
+          // Film grain hashes in f32 on the GPU and in f64 on the CPU, so it is
+          // compared by its statistics instead.
+          const CO = require("./shaderOps.cjs");
+          const IW = 256, IH = 64;
+          const IMAGE_FRAG = `#version 300 es
 precision highp float; in vec2 vUV; out vec4 finalColor;
 void main(){ float x = vUV.x;
 vec3 hue = clamp(abs(fract(vec3(x) + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-vec3 c = mix(vec3(0.5), hue, fract(x * 3.0)) * (0.15 + 0.8 * fract(x * 7.0));
+vec3 c = mix(vec3(0.5), hue, fract(x * 3.0 + vUV.y)) * (0.15 + 0.8 * fract(x * 7.0 + vUV.y * 2.0));
 float a = vUV.y < 0.5 ? 1.0 : 0.5;
 finalColor = vec4(c * a, a); }`;
-          const stripRT = paint(STRIP_FRAG);
-          function readRgbaRow(rt) {
+          const imageRT = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+          renderer.render({
+            container: new Mesh({
+              geometry: new MeshGeometry({
+                positions: new Float32Array([0, 0, IW, 0, IW, IH, 0, IH]),
+                uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+                indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+              }),
+              shader: Shader.from({ gl: { vertex: VERT, fragment: IMAGE_FRAG }, resources: {} }),
+            }),
+            target: imageRT,
+          });
+          function readImage(rt) {
             renderer.renderTarget.bind(rt, false);
-            const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
-            const y = H >> 1, px = [];
-            if (type === gl.FLOAT) {
-              const buf = new Float32Array(W * 4);
-              gl.readPixels(0, y, W, 1, gl.RGBA, gl.FLOAT, buf);
-              for (let i = 0; i < W; i++) px.push([buf[i*4], buf[i*4+1], buf[i*4+2], buf[i*4+3]]);
-            } else {
-              const buf = new Uint16Array(W * 4);
-              gl.readPixels(0, y, W, 1, gl.RGBA, gl.HALF_FLOAT, buf);
-              for (let i = 0; i < W; i++) px.push([0,1,2,3].map((c) => halfToFloat(buf[i*4+c])));
+            const buf = new Float32Array(IW * IH * 4);
+            gl.readPixels(0, 0, IW, IH, gl.RGBA, gl.FLOAT, buf);
+            return { width: IW, height: IH, data: Array.from(buf) };
+          }
+          const sourceImage = readImage(imageRT);
+          function through(kind, params) {
+            const target = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+            const stage = new Container();
+            const sprite = new Sprite(imageRT);
+            sprite.filters = [new Filter({
+              glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.shaderOpFragGl(kind), name: `shader-op-gate-${kind}` }),
+              resources: { shaderOpUniforms: new UniformGroup(CO.uniformsFor(kind, params)) },
+            })];
+            stage.addChild(sprite);
+            renderer.render({ container: stage, target });
+            return readImage(target);
+          }
+          function compare(kind, params, got) {
+            let maxDiff = 0, moved = 0, worst = null, off = 0, gotSum = 0, wantSum = 0, gotSq = 0, wantSq = 0;
+            for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) {
+              const want = CO.reference.shaderOpReferenceAt(kind, params, sourceImage, x, y, CO.GATE_TIME);
+              const i = (y * IW + x) * 4;
+              let pxDiff = 0;
+              for (let c = 0; c < 4; c++) {
+                const d = Math.abs(got.data[i + c] - want[c]);
+                pxDiff = Math.max(pxDiff, d);
+                if (d > maxDiff) { maxDiff = d; worst = [x, y, c]; }
+                moved = Math.max(moved, Math.abs(want[c] - sourceImage.data[i + c]));
+              }
+              if (pxDiff > 0.02) off++;
+              gotSum += got.data[i]; wantSum += want[0]; gotSq += got.data[i] ** 2; wantSq += want[0] ** 2;
             }
-            return px;
+            const n = IW * IH;
+            const sd = (sum, sq) => Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2));
+            return { maxDiff, moved, worst, offFraction: off / n, meanDiff: Math.abs(gotSum - wantSum) / n, sdGot: sd(gotSum, gotSq), sdWant: sd(wantSum, wantSq) };
           }
-          const stripPx = readRgbaRow(stripRT);
           for (const kind of CO.KINDS) {
-            phase(`colorOp:${kind}`, () => {
+            phase(`shaderOp:${kind}`, () => {
               const params = CO.gateParams(kind);
-              const target = RenderTexture.create({ width: W, height: H, format: "rgba16float" });
-              const stage = new Container();
-              const sprite = new Sprite(stripRT);
-              sprite.filters = [new Filter({
-                glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.colorOpFragGl(kind), name: `color-op-gate-${kind}` }),
-                resources: { colorOpUniforms: new UniformGroup(CO.uniformsFor(kind, params)) },
-              })];
-              stage.addChild(sprite);
-              renderer.render({ container: stage, target });
-              const got = readRgbaRow(target);
-              let maxDiff = 0, moved = 0, worstAt = -1;
-              for (let i = 0; i < W; i++) {
-                const want = CO.reference.colorOpReference(kind, params, stripPx[i]);
-                for (let c = 0; c < 4; c++) {
-                  const d = Math.abs(got[i][c] - want[c]);
-                  if (d > maxDiff) { maxDiff = d; worstAt = i; }
-                  moved = Math.max(moved, Math.abs(want[c] - stripPx[i][c]));
-                }
-              }
-              return { maxDiff, moved, worstAt, alpha: stripPx[0][3], glError: gl.getError() };
-            });
-            // The shell's own branches: neutral params pass the source through
-            // (u_identity), and the opaque row grades like the half-alpha row
-            // the main phase reads (unpremultiply and premultiply are exact).
-            phase(`colorOpShell:${kind}`, () => {
-              const run = (params) => {
-                const target = RenderTexture.create({ width: W, height: H, format: "rgba16float" });
-                const stage = new Container();
-                const sprite = new Sprite(stripRT);
-                sprite.filters = [new Filter({
-                  glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.colorOpFragGl(kind), name: `color-op-gate-${kind}` }),
-                  resources: { colorOpUniforms: new UniformGroup(CO.uniformsFor(kind, params)) },
-                })];
-                stage.addChild(sprite);
-                renderer.render({ container: stage, target });
-                return target;
-              };
-              const neutral = readRgbaRow(run(CO.neutralParams(kind)));
+              const result = compare(kind, params, through(kind, params));
+              const neutral = through(kind, CO.neutralParams(kind));
               let identityMaxDiff = 0;
-              for (let i = 0; i < W; i++) for (let c = 0; c < 4; c++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(neutral[i][c] - stripPx[i][c]));
-              renderer.renderTarget.bind(run(CO.gateParams(kind)), false);
-              const half = new Float32Array(W * 4);
-              gl.readPixels(0, 0, W, 1, gl.RGBA, gl.FLOAT, half);
-              const halfSrc = new Float32Array(W * 4);
-              renderer.renderTarget.bind(stripRT, false);
-              gl.readPixels(0, 0, W, 1, gl.RGBA, gl.FLOAT, halfSrc);
-              let halfMaxDiff = 0;
-              const params = CO.gateParams(kind);
-              for (let i = 0; i < W; i++) {
-                const src = [halfSrc[i*4], halfSrc[i*4+1], halfSrc[i*4+2], halfSrc[i*4+3]];
-                const want = CO.reference.colorOpReference(kind, params, src);
-                for (let c = 0; c < 4; c++) halfMaxDiff = Math.max(halfMaxDiff, Math.abs(half[i*4+c] - want[c]));
-              }
-              return { identity: CO.sources.COLOR_OPS[kind].neutral !== null, identityMaxDiff, opaqueAlpha: halfSrc[3], opaqueMaxDiff: halfMaxDiff, glError: gl.getError() };
+              for (let i = 0; i < neutral.data.length; i++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(neutral.data[i] - sourceImage.data[i]));
+              return { ...result, statistical: !!CO.sources.SHADER_OPS[kind].timed, identity: CO.sources.SHADER_OPS[kind].neutral !== null,
+                identityMaxDiff, glError: gl.getError() };
             });
           }
+
+          // Glow (render/effects/filters/BloomFilter): the bright pass, Pixi's
+          // blur and the composite, wired as the filter wires them. Strength 0
+          // passes the image through; a strength adds light (never removes it)
+          // and keeps the output premultiplied.
+          phase("bloom", () => {
+            const B = CO.bloom;
+            const run = (strength) => {
+              const target = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+              const brights = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+              const blurred = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+              const pass = (fragment, resources, input, output) => {
+                const stage = new Container();
+                const sprite = new Sprite(input);
+                sprite.filters = [new Filter({ glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment, name: `bloom-gate-${resources.bloomBrightUniforms ? "b" : "c"}` }), resources })];
+                stage.addChild(sprite);
+                renderer.render({ container: stage, target: output });
+              };
+              pass(B.BLOOM_BRIGHT_GL, { bloomBrightUniforms: new UniformGroup({ uThreshold: { value: 0.5, type: "f32" } }) }, imageRT, brights);
+              const blurStage = new Container();
+              const blurSprite = new Sprite(brights);
+              blurSprite.filters = [new BlurFilter({ strength: 8, quality: 4 })];
+              blurStage.addChild(blurSprite);
+              renderer.render({ container: blurStage, target: blurred });
+              pass(B.BLOOM_COMPOSITE_GL, {
+                bloomCompositeUniforms: new UniformGroup({ uStrength: { value: strength, type: "f32" }, uTint: { value: new Float32Array([1, 0.3, 0.1]), type: "vec3<f32>" } }),
+                uBloomTexture: blurred.source, uBloomSampler: blurred.source.style,
+              }, imageRT, target);
+              return readImage(target);
+            };
+            const zero = run(0), lit = run(150);
+            let identityMaxDiff = 0, darkened = 0, overAlpha = 0, gain = 0;
+            for (let i = 0; i < zero.data.length; i += 4) {
+              for (let c = 0; c < 4; c++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(zero.data[i + c] - sourceImage.data[i + c]));
+              for (let c = 0; c < 3; c++) {
+                darkened = Math.max(darkened, sourceImage.data[i + c] - lit.data[i + c]);
+                overAlpha = Math.max(overAlpha, lit.data[i + c] - lit.data[i + 3]);
+                gain += lit.data[i + c] - sourceImage.data[i + c];
+              }
+            }
+            return { identityMaxDiff, darkened, overAlpha, meanGain: gain / (IW * IH * 3), glError: gl.getError() };
+          });
 
           ipcRenderer.send("gate-result", out);
         } catch (err) {

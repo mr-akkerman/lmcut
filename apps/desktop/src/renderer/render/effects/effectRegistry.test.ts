@@ -5,8 +5,9 @@ import { getDescriptor } from "./effectRegistry";
 import { ChromaKeyFilter } from "./filters/ChromaKeyFilter";
 import { SharpenFilter } from "./filters/SharpenFilter";
 import { HighlightsFilter } from "./filters/HighlightsFilter";
-import { ColorOpFilter } from "./filters/colorOps/ColorOpFilter";
-import { COLOR_OPS } from "./filters/colorOps/colorOpSources";
+import { ShaderOpFilter } from "./filters/shaderOps/ShaderOpFilter";
+import { BloomFilter } from "./filters/BloomFilter";
+import { SHADER_OPS } from "./filters/shaderOps/shaderOpSources";
 import { writeBrightness, writeContrast, writeSaturation } from "./filters/colorMatrices";
 
 import { listEffects } from "./effectRegistry";
@@ -164,18 +165,20 @@ describe("highlights", () => {
   });
 });
 
-describe("the colour grades", () => {
-  const uniforms = (f: ColorOpFilter) => (f.resources as Record<string, { uniforms: Record<string, number> }>).colorOpUniforms!.uniforms;
+describe("the single-pass shader ops", () => {
+  const uniforms = (f: ShaderOpFilter) => (f.resources as Record<string, { uniforms: Record<string, number> }>).shaderOpUniforms!.uniforms;
 
-  it.each(Object.keys(COLOR_OPS))("%s builds a ColorOpFilter whose params write their uniforms", (kind) => {
+  it.each(Object.keys(SHADER_OPS))("%s builds a ShaderOpFilter whose params write their uniforms", (kind) => {
     const d = getDescriptor(kind)!;
-    expect(d.category).toBe("color");
-    const f = d.create() as ColorOpFilter;
-    expect(f).toBeInstanceOf(ColorOpFilter);
+    expect(d.category).toBe(SHADER_OPS[kind]!.category);
+    const f = d.create() as ShaderOpFilter;
+    expect(f).toBeInstanceOf(ShaderOpFilter);
     const u = uniforms(f);
     for (const [name, spec] of Object.entries(d.params)) expect(u[`u_${name}`], name).toBe(spec.default);
     expect(u.u_identity).toBe(kind === "black_white" ? 0 : 1);
-    const [name, spec] = Object.entries(d.params).find(([n]) => !/hue$/.test(n))!;
+    // A param that blocks identity when moved (black & white: any).
+    const neutral = SHADER_OPS[kind]!.neutral;
+    const [name, spec] = Object.entries(d.params).find(([n]) => (neutral ? n in neutral : !/hue$/.test(n)))!;
     const [lo, hi] = spec.range!;
     const moved = spec.default === hi ? lo : hi;
     spec.apply(f, moved);
@@ -187,13 +190,46 @@ describe("the colour grades", () => {
 
   it("keeps non-finite values out of the shader", () => {
     const d = getDescriptor("exposure")!;
-    const f = d.create() as ColorOpFilter;
+    const f = d.create() as ShaderOpFilter;
     d.params.stops!.apply(f, Number.NaN);
     expect(uniforms(f).u_stops).toBe(0);
     d.params.stops!.apply(f, Number.POSITIVE_INFINITY);
     expect(uniforms(f).u_stops).toBe(0);
     d.params.stops!.apply(f, 1e40);
     expect(Number.isFinite(uniforms(f).u_stops)).toBe(true);
+  });
+});
+
+describe("glow and halation", () => {
+  it.each(["glow", "halation"])("%s builds a BloomFilter whose radius drives its padding", (kind) => {
+    const d = getDescriptor(kind)!;
+    expect(d.category).toBe("stylize");
+    const f = d.create() as BloomFilter;
+    expect(f).toBeInstanceOf(BloomFilter);
+    d.params.radius!.apply(f, 40);
+    const wide = f.padding;
+    d.params.radius!.apply(f, 4);
+    expect(f.padding).toBeLessThan(wide);
+    d.params.strength!.apply(f, Number.NaN);
+    d.params.threshold!.apply(f, 2);
+  });
+});
+
+describe("timed shader ops", () => {
+  it("film grain gets a per-instance seed and the layer time", () => {
+    const d = getDescriptor("film_grain")!;
+    const f = d.create() as ShaderOpFilter;
+    const u = (f.resources as Record<string, { uniforms: Record<string, number> }>).shaderOpUniforms!.uniforms;
+    d.frame!(f, { effectId: "a", tInLayerUs: 2_500_000 });
+    const seedA = u.u_seed;
+    expect(u.u_tick).toBe(2500);
+    d.frame!(f, { effectId: "b", tInLayerUs: 2_500_000 });
+    expect(u.u_seed).not.toBe(seedA);
+    d.frame!(f, { effectId: "a", tInLayerUs: 2_500_000 });
+    expect(u.u_seed).toBe(seedA);
+    d.frame!(f, { effectId: "a", tInLayerUs: 70_000_000 });
+    expect(u.u_tick).toBe(70_000 % 65_536);
+    expect(getDescriptor("vignette")!.frame).toBeUndefined();
   });
 });
 

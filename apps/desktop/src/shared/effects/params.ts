@@ -38,7 +38,7 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
   saturation: { amount: { default: 0, range: [-100, 100], step: 1 } },
   sharpen: { amount: { default: 0, range: [0, 100], step: 1 } },
   // Colour grading, catalogued like every built-in kind (ADR 0027). Each kind's maths lives in
-  // render/effects/filters/colorOps; every param here is a uniform there.
+  // render/effects/filters/shaderOps; every param here is a uniform there.
   exposure: { stops: { default: 0, range: [-4, 4], step: 0.05 } },
   white_balance: {
     temperature: { default: 0, range: [-100, 100], step: 1 },
@@ -69,6 +69,44 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
     red: { default: 30, range: [-200, 300], step: 1 },
     green: { default: 59, range: [-200, 300], step: 1 },
     blue: { default: 11, range: [-200, 300], step: 1 },
+  },
+  // Stylise and optics. Single-pass kinds live in filters/shaderOps; glow and
+  // halation are filters/BloomFilter. Lengths are composition pixels.
+  vignette: {
+    amount: { default: 0, range: [-100, 100], step: 1 },
+    midpoint: { default: 50, range: [0, 100], step: 1 },
+    roundness: { default: 0, range: [-100, 100], step: 1 },
+    feather: { default: 50, range: [0, 100], step: 1 },
+  },
+  film_grain: {
+    amount: { default: 0, range: [0, 100], step: 1 },
+    size: { default: 1, range: [0.5, 4], step: 0.1 },
+    roughness: { default: 50, range: [0, 100], step: 1 },
+  },
+  glow: {
+    threshold: { default: 0.6, range: [0, 1], step: 0.01 },
+    strength: { default: 0, range: [0, 200], step: 1 },
+    radius: { default: 20, range: [0, 100], step: 1 },
+  },
+  halation: {
+    threshold: { default: 0.75, range: [0, 1], step: 0.01 },
+    strength: { default: 0, range: [0, 200], step: 1 },
+    radius: { default: 12, range: [0, 100], step: 1 },
+  },
+  chromatic_aberration: { amount: { default: 0, range: [0, 40], step: 0.5 } },
+  lens_blur: { radius: { default: 0, range: [0, 50], step: 0.5 } },
+  tilt_shift: {
+    radius: { default: 0, range: [0, 50], step: 0.5 },
+    center: { default: 0.5, range: [0, 1], step: 0.01 },
+    width: { default: 0.3, range: [0, 1], step: 0.01 },
+    feather: { default: 0.3, range: [0, 1], step: 0.01 },
+    angle: { default: 0, range: [-90, 90], step: 1 },
+  },
+  pixelate: { size: { default: 1, range: [1, 200], step: 1 } },
+  posterize: { levels: { default: 256, range: [2, 256], step: 1 } },
+  dither: {
+    levels: { default: 8, range: [2, 64], step: 1 },
+    amount: { default: 0, range: [0, 100], step: 1 },
   },
 }
 

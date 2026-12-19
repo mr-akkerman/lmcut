@@ -13,8 +13,9 @@ import type { AudioEffectRegion } from "../../../shared/audioEffects/catalog";
 import { ChromaKeyFilter, type ChromaParamName } from "./filters/ChromaKeyFilter";
 import { SharpenFilter } from "./filters/SharpenFilter";
 import { HighlightsFilter } from "./filters/HighlightsFilter";
-import { ColorOpFilter } from "./filters/colorOps/ColorOpFilter";
-import { COLOR_OPS } from "./filters/colorOps/colorOpSources";
+import { ShaderOpFilter } from "./filters/shaderOps/ShaderOpFilter";
+import { BloomFilter } from "./filters/BloomFilter";
+import { SHADER_OPS } from "./filters/shaderOps/shaderOpSources";
 import {
   writeBrightness,
   writeContrast,
@@ -78,8 +79,18 @@ export interface UiEffectDescriptor {
   region?: AudioEffectRegion;
 }
 
+/// What a filter may need besides its params: the effect instance it renders
+/// and the layer-local time of the frame.
+export interface EffectFrameContext {
+  effectId: string;
+  tInLayerUs: number;
+}
+
 export interface EffectDescriptor extends UiEffectDescriptor {
   create(): Filter;
+  /// Called once per frame after the params are applied, for kinds whose
+  /// output depends on time or on the instance (film grain).
+  frame?(filter: Filter, ctx: EffectFrameContext): void;
   params: Record<string, EffectParamSpec>;
   fidelity: "f16-verified" | "precision-reduced";
   colorspace: "display-gamma";
@@ -129,19 +140,49 @@ function colorMatrixEffect(
   };
 }
 
-/// The colour-grading kinds share one filter class (filters/colorOps): the
-/// kind selects the shader body and each param is a uniform of the same name.
-function colorOpEffect(kind: string): EffectDescriptor {
+/// A stable seed in [0, 1000) from an effect id, so two instances of a timed
+/// kind draw different noise and one instance draws the same noise in
+/// preview and export.
+export function effectSeed(effectId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < effectId.length; i++) h = Math.imul(h ^ effectId.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 100000) / 100;
+}
+
+/// The single-pass built-in kinds share one filter class (filters/shaderOps):
+/// the kind selects the shader body and each param is a uniform of the same
+/// name.
+function shaderOpEffect(kind: string): EffectDescriptor {
   const specs = VISUAL_EFFECT_PARAMS[kind]!;
   const defaults = Object.fromEntries(Object.entries(specs).map(([k, s]) => [k, s.default]));
   return {
     kind,
     nameI18nKey: `effects.${kind}.name`,
-    category: "color",
-    create: () => new ColorOpFilter(kind, defaults),
-    params: Object.fromEntries(COLOR_OPS[kind]!.params.map((name) => [name, {
+    category: SHADER_OPS[kind]!.category,
+    create: () => new ShaderOpFilter(kind, defaults),
+    ...(SHADER_OPS[kind]!.timed
+      ? { frame: (f: Filter, ctx: EffectFrameContext) => (f as ShaderOpFilter).setFrame(effectSeed(ctx.effectId), ctx.tInLayerUs) }
+      : {}),
+    params: Object.fromEntries(SHADER_OPS[kind]!.params.map((name) => [name, {
       ...specs[name]!,
-      apply: (f: Filter, v: number) => (f as ColorOpFilter).applyParam(name, v),
+      apply: (f: Filter, v: number) => (f as ShaderOpFilter).applyParam(name, v),
+    }])),
+    fidelity: "f16-verified",
+    colorspace: "display-gamma",
+  };
+}
+
+/// Glow and halation: one multi-pass BloomFilter, white or red-orange.
+function bloomEffect(kind: "glow" | "halation", tint: readonly [number, number, number]): EffectDescriptor {
+  const specs = VISUAL_EFFECT_PARAMS[kind]!;
+  return {
+    kind,
+    nameI18nKey: `effects.${kind}.name`,
+    category: "stylize",
+    create: () => new BloomFilter(tint),
+    params: Object.fromEntries((["threshold", "strength", "radius"] as const).map((name) => [name, {
+      ...specs[name]!,
+      apply: (f: Filter, v: number) => (f as BloomFilter).applyParam(name, v),
     }])),
     fidelity: "f16-verified",
     colorspace: "display-gamma",
@@ -215,7 +256,9 @@ const REGISTRY: Record<string, EffectDescriptor> = {
     fidelity: "f16-verified",
     colorspace: "display-gamma",
   },
-  ...Object.fromEntries(Object.keys(COLOR_OPS).map((kind) => [kind, colorOpEffect(kind)])),
+  ...Object.fromEntries(Object.keys(SHADER_OPS).map((kind) => [kind, shaderOpEffect(kind)])),
+  glow: bloomEffect("glow", [1, 1, 1]),
+  halation: bloomEffect("halation", [1, 0.3, 0.1]),
 };
 
 export function getDescriptor(kind: string): EffectDescriptor | null {

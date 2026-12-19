@@ -354,8 +354,11 @@ effects-f16-parity/  the effect catalog's shader gate — one phase per filter.
                      Conditions A/B: float16 GL round-trip pool parity
                      (main.cjs + index.html). Condition C: the WGSL half of a
                      dual-source filter on a real WebGPU device — sharpen,
-                     highlights and the colour grades today (each grade
-                     against its CPU reference, loaded by colorOps.cjs),
+                     highlights and every single-pass shader op (grades,
+                     stylise, optics), each compared pixel for pixel with its
+                     CPU reference over a whole image (loaded by
+                     shaderOps.cjs; film grain by its statistics; glow's
+                     passes run on WebGL only),
                      chromakey's WGSL is still unexecuted (wgsl.cjs +
                      wgsl.html, its own host because WebGPU needs
                      --enable-features=Vulkan on Linux and that switch also moves

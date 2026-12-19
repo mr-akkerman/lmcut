@@ -121,10 +121,12 @@ describe("the shipped catalog", () => {
     ]);
   });
 
-  it("groups sharpen under Stylize", () => {
+  it("groups sharpen and the stylise kinds under Stylize", () => {
     const groups = groupEffects(rowsIn(en));
     const stylize = groups.find((g) => g.category === "stylize")!;
     expect(stylize.label).toBe("Stylize");
-    expect(stylize.items.map((i) => i.kind)).toEqual(["sharpen"]);
+    expect(stylize.items.map((i) => i.kind)).toEqual([
+      "sharpen", "vignette", "film_grain", "chromatic_aberration", "pixelate", "posterize", "dither", "glow", "halation",
+    ]);
   });
 });

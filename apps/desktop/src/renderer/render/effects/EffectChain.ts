@@ -37,13 +37,15 @@ export class EffectChain {
     for (let i = 0; i < this.instances.length; i++) {
       const inst = this.instances[i]!;
       const view = wanted[i]!;
-      const spec = getDescriptor(inst.kind)!.params;
+      const descriptor = getDescriptor(inst.kind)!;
+      const spec = descriptor.params;
       for (const [key, paramSpec] of Object.entries(spec)) {
         const v = resolveAnimated(view.params[key], tInLayerUs, paramSpec.default);
         // Color-pick hover live-apply: a transient override (never recorded)
         // wins over the resolved track value for this frame only.
         paramSpec.apply(inst.filter, overrideFor(inst.id, key) ?? v);
       }
+      descriptor.frame?.(inst.filter, { effectId: inst.id, tInLayerUs });
     }
     // Color-pick freeze: an override-disabled effect is excluded from THIS
     // frame's filter list but keeps its instance (no destroy/recompile churn).

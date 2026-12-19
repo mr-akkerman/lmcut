@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { VISUAL_EFFECT_PARAMS } from "../../../../../shared/effects/params";
-import { colorOpReference } from "./colorOpReference";
-import { COLOR_OPS } from "./colorOpSources";
+import { shaderOpReference } from "./shaderOpReference";
+import { SHADER_OPS } from "./shaderOpSources";
 
 const defaults = (kind: string) => Object.fromEntries(Object.entries(VISUAL_EFFECT_PARAMS[kind]!).map(([k, s]) => [k, s.default]));
 const run = (kind: string, over: Record<string, number>, rgb: number[], a = 1) =>
-  colorOpReference(kind, { ...defaults(kind), ...over }, [rgb[0]! * a, rgb[1]! * a, rgb[2]! * a, a]);
+  shaderOpReference(kind, { ...defaults(kind), ...over }, [rgb[0]! * a, rgb[1]! * a, rgb[2]! * a, a]);
 const luma = (c: number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
 const SAMPLES = [[0, 0, 0], [1, 1, 1], [0.5, 0.5, 0.5], [0.9, 0.2, 0.1], [0.1, 0.6, 0.3], [0.2, 0.3, 0.9], [0.8, 0.7, 0.6]];
 
@@ -18,22 +18,24 @@ function pushed(kind: string): Record<string, number> {
   }));
 }
 
-describe("colour-op reference", () => {
+const PER_PIXEL = Object.keys(SHADER_OPS).filter((k) => SHADER_OPS[k]!.mode !== "premultiplied");
+
+describe("shader-op reference, per pixel", () => {
   it("passes the source through exactly at neutral values", () => {
-    for (const kind of Object.keys(COLOR_OPS)) {
+    for (const kind of PER_PIXEL) {
       if (kind === "black_white") continue;
       for (const s of [[0.8, 0.7, 0.6, 1], [0.15, 0.1, 0.05, 0.25], [0.1, 0.2, 0.3, 0]]) {
-        expect(colorOpReference(kind, defaults(kind), s), kind).toEqual(s);
+        expect(shaderOpReference(kind, defaults(kind), s), kind).toEqual(s);
       }
     }
   });
 
   it("stays in gamut, keeps alpha, and scales with partial alpha", () => {
-    for (const kind of Object.keys(COLOR_OPS)) {
+    for (const kind of PER_PIXEL) {
       const p = { ...defaults(kind), ...pushed(kind) };
       for (const rgb of SAMPLES) {
-        const full = colorOpReference(kind, p, [...rgb, 1]);
-        const half = colorOpReference(kind, p, [rgb[0]! / 2, rgb[1]! / 2, rgb[2]! / 2, 0.5]);
+        const full = shaderOpReference(kind, p, [...rgb, 1]);
+        const half = shaderOpReference(kind, p, [rgb[0]! / 2, rgb[1]! / 2, rgb[2]! / 2, 0.5]);
         for (let i = 0; i < 3; i++) {
           expect(full[i], `${kind} ${rgb}`).toBeGreaterThanOrEqual(0);
           expect(full[i], `${kind} ${rgb}`).toBeLessThanOrEqual(1);

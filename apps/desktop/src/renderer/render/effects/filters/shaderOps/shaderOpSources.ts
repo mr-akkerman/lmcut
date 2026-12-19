@@ -1,23 +1,40 @@
-// Shader sources for the colour-grading kinds (exposure, white balance,
-// lift/gamma/gain, curves, HSL, vibrance, fade, split toning, black & white).
+// Shader sources for the single-pass built-in kinds: the colour grades
+// (exposure, white balance, lift/gamma/gain, curves, HSL, vibrance, fade,
+// split toning, black & white) and the stylise and optics kinds (vignette,
+// film grain, chromatic aberration, pixelate, posterize, dither, lens blur,
+// tilt-shift).
 //
 // Each operation is written ONCE as a body in a small GLSL subset and the WGSL
 // twin is derived from it by `toWgsl`, so the two backends cannot drift. The
-// subset: declarations are `float x = …;` or `vec3 x = …;`, uniforms are read
+// subset: declarations are `float|vec2|vec3|vec4 x = …;`, uniforms are read
 // as `u_<param>`, every call takes arguments of one type (WGSL has no
 // scalar-to-vector promotion in clamp/pow/mix), float literals carry a point,
-// and there are no ternaries, loops or reserved WGSL words. Bodies work on
-// straight (not premultiplied) display-gamma `rgb` in [0, 1]; the shell
-// unpremultiplies, clamps the result and premultiplies again.
+// and there are no ternaries, loops or reserved WGSL words (repeated taps are
+// unrolled in JS). A "straight" body works on unpremultiplied display-gamma
+// `rgb` in [0, 1]; the shell unpremultiplies, clamps the result and
+// premultiplies again. A "premultiplied" body reads `src` and writes `prem`
+// (premultiplied RGBA) and may tap neighbours with `tapP(uv, offsetPx)`, which
+// clamps inside the filter's input so no other pooled texture is read. Every
+// body may read `uv` (texture coordinate), `px` (pixel position in the
+// effect's frame), `fuv` (that position over the frame, 0..1, y down) and
+// `res` (frame size in pixels); a timed op also reads `u_seed` (per effect
+// instance) and `u_tick` (layer time in ms, wrapped), so its noise is the same
+// in preview and export.
 //
 // Stored params are not range-checked (ADR 0027) and keyframe extrapolation
 // can leave the catalog range, so every body stays finite for any finite
 // uniform: exponents, divisors and gamma are clamped where they could
-// overflow or reach zero. ColorOpFilter keeps non-finite values out.
+// overflow or reach zero. ShaderOpFilter keeps non-finite values out.
 //
 // No imports: the f16 parity gate transpiles and evaluates this file as is.
 
-export interface ColorOpSource {
+export type ShaderOpCategory = "color" | "stylize" | "blur";
+
+export interface ShaderOpSource {
+  category: ShaderOpCategory;
+  mode?: "straight" | "premultiplied";
+  /// Reads `u_seed` and `u_tick`, fed per frame by the effect chain.
+  timed?: boolean;
   /// Param keys in uniform order; each is the uniform `u_<key>`.
   params: readonly string[];
   /// The values at which the op changes nothing; a param absent here never
@@ -65,8 +82,23 @@ function hslBody(): string {
   return lines.join("\n");
 }
 
-export const COLOR_OPS: Readonly<Record<string, ColorOpSource>> = {
+/// Taps of the lens-blur disc: a Vogel spiral, evenly covering the unit disc.
+export const DISC_TAPS: ReadonlyArray<readonly [number, number]> = Array.from({ length: 48 }, (_, i) => {
+  const r = Math.sqrt((i + 0.5) / 48);
+  const t = i * 2.399963229728653;
+  return [Number((r * Math.cos(t)).toFixed(5)), Number((r * Math.sin(t)).toFixed(5))] as const;
+});
+
+function discBody(radius: string): string {
+  const lines = ["vec4 acc = vec4(0.0);", `float rad = ${radius};`];
+  for (const [x, y] of DISC_TAPS) lines.push(`acc = acc + tapP(uv, vec2(${x.toFixed(5)}, ${y.toFixed(5)}) * rad);`);
+  lines.push(`prem = acc * ${(1 / DISC_TAPS.length).toFixed(8)};`);
+  return lines.join("\n");
+}
+
+export const SHADER_OPS: Readonly<Record<string, ShaderOpSource>> = {
   exposure: {
+    category: "color",
     params: ["stops"],
     neutral: { stops: 0 },
     body: `
@@ -74,6 +106,7 @@ vec3 lin = pow(rgb, vec3(2.2)) * exp2(clamp(u_stops, -20.0, 20.0));
 rgb = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));`,
   },
   white_balance: {
+    category: "color",
     params: ["temperature", "tint"],
     neutral: { temperature: 0, tint: 0 },
     body: `
@@ -85,6 +118,7 @@ vec3 lin = pow(rgb, vec3(2.2)) * gains;
 rgb = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));`,
   },
   lift_gamma_gain: {
+    category: "color",
     params: [
       "lift_r", "lift_g", "lift_b",
       "gamma_r", "gamma_g", "gamma_b",
@@ -101,6 +135,7 @@ vec3 v = gn * (rgb + lift * (vec3(1.0) - rgb)) + ofs;
 rgb = pow(clamp(v, vec3(0.0), vec3(1.0)), vec3(1.0) / gam);`,
   },
   curves: {
+    category: "color",
     params: CURVE_CHANNELS.flatMap((c) => CURVE_ZONES.map((z) => `${c}_${z}`)),
     neutral: Object.fromEntries(CURVE_CHANNELS.flatMap((c) => CURVE_ZONES.map((z) => [`${c}_${z}`, 0]))),
     body: `
@@ -108,11 +143,13 @@ rgb = vec3(curve4(rgb.r, ${curveArgs("master")}), curve4(rgb.g, ${curveArgs("mas
 rgb = vec3(curve4(rgb.r, ${curveArgs("red")}), curve4(rgb.g, ${curveArgs("green")}), curve4(rgb.b, ${curveArgs("blue")}));`,
   },
   hsl: {
+    category: "color",
     params: HSL_BANDS.flatMap((b) => [`${b}_hue`, `${b}_sat`, `${b}_lum`]),
     neutral: Object.fromEntries(HSL_BANDS.flatMap((b) => [[`${b}_hue`, 0], [`${b}_sat`, 0], [`${b}_lum`, 0]])),
     body: hslBody(),
   },
   vibrance: {
+    category: "color",
     params: ["amount"],
     neutral: { amount: 0 },
     body: `
@@ -123,6 +160,7 @@ float k = mix(a, a * (1.0 - sat), step(0.0, a));
 rgb = vec3(y) + (rgb - vec3(y)) * (1.0 + k);`,
   },
   fade: {
+    category: "color",
     params: ["amount"],
     neutral: { amount: 0 },
     body: `
@@ -130,6 +168,7 @@ float f = u_amount * 0.01;
 rgb = vec3(0.25 * f) + rgb * (1.0 - 0.3 * f);`,
   },
   split_toning: {
+    category: "color",
     params: ["shadows_hue", "shadows_strength", "highlights_hue", "highlights_strength", "balance"],
     neutral: { shadows_strength: 0, highlights_strength: 0 },
     body: `
@@ -140,16 +179,119 @@ float wh = smoothstep(pivot, 1.0, y);
 rgb = rgb + hueChroma(u_shadows_hue) * (u_shadows_strength * 0.003 * ws) + hueChroma(u_highlights_hue) * (u_highlights_strength * 0.003 * wh);`,
   },
   black_white: {
+    category: "color",
     params: ["red", "green", "blue"],
     neutral: null,
     body: `
 float m = dot(rgb, vec3(u_red, u_green, u_blue) * 0.01);
 rgb = vec3(m);`,
   },
+  vignette: {
+    category: "stylize",
+    params: ["amount", "midpoint", "roundness", "feather"],
+    neutral: { amount: 0 },
+    body: `
+vec2 d = abs(fuv - vec2(0.5)) * 2.0;
+float rnd = clamp(u_roundness * 0.01, -1.0, 1.0);
+vec2 q = d * vec2(mix(1.0, res.x / max(res.y, 1.0), max(rnd, 0.0)), 1.0);
+float n = 2.0 + 4.0 * max(-rnd, 0.0);
+float dist = pow(pow(q.x, n) + pow(q.y, n), 1.0 / n);
+float mid = 0.2 + clamp(u_midpoint, 0.0, 100.0) * 0.012;
+float fea = clamp(u_feather, 1.0, 100.0) * 0.01;
+float w = smoothstep(mid - fea * 0.5, mid + fea * 0.5, dist);
+float a = clamp(u_amount * 0.01, -1.0, 1.0);
+rgb = mix(rgb, mix(rgb * (1.0 + a), mix(rgb, vec3(1.0), a), step(0.0, a)), w);`,
+  },
+  film_grain: {
+    category: "stylize",
+    timed: true,
+    params: ["amount", "size", "roughness"],
+    neutral: { amount: 0 },
+    body: `
+vec2 cell = floor(px / clamp(u_size, 0.5, 64.0));
+float fine = hash3(vec3(cell, u_seed + u_tick)) - 0.5;
+float coarse = hash3(vec3(floor(cell * 0.5), u_seed + u_tick + 17.0)) - 0.5;
+float g = mix(coarse, fine, clamp(u_roughness * 0.01, 0.0, 1.0));
+float y = dot(rgb, LUMA);
+rgb = rgb + vec3(g * clamp(u_amount, 0.0, 100.0) * 0.004 * (0.3 + 4.0 * y * (1.0 - y)));`,
+  },
+  chromatic_aberration: {
+    category: "stylize",
+    mode: "premultiplied",
+    params: ["amount"],
+    neutral: { amount: 0 },
+    body: `
+vec2 off = (fuv - vec2(0.5)) * 2.0 * clamp(u_amount, -200.0, 200.0);
+vec4 r = tapP(uv, off);
+vec4 b = tapP(uv, off * -1.0);
+float a = max(src.a, max(r.a, b.a));
+prem = vec4(r.r, src.g, b.b, a);`,
+  },
+  pixelate: {
+    category: "stylize",
+    mode: "premultiplied",
+    params: ["size"],
+    neutral: { size: 1 },
+    body: `
+float s = clamp(u_size, 1.0, 1000.0);
+vec2 c = (floor(px / s) + vec2(0.5)) * s;
+prem = tapP(uv, c - px);`,
+  },
+  posterize: {
+    category: "stylize",
+    params: ["levels"],
+    neutral: { levels: 256 },
+    body: `
+float l = clamp(floor(u_levels), 2.0, 256.0) - 1.0;
+rgb = floor(rgb * l + vec3(0.5)) / l;`,
+  },
+  dither: {
+    category: "stylize",
+    params: ["levels", "amount"],
+    neutral: { amount: 0 },
+    body: `
+float l = clamp(floor(u_levels), 2.0, 256.0) - 1.0;
+float th = bayer4(floor(px)) - 0.5;
+vec3 q = floor(rgb * l + vec3(0.5 + th)) / l;
+rgb = mix(rgb, q, clamp(u_amount * 0.01, 0.0, 1.0));`,
+  },
+  lens_blur: {
+    category: "blur",
+    mode: "premultiplied",
+    params: ["radius"],
+    neutral: { radius: 0 },
+    body: discBody("clamp(u_radius, 0.0, 200.0)"),
+  },
+  tilt_shift: {
+    category: "blur",
+    mode: "premultiplied",
+    params: ["radius", "center", "width", "feather", "angle"],
+    neutral: { radius: 0 },
+    body: `
+float ang = radians(u_angle);
+float dist = abs(dot(fuv - vec2(0.5, u_center), vec2(0.0 - sin(ang), cos(ang))));
+float hw = clamp(u_width, 0.0, 1.0) * 0.5;
+float rr = clamp(u_radius, 0.0, 200.0) * smoothstep(hw, hw + clamp(u_feather, 0.001, 1.0), dist);
+${discBody("rr")}`,
+  },
 };
 
 const GL_HELPERS = `
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+vec4 tapP(vec2 c, vec2 offPx) {
+  return textureLod(uTexture, clamp(c + offPx * uInputSize.zw, uInputClamp.xy, uInputClamp.zw), 0.0);
+}
+float hash3(vec3 p) {
+  vec3 q = fract(p * 0.1031);
+  q = q + vec3(dot(q, q.yzx + vec3(33.33)));
+  return fract((q.x + q.y) * q.z);
+}
+float bayer2(vec2 a) { return a.x * 2.0 + a.y * 3.0 - 4.0 * a.x * a.y; }
+float bayer4(vec2 p) {
+  vec2 q = p - 4.0 * floor(p * 0.25);
+  vec2 lo = q - 2.0 * floor(q * 0.5);
+  return (4.0 * bayer2(lo) + bayer2(floor(q * 0.5)) + 0.5) / 16.0;
+}
 float zoneBump(float x, float c) {
   float t = clamp((x - c + 0.2) / 0.4, 0.0, 1.0);
   float s = sin(3.14159265 * t);
@@ -200,6 +342,20 @@ vec3 hueChroma(float deg) {
 
 const WGSL_HELPERS = `
 const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
+fn tapP(c: vec2<f32>, offPx: vec2<f32>) -> vec4<f32> {
+  return textureSampleLevel(uTexture, uSampler, clamp(c + offPx * gfu.uInputSize.zw, gfu.uInputClamp.xy, gfu.uInputClamp.zw), 0.0);
+}
+fn hash3(p: vec3<f32>) -> f32 {
+  var q = fract(p * 0.1031);
+  q = q + vec3<f32>(dot(q, q.yzx + vec3<f32>(33.33)));
+  return fract((q.x + q.y) * q.z);
+}
+fn bayer2(a: vec2<f32>) -> f32 { return a.x * 2.0 + a.y * 3.0 - 4.0 * a.x * a.y; }
+fn bayer4(p: vec2<f32>) -> f32 {
+  let q = p - 4.0 * floor(p * 0.25);
+  let lo = q - 2.0 * floor(q * 0.5);
+  return (4.0 * bayer2(lo) + bayer2(floor(q * 0.5)) + 0.5) / 16.0;
+}
 fn zoneBump(x: f32, c: f32) -> f32 {
   let t = clamp((x - c + 0.2) / 0.4, 0.0, 1.0);
   let s = sin(3.14159265 * t);
@@ -251,48 +407,76 @@ fn hueChroma(deg: f32) -> vec3<f32> {
 /// The uniform names a kind's filter declares, `u_identity` first: 1 when
 /// every param sits at its neutral value, so the shell passes the source
 /// through bit for bit instead of round-tripping it through the maths.
-export function colorOpUniformNames(kind: string): string[] {
-  return ["u_identity", ...COLOR_OPS[kind]!.params.map((p) => `u_${p}`)];
+export function shaderOpUniformNames(kind: string): string[] {
+  const op = SHADER_OPS[kind]!;
+  return ["u_identity", ...op.params.map((p) => `u_${p}`), ...(op.timed ? ["u_seed", "u_tick"] : [])];
 }
 
-/// Whether `values` leave the picture untouched (see `ColorOpSource.neutral`).
-export function colorOpIsIdentity(kind: string, values: Readonly<Record<string, number>>): boolean {
-  const neutral = COLOR_OPS[kind]!.neutral;
+/// Whether `values` leave the picture untouched (see `ShaderOpSource.neutral`).
+export function shaderOpIsIdentity(kind: string, values: Readonly<Record<string, number>>): boolean {
+  const neutral = SHADER_OPS[kind]!.neutral;
   if (!neutral) return false;
   return Object.entries(neutral).every(([k, v]) => values[k] === v);
 }
 
 /// The subset-to-WGSL rewrite. Only the forms the subset allows are handled;
-/// colorOpSources.test.ts checks that no GLSL-only form survives.
+/// shaderOpSources.test.ts checks that no GLSL-only form survives.
 export function toWgsl(body: string): string {
   return body
-    .replace(/\bvec3\(/g, "vec3<f32>(")
+    .replace(/\bvec([234])\(/g, "vec$1<f32>(")
     .replace(/\bfloat (\w+) =/g, "var $1: f32 =")
-    .replace(/\bvec3 (\w+) =/g, "var $1: vec3<f32> =")
-    .replace(/\bu_(\w+)/g, "colorOpUniforms.u_$1");
+    .replace(/\bvec([234]) (\w+) =/g, "var $2: vec$1<f32> =")
+    .replace(/\bu_(\w+)/g, "shaderOpUniforms.u_$1");
 }
 
-export function colorOpFragGl(kind: string): string {
-  const uniforms = colorOpUniformNames(kind).map((u) => `uniform float ${u};`).join("\n");
+export function shaderOpFragGl(kind: string): string {
+  const op = SHADER_OPS[kind]!;
+  const uniforms = shaderOpUniformNames(kind).map((u) => `uniform float ${u};`).join("\n");
+  const main = op.mode === "premultiplied"
+    ? `  vec4 prem = src;
+${op.body}
+  float pa = clamp(prem.a, 0.0, 1.0);
+  finalColor = vec4(clamp(prem.rgb, vec3(0.0), vec3(pa)), pa);`
+    : `  if (src.a < 0.0001) { finalColor = src; return; }
+  vec3 rgb = clamp(src.rgb / src.a, vec3(0.0), vec3(1.0));
+${op.body}
+  finalColor = vec4(clamp(rgb, vec3(0.0), vec3(1.0)) * src.a, src.a);`;
+  // uInputSize is declared highp to match the vertex stage, which Pixi always
+  // compiles highp; an ES 3.00 linker requires the same precision in both.
   return `#version 300 es
 precision highp float;
 in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
+uniform highp vec4 uInputSize;
+uniform vec4 uInputClamp;
+uniform vec4 uOutputFrame;
 ${uniforms}
 ${GL_HELPERS}
 void main() {
-  vec4 src = textureLod(uTexture, vTextureCoord, 0.0);
-  if (u_identity > 0.5 || src.a < 0.0001) { finalColor = src; return; }
-  vec3 rgb = clamp(src.rgb / src.a, vec3(0.0), vec3(1.0));
-${COLOR_OPS[kind]!.body}
-  finalColor = vec4(clamp(rgb, vec3(0.0), vec3(1.0)) * src.a, src.a);
+  vec2 uv = vTextureCoord;
+  vec4 src = textureLod(uTexture, uv, 0.0);
+  if (u_identity > 0.5) { finalColor = src; return; }
+  vec2 px = uv * uInputSize.xy;
+  vec2 res = uOutputFrame.zw;
+  vec2 fuv = px / max(res, vec2(1.0));
+${main}
 }
 `;
 }
 
-export function colorOpWgsl(kind: string): string {
-  const fields = colorOpUniformNames(kind).map((u) => `  ${u}: f32,`).join("\n");
+export function shaderOpWgsl(kind: string): string {
+  const op = SHADER_OPS[kind]!;
+  const main = op.mode === "premultiplied"
+    ? `  var prem = src;
+${toWgsl(op.body)}
+  let pa = clamp(prem.a, 0.0, 1.0);
+  return vec4<f32>(clamp(prem.rgb, vec3<f32>(0.0), vec3<f32>(pa)), pa);`
+    : `  if (src.a < 0.0001) { return src; }
+  var rgb = clamp(src.rgb / src.a, vec3<f32>(0.0), vec3<f32>(1.0));
+${toWgsl(op.body)}
+  return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * src.a, src.a);`;
+  const fields = shaderOpUniformNames(kind).map((u) => `  ${u}: f32,`).join("\n");
   return `
 struct GlobalFilterUniforms {
   uInputSize: vec4<f32>,
@@ -302,13 +486,13 @@ struct GlobalFilterUniforms {
   uGlobalFrame: vec4<f32>,
   uOutputTexture: vec4<f32>,
 };
-struct ColorOpUniforms {
+struct ShaderOpUniforms {
 ${fields}
 };
 @group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
 @group(0) @binding(1) var uTexture: texture_2d<f32>;
 @group(0) @binding(2) var uSampler: sampler;
-@group(1) @binding(0) var<uniform> colorOpUniforms: ColorOpUniforms;
+@group(1) @binding(0) var<uniform> shaderOpUniforms: ShaderOpUniforms;
 ${WGSL_HELPERS}
 struct VSOutput {
   @builtin(position) position: vec4<f32>,
@@ -325,10 +509,11 @@ fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
 @fragment
 fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
   let src = textureSampleLevel(uTexture, uSampler, uv, 0.0);
-  if (colorOpUniforms.u_identity > 0.5 || src.a < 0.0001) { return src; }
-  var rgb = clamp(src.rgb / src.a, vec3<f32>(0.0), vec3<f32>(1.0));
-${toWgsl(COLOR_OPS[kind]!.body)}
-  return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * src.a, src.a);
+  if (shaderOpUniforms.u_identity > 0.5) { return src; }
+  let px = uv * gfu.uInputSize.xy;
+  let res = gfu.uOutputFrame.zw;
+  let fuv = px / max(res, vec2<f32>(1.0));
+${main}
 }
 `;
 }

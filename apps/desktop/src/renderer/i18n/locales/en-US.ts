@@ -2636,6 +2636,56 @@ const enUS = {
       desc: "Monochrome with a red, green and blue channel mix",
       params: { red: "Red (%)", green: "Green (%)", blue: "Blue (%)" },
     },
+    vignette: {
+      name: "Vignette",
+      desc: "Darken or lighten the frame's edges",
+      params: { amount: "Amount", midpoint: "Midpoint", roundness: "Roundness", feather: "Feather" },
+    },
+    film_grain: {
+      name: "Film grain",
+      desc: "Animated photographic grain, the same on every export",
+      params: { amount: "Amount", size: "Size (px)", roughness: "Roughness" },
+    },
+    glow: {
+      name: "Glow",
+      desc: "Soft light spreading from bright areas",
+      params: { threshold: "Threshold", strength: "Strength", radius: "Radius (px)" },
+    },
+    halation: {
+      name: "Halation",
+      desc: "Red-orange film glow around highlights",
+      params: { threshold: "Threshold", strength: "Strength", radius: "Radius (px)" },
+    },
+    chromatic_aberration: {
+      name: "Chromatic aberration",
+      desc: "Red and blue fringes toward the edges, like a cheap lens",
+      params: { amount: "Amount (px)" },
+    },
+    lens_blur: {
+      name: "Lens blur",
+      desc: "Round, out-of-focus blur",
+      params: { radius: "Radius (px)" },
+    },
+    tilt_shift: {
+      name: "Tilt-shift",
+      desc: "Sharp band with blur above and below, a miniature look",
+      params: { radius: "Radius (px)", center: "Center", width: "Width", feather: "Feather", angle: "Angle" },
+    },
+    pixelate: {
+      name: "Pixelate",
+      desc: "Big square pixels",
+      params: { size: "Size (px)" },
+    },
+    posterize: {
+      name: "Posterize",
+      desc: "Fewer tone steps per channel",
+      params: { levels: "Levels" },
+    },
+    dither: {
+      name: "Dither",
+      desc: "Ordered dither to a few levels, a retro screen look",
+      params: { levels: "Levels", amount: "Amount" },
+    },
   },
   property_panel: {
     // Spatial progress is a scalar track, displayed as a percentage.

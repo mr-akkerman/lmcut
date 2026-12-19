@@ -26,7 +26,7 @@
 // the gradient and so bands the same whether it ran or not: an exact
 // pass-through at amount 0, and the predicted ring around a hard step.
 //
-// The colour-grading kinds (filters/colorOps) each get a phase per condition
+// The colour-grading kinds (filters/shaderOps) each get a phase per condition
 // that compares GPU pixels with their CPU reference on a hue-and-tone strip.
 //
 // And a third condition, `wgsl-webgpu`, which runs the WGSL half of the
@@ -56,8 +56,8 @@ if (!existsSync(ELECTRON_BIN)) {
 }
 
 // The colour-op phases load the product's TS sources; transpile them once here.
-const colorOpsGate = createRequire(import.meta.url)("./colorOps.cjs").prepare();
-process.on("exit", () => colorOpsGate.cleanup());
+const shaderOpsGate = createRequire(import.meta.url)("./shaderOps.cjs").prepare();
+process.on("exit", () => shaderOpsGate.cleanup());
 
 const MAIN = path.join(__dirname, "main.cjs");
 const WGSL_MAIN = path.join(__dirname, "wgsl.cjs");
@@ -262,31 +262,44 @@ if (!wgsl.unavailable) {
   if (!ok) failed = true;
 }
 
-// Colour grading: GPU against the CPU reference. f16 reads the float target,
+// Single-pass shader ops: GPU against the CPU reference. f16 reads the float target,
 // so the bound is two float16 steps near 1 (2 x 2^-11); the 8-bit pool adds
 // its quantisation, amplified by the grade's slope; WebGPU compares in 8-bit
 // units after the rgba8 round trip, so one step covers rounding.
 for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", f16Result, 0.001]]) {
-  for (const kind of colorOpsGate.kinds) {
-    const name = `colorOp:${kind}`;
+  for (const kind of shaderOpsGate.kinds) {
+    const name = `shaderOp:${kind}`;
     const p = result.phases?.[name];
-    const ok = p && !p.error && p.maxDiff <= limit && p.moved > 0.01 && p.alpha === 0.5 && p.glError === 0;
+    // Identity is exact on the f16 path (the shell returns the sample).
+    const identityOk = p && (!p.identity || p.identityMaxDiff <= (label === "f16" ? 0 : limit));
+    // A stepped kind (posterize, dither) flips a whole level where the 8-bit
+    // pool's rounding moves a pixel across a step edge, so on that pool it is
+    // held to "almost every pixel exact" instead of a max.
+    const stepped = label === "default" && shaderOpsGate.stepped.includes(kind);
+    const matchOk = p && (p.statistical
+      ? p.meanDiff <= 0.01 && Math.abs(p.sdGot - p.sdWant) <= 0.01
+      : stepped ? p.offFraction <= 0.03 : p.maxDiff <= limit);
+    const ok = p && !p.error && p.glError === 0 && p.moved > 0.01 && identityOk && matchOk;
     console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} ${name}`, JSON.stringify(p));
     if (!ok) failed = true;
-    // The main phase reads the half-alpha row, this one the opaque row.
-    // Identity is exact on the f16 path (the shell returns the sample).
-    const shell = result.phases?.[`colorOpShell:${kind}`];
-    const shellOk = shell && !shell.error && shell.glError === 0 && shell.opaqueAlpha === 1 && shell.opaqueMaxDiff <= limit
-      && (!shell.identity || shell.identityMaxDiff <= (label === "f16" ? 0 : limit));
-    console.log(`[f16-parity] ${shellOk ? "PASS" : "FAIL"} ${label} colorOpShell:${kind}`, JSON.stringify(shell));
-    if (!shellOk) failed = true;
   }
 }
+// Glow: the default pool hands each filter an 8-bit input, so its limit is one
+// 8-bit step; the f16 pool's is a float16 step near 1.
+for (const [label, result, limit] of [["default", defaultResult, 1 / 255], ["f16", f16Result, 0.001]]) {
+  const p = result.phases?.bloom;
+  const ok = p && !p.error && p.glError === 0 && p.identityMaxDiff <= limit
+    && p.darkened <= limit && p.overAlpha <= limit && p.meanGain > 0.005;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} bloom`, JSON.stringify(p));
+  if (!ok) failed = true;
+}
 if (!wgsl.unavailable) {
-  for (const kind of colorOpsGate.kinds) {
-    const name = `colorOpWgsl:${kind}`;
+  for (const kind of shaderOpsGate.kinds) {
+    const name = `shaderOpWgsl:${kind}`;
     const p = wgsl.phases?.[name];
-    const ok = p && !p.error && p.maxDiff <= 1;
+    const ok = p && !p.error && (p.statistical
+      ? p.meanDiff <= 0.01 && Math.abs(p.sdGot - p.sdWant) <= 0.01
+      : p.maxDiff <= 1);
     console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU ${name}`, JSON.stringify(p));
     if (!ok) failed = true;
   }

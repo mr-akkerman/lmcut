@@ -18,13 +18,22 @@ Motif capture and caching: [`motifs.md`](motifs.md).
 - **Per-layer effects** are Pixi filter chains. Project state holds the
   instances and their keyframeable params; the renderer owns the catalog
   (`effects/effectRegistry.ts`: blur, chroma key, sharpen, brightness,
-  contrast, highlights, saturation, and the colour grades exposure, white
+  contrast, highlights, saturation; the colour grades exposure, white
   balance, lift/gamma/gain, curves, HSL, vibrance, fade, split toning and
-  black & white; chroma key, highlights, sharpen and the grades are shaders
-  authored here). The grades share one filter (`effects/filters/colorOps`):
-  each kind's body is written once in a GLSL subset and its WGSL twin is
-  derived from it; params at their neutral values pass the source through
-  unchanged (black & white has none), and a CPU reference backs the tests and the local f16 gate.
+  black & white; and the stylise and optics kinds vignette, film grain,
+  glow, halation, chromatic aberration, lens blur, tilt-shift, pixelate,
+  posterize and dither). Everything but blur, brightness, contrast and
+  saturation is a shader authored here. The single-pass kinds share one
+  filter (`effects/filters/shaderOps`): each kind's body is written once in a
+  GLSL subset and its WGSL twin is derived from it; params at their neutral
+  values pass the source through unchanged (black & white has none), and a
+  CPU reference backs the tests and the local f16 gate. Spatial kinds read
+  neighbours clamped to the filter's input, and lengths are in the layer's
+  own pixels. Film grain is seeded by the effect id and the layer time, so a
+  frame's grain is the same in preview and every export. Glow and halation
+  are one multi-pass filter (`effects/filters/BloomFilter`): a bright pass,
+  Pixi's blur and an additive tinted composite, padded by the blur so light
+  can spread past the layer's edge.
   `EffectChain` caches filters per layer. See
   [ADR 0027](adr/0027-per-layer-effects-pixi-filter-chains.md).
 - **Crop** is the last filter on a video sprite: after the effect chain,

@@ -12,14 +12,14 @@ import { describe, expect, it, vi } from "vitest";
 import { ChromaKeyFilter } from "./ChromaKeyFilter";
 import { HighlightsFilter } from "./HighlightsFilter";
 import { SharpenFilter } from "./SharpenFilter";
-import { ColorOpFilter } from "./colorOps/ColorOpFilter";
+import { ShaderOpFilter } from "./shaderOps/ShaderOpFilter";
 
 const FILTERS: Array<{ name: string; make: () => Filter; resource: string }> = [
   { name: "ChromaKeyFilter", make: () => new ChromaKeyFilter(), resource: "chromaUniforms" },
   { name: "CropFilter", make: () => new CropFilter({} as Sprite), resource: "cropUniforms" },
   { name: "HighlightsFilter", make: () => new HighlightsFilter(), resource: "highlightsUniforms" },
   { name: "SharpenFilter", make: () => new SharpenFilter(), resource: "sharpenUniforms" },
-  { name: "ColorOpFilter", make: () => new ColorOpFilter("curves", {}), resource: "colorOpUniforms" },
+  { name: "ShaderOpFilter", make: () => new ShaderOpFilter("curves", {}), resource: "shaderOpUniforms" },
 ];
 
 function group(f: Filter, resource: string): UniformGroup {
