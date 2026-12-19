@@ -164,7 +164,7 @@ describe("ExportPanel subtitle file lines", () => {
     const { rerender } = render(<ExportPanel state={job({ captions_error: { code: "no_captions", message: "x" } })} onClose={vi.fn()} />);
     expect(screen.getByRole("status").textContent).toBe("No subtitle file was written: no captions play in the exported range.");
     rerender(<ExportPanel state={job({ captions_error: { code: "no_captions", message: "x", path: "C:/Users/u/Videos/final.srt" } })} onClose={vi.fn()} />);
-    expect(screen.getByRole("status").textContent).toContain("final.srt next to the video is from an earlier export");
+    expect(screen.getByRole("status").textContent).toContain("A file named final.srt is already next to the video");
   });
 
   it("passes any other subtitle failure through with its reason", () => {

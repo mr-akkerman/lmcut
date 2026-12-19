@@ -47,8 +47,21 @@ describe('karaokeWords', () => {
     expect(karaokeWords('東京\nタワー', 1_000_000, timing)).toEqual([{ from: 0, to: 6, start_us: 100_000, end_us: 900_000 }])
   })
 
-  it('lights CJK punctuation with the character before it, never on its own', () => {
+  it('lights CJK punctuation with the character before it, an opening bracket with the one after', () => {
     expect(karaokeWords('字。好', 300_000, null).map((w) => [w.from, w.to])).toEqual([[0, 2], [2, 3]])
+    expect(karaokeWords('字「好」', 300_000, null).map((w) => [w.from, w.to])).toEqual([[0, 1], [1, 4]])
+    expect(karaokeWords('OK。好', 300_000, null).map((w) => [w.from, w.to])).toEqual([[0, 3], [3, 4]])
+    expect(karaokeWords('say "hi" now', 300_000, null).map((w) => [w.from, w.to])).toEqual([[0, 3], [4, 8], [9, 12]])
+  })
+
+  it('drops the recorded timing once a space moved within Latin text', () => {
+    const timing = { version: 1, text: 'the rapist', duration_us: 1_000_000, provenance: 'exact', words: [{ text: 'the', start_us: 0, end_us: 400_000 }, { text: 'rapist', start_us: 400_000, end_us: 1_000_000 }] }
+    expect(karaokeWords('therapist', 1_000_000, timing)).toEqual([{ from: 0, to: 9, start_us: 0, end_us: 1_000_000 }])
+  })
+
+  it('keeps the recorded timing for a repeated word broken by a line', () => {
+    const timing = { version: 1, text: '東京東京', duration_us: 1_000_000, provenance: 'exact', words: [{ text: '東京', start_us: 0, end_us: 500_000 }, { text: '東京', start_us: 500_000, end_us: 1_000_000 }] }
+    expect(karaokeWords('東\n京東京', 1_000_000, timing).map((w) => [w.from, w.to, w.start_us])).toEqual([[0, 3, 0], [3, 5, 500_000]])
   })
 
   it('has no words for empty text or a zero-length layer', () => {

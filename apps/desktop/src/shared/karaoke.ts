@@ -19,7 +19,10 @@ export interface KaraokeWord { from: number; to: number; start_us: number; end_u
 
 const CJK_RE = /[⺀-䶿一-鿿가-힯豈-﫿︰-﹏＀-￯\u{20000}-\u{2FA1F}]/u
 const SPACE_RE = /\s/u
-const PUNCT_RE = /\p{P}/u
+/** Punctuation that closes what precedes it: every kind but opening brackets
+ *  and quotes, which belong to what follows. */
+const CLOSING_RE = /[\p{Pe}\p{Pf}\p{Po}\p{Pd}\p{Pc}]/u
+const OPENING_RE = /[\p{Ps}\p{Pi}]/u
 
 /** Units the estimate lights one at a time: whitespace-separated words, and
  *  each CJK character on its own, since unspaced CJK text has no words to
@@ -27,24 +30,37 @@ const PUNCT_RE = /\p{P}/u
 function wordRanges(content: string): Array<[number, number]> {
   const out: Array<[number, number]> = []
   let start = -1
+  // The pending unit is opening punctuation only, waiting for what it opens.
+  let opening = false
   let i = 0
   for (const ch of content) {
     const end = i + ch.length
-    // Punctuation right after a unit belongs to it ("字。" lights as one), so
-    // a full stop never takes a share of the time or lights alone.
-    if (start < 0 && PUNCT_RE.test(ch) && out.length > 0 && out[out.length - 1]![1] === i) {
+    const closing = CLOSING_RE.test(ch)
+    // Closing punctuation belongs to the unit before it ("字。", "OK。" light
+    // as one), so a full stop never takes a share of the time or lights alone;
+    // opening punctuation belongs to the unit after it ("「好").
+    if (closing && start < 0 && out.length > 0 && out[out.length - 1]![1] === i) {
       out[out.length - 1]![1] = end
-      i = end
-      continue
-    }
-    if (SPACE_RE.test(ch)) {
+    } else if (closing && start >= 0 && !opening && CJK_RE.test(ch)) {
+      out.push([start, end])
+      start = -1
+    } else if (OPENING_RE.test(ch)) {
+      if (start >= 0 && !opening) out.push([start, i])
+      if (start < 0 || !opening) start = i
+      opening = true
+    } else if (SPACE_RE.test(ch)) {
       if (start >= 0) out.push([start, i])
       start = -1
+      opening = false
     } else if (CJK_RE.test(ch)) {
-      if (start >= 0) out.push([start, i])
-      out.push([i, end])
+      if (start >= 0 && !opening) out.push([start, i])
+      out.push([opening ? start : i, end])
       start = -1
-    } else if (start < 0) start = i
+      opening = false
+    } else {
+      if (start < 0) start = i
+      opening = false
+    }
     i = end
   }
   if (start >= 0) out.push([start, content.length])
@@ -65,9 +81,7 @@ export function karaokeWords(content: string, durationUs: number, timing: unknow
 export function recordedWords(content: string, durationUs: number, timing: unknown): KaraokeWord[] | null {
   const t = readCaptionTiming(timing)
   if (!t || t.provenance === 'none' || t.words.length === 0 || t.duration_us !== durationUs) return null
-  // Whitespace aside entirely: resegmenting lays line breaks, inside unspaced
-  // words too, and every recorded word must still be found in order below.
-  if (t.text.replace(/\s+/gu, '') !== content.replace(/\s+/gu, '')) return null
+  if (sameText(t.text) !== sameText(content)) return null
   const out: KaraokeWord[] = []
   let cursor = 0
   for (const w of t.words) {
@@ -79,17 +93,24 @@ export function recordedWords(content: string, durationUs: number, timing: unkno
   return out
 }
 
-/** `[from, to)` of `word` in `content` at or after `cursor`. A line break
- *  laid inside an unspaced word (resegmented CJK) still finds it: whitespace
- *  in the content between the word's characters is skipped. */
+/** Text as the timing rule compares it (docs/captions.md § Text correction):
+ *  runs of whitespace as one space, and whitespace between two CJK characters
+ *  dropped, since resegmenting may break a line inside an unspaced word. A
+ *  space moved within Latin text still counts as a change. */
+function sameText(s: string): string {
+  return s.replace(/\s+/gu, ' ').trim().replace(/(?<=[⺀-䶿一-鿿가-힯豈-﫿︰-﹏＀-￯\u{20000}-\u{2FA1F}]) (?=[⺀-䶿一-鿿가-힯豈-﫿︰-﹏＀-￯\u{20000}-\u{2FA1F}])/gu, '')
+}
+
+/** `[from, to)` of `word` in `content`, the first at or after `cursor`.
+ *  Whitespace in the content between two CJK characters of the word is
+ *  skipped, so a line break laid inside an unspaced word still finds it. */
 function findWord(content: string, word: string, cursor: number): [number, number] | null {
-  const exact = content.indexOf(word, cursor)
-  if (exact >= 0) return [exact, exact + word.length]
   if (word === '') return null
   for (let from = content.indexOf(word[0]!, cursor); from >= 0; from = content.indexOf(word[0]!, from + 1)) {
     let i = from, j = 0
     while (i < content.length && j < word.length) {
-      if (content[i] === word[j]) { i++; j++ } else if (j > 0 && SPACE_RE.test(content[i]!)) i++
+      if (content[i] === word[j]) { i++; j++ }
+      else if (j > 0 && SPACE_RE.test(content[i]!) && CJK_RE.test(word[j - 1]!) && CJK_RE.test(word[j]!)) i++
       else break
     }
     if (j === word.length) return [from, i]
