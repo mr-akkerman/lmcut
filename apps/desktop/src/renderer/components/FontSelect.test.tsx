@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FontSelect } from "./FontSelect";
 import { DEFAULT_CAPTION_FONT_FAMILY } from "../../shared/fonts";
@@ -29,7 +29,11 @@ describe("FontSelect", () => {
     await screen.findByRole("option", { name: "Lobster" });
     fireEvent.keyDown(screen.getByPlaceholderText("fonts.search"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByPlaceholderText("fonts.search")).toBeNull());
-    await new Promise((done) => setTimeout(done, 10));
+    // Base UI learns the closed list's labels on a zero-delay timer after
+    // closing; run it rather than wait for it.
+    vi.useFakeTimers();
+    act(() => { vi.runOnlyPendingTimers(); });
+    vi.useRealTimers();
     screen.getByRole("combobox").focus();
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "L" });
     const search = await screen.findByPlaceholderText("fonts.search");
