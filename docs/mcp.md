@@ -436,6 +436,11 @@ One line per tool with a near neighbour: why both exist (convention 6).
   a model's description of what is in the shots.
 - `compare_frames` vs `render_frames`: two source frames compared by numbers vs
   the composed output as JPEGs.
+- `analyze_look` vs `analyze_clip`: what one frame or region looks like (tone,
+  colour, palette) vs where shots change and which spans are dark, soft or
+  frozen.
+- `analyze_look` vs `render_frames`: a look as numbers vs as pictures; both
+  draw the timeline the same way.
 - `render_frames` vs `preview_motif`: the timeline as export renders it vs one
   Motif's own canvas at its own times.
 - `render_frames` vs `check_composition`: pixels to look at vs findings from
@@ -519,6 +524,28 @@ One line per tool with a near neighbour: why both exist (convention 6).
   the pHash.
 - `describe_clip`, `transcribe_clip`, `extract_clip_audio` — see *Speech* and
   *Video understanding*.
+- `analyze_look { t_us | layer_ids | media_id + src_us?, rect?, without? }` —
+  the numbers of a look, for matching a reference, judging a grade or naming
+  a style. Timeline frames (`t_us` 1–24, or `layer_ids` sampled as
+  `render_frames` samples them, ≤ 24) are drawn by the `render_frames`
+  pipeline at 640 px (wider for a `rect`, so the region keeps about 640 px
+  across), with its refusals; `without: ["effects"]` measures the ungraded
+  picture. `media_id` reads one source frame (`media://{id}/frame/{src_us}`,
+  default 0), a reference still included, with nothing rendered. `rect` is a
+  normalised region `{ x, y, w, h }` (0..1 from the top left, inside the
+  frame): the "selected part of the frame". Each frame answers `luma`
+  (p1/p5/p50/p95/p99 of Rec. 709 luma on display values 0..1 and the percent
+  clipped at ≤ 2/255 or ≥ 253/255), `zones` (mean display RGB 0..255 and
+  share in shadows, midtones, highlights: luma thirds), `white_balance`
+  (`temperature`, `tint`: the `white_balance` effect setting that neutralises
+  the cast, measured on near-neutral pixels, or the whole frame when under
+  2 % are; `cast` warm/cool/neutral; clamped to the effect's ±100),
+  `saturation` (HSV, mean and p95), `contrast_rms` (luma standard deviation),
+  `palette` (up to five colours, k-means in CIELAB, deterministic, with
+  shares), `noise_sigma` (Immerkær, 8-bit steps; frames arrive as JPEG, so
+  compare within one source) and `sharpness` (mean Sobel magnitude of luma,
+  0..1). Several frames add `summary`: each scalar's `mean`, `min`, `max`.
+  Pure functions in `shared/look/analyze.ts`. Read-only.
 
 ### Edit tools
 
@@ -1241,7 +1268,15 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
 - `render_frames` — read-only JPEGs of the root through the export pipeline
   (same decode, Motif frames and compositor), at timeline `t_us` (1–24) or sampled
   over `layer_ids` (settled, middle, exit, after each cut and shot change;
-  ≤ 24); a labelled contact sheet by default. Refused while an export runs or
+  ≤ 24); a labelled contact sheet by default. `compare: { layer_id, without:
+  "effects" | [effect ids] }` draws each time twice, "before" with that
+  layer's enabled effects (or the listed ids, which must be its own) switched
+  off for the call only, then "after" as the project stands; the sheet lays
+  each pair side by side (two columns), frames carry `variant`, the answer
+  echoes `compare { layer_id, effect_ids }`, at most 12 times, and without
+  times it samples that layer. `compare` and `without` do not combine.
+  `rect` (as `analyze_look`'s) crops every frame to the region, rendered wide
+  enough (≤ 1920 px) that the crop keeps the asked `width`. Refused while an export runs or
   before the editor has announced the project. The preview yields its decoders
   for the call, as it does for an export, and says who holds them in place of
   its picture ("An agent is viewing" / "Exporting"); playback pauses and

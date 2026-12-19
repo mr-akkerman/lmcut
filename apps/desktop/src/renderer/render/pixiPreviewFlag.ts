@@ -67,5 +67,7 @@ export interface PixiPreviewHandle {
     /// false ⇒ caption-role tracks are left out of the drawn project
     /// (`ExportSettings.burnCaptions`). Absent ⇒ drawn.
     burnCaptions?: boolean;
+    /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
+    disabledEffectIds?: ReadonlySet<string>;
   }): Promise<PixiExportResult>;
 }

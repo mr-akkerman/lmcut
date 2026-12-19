@@ -16,7 +16,7 @@ import { CaptionWalkTooLarge, cuesInRange, playedCaptions } from './state/played
 export interface StillsResult {
   /** Without `sheet`, each frame's JPEG; with it, the times and sizes only.
    *  `omitted`: what `without` skipped on this frame (it held effects). */
-  frames: Array<{ t_us: number; width: number; height: number; jpeg?: Uint8Array; omitted?: string[] }>;
+  frames: Array<{ t_us: number; width: number; height: number; jpeg?: Uint8Array; omitted?: string[]; variant?: 'before' | 'after' }>;
   sheet?: { width: number; height: number; jpeg: Uint8Array };
 }
 
@@ -115,15 +115,17 @@ export class ExportJobs {
    *  in the app window and handed back as JPEGs (one contact sheet with
    *  `sheet`). Never alongside an export; the renderer must have announced the
    *  open project's session. `without: ['effects']` draws them with effects
-   *  skipped; export has no such switch. */
-  async renderStills(req: { times_us: number[]; width: number; sheet: boolean; without?: ['effects'] }): Promise<StillsResult> {
+   *  skipped; export has no such switch. `compare_effect_ids` renders each
+   *  time twice ("before" with those effects off, then "after"); `rect`
+   *  crops every frame to a normalised region at `width`. */
+  async renderStills(req: { times_us: number[]; width: number; sheet: boolean; without?: ['effects']; compare_effect_ids?: string[]; rect?: { x: number; y: number; w: number; h: number } }): Promise<StillsResult> {
     const h = this.host();
     if (this.active) throw new ExportJobError('export_active', 'An export is running; render frames after it finishes');
     if (!this.ready || this.ready.session !== this.session(h)) throw new ExportJobError('renderer_unavailable', 'The app window is not ready to render this project yet; retry in a moment');
     const settings = await this.savedSettings(h);
     const id = randomUUID(), token = this.ready.token;
     // The renderer stops at the same deadline: its admission waits have none.
-    const timeout_ms = 60_000 + 20_000 * req.times_us.length;
+    const timeout_ms = 60_000 + 20_000 * req.times_us.length * (req.compare_effect_ids ? 2 : 1);
     return new Promise<StillsResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.stills.delete(id);

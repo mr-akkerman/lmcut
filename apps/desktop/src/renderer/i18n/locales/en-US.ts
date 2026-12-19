@@ -1526,6 +1526,7 @@ const enUS = {
     "create_tacks": "Add tacks",
     "check_composition": "Check the edit",
     "render_frames": "Look at frames",
+    "analyze_look": "Measure the look",
     "update_tack": "Update tack",
     "delete_tacks": "Remove tacks",
     "update_brief": "Answer brief",

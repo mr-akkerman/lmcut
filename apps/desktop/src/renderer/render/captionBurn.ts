@@ -12,3 +12,16 @@ export function withoutCaptionTracks(summary: ProjectSummary): ProjectSummary {
       [id, { ...comp, tracks: comp.tracks.filter((t) => t.role !== "caption") }])),
   };
 }
+
+/// `render_frames { compare }`'s "before": the same project with the named
+/// effects switched off, as the effect's own enabled toggle would, so the pair
+/// differs in those effects only. Nothing is written to the project.
+export function withEffectsDisabled(summary: ProjectSummary, ids: ReadonlySet<string>): ProjectSummary {
+  if (!ids.size) return summary;
+  return {
+    ...summary,
+    compositions: Object.fromEntries(Object.entries(summary.compositions).map(([id, comp]) =>
+      [id, { ...comp, tracks: comp.tracks.map((t) => ({ ...t, layers: t.layers.map((l) =>
+        (l.effects.some((e) => ids.has(e.id)) ? { ...l, effects: l.effects.map((e) => (ids.has(e.id) ? { ...e, enabled: false } : e)) } : l)) })) }])),
+  };
+}

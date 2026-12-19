@@ -1,4 +1,5 @@
 import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, unknownExportArguments } from "./exportTools";
+import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { describeFault } from "./faultText";
 import { beatSamples } from "./frameSamples";
 import { runExportPresetTool } from './exportPresetTools';
@@ -480,6 +481,7 @@ async function dispatchTool(
     const jobs = tsHost?.exportJobs;
     if (!jobs) throw new ExportJobError('export_unavailable', 'Export jobs are unavailable');
     if (name === 'render_frames') return await renderFrames(backend, getTsHost, tsHost!, jobs, args);
+    if (name === 'analyze_look') { const record = await analyzeLookTool(backend, getTsHost, tsHost!, jobs, args); return { content: [{ type: 'text', text: JSON.stringify(record) }], structuredContent: record } as ServerResult; }
     for (const field of ['job_id','filename']) if (args[field] !== undefined && (typeof args[field] !== 'string' || !args[field])) throw new ExportJobError('invalid_params',`${field} must be a nonempty string`);
     if (['cancel_export','retry_export'].includes(name) && typeof args.job_id !== 'string') throw new ExportJobError('invalid_params','job_id is required');
     const result = name === 'get_export_options' ? await jobs.options(args.preset_id) as Record<string,unknown>
@@ -991,18 +993,9 @@ function openCommitWindow(actor: ActorHandle): McpCommitWindow {
  *  `t_us` is truncated because the resource path parses an integer; a
  *  fractional microsecond would be refused as a malformed URI rather than
  *  rounded. */
-/** `render_frames`: export-path stills of the root, at given times or sampled
- *  over beats' spans (`frameSamples.ts`), as images plus what each shows. */
-async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']>, args: Record<string, unknown>): Promise<ServerResult> {
-  const times = args.t_us, ids = args.layer_ids
-  if ((times === undefined) === (ids === undefined)) throw new ExportJobError('invalid_params', 'Pass exactly one of t_us or layer_ids')
-  const width = args.width === undefined ? 640 : args.width
-  if (!Number.isInteger(width) || (width as number) < 160 || (width as number) > 1920) throw new ExportJobError('invalid_params', 'width must be an integer from 160 to 1920')
-  const sheet = args.sheet === undefined ? true : args.sheet
-  if (typeof sheet !== 'boolean') throw new ExportJobError('invalid_params', 'sheet must be a boolean')
-  const without = args.without
-  if (without !== undefined && (!Array.isArray(without) || without.length !== 1 || without[0] !== 'effects')) throw new ExportJobError('invalid_params', 'without must be ["effects"]: effects are the one thing render_frames can skip')
-  let samples: Array<{ t_us: number; layer_id?: string; why?: string }>
+/** Where `render_frames` and `analyze_look` look on the timeline: given
+ *  times, or beats sampled over their spans (`frameSamples.ts`). */
+async function timelineSamples(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, times: unknown, ids: unknown, maxTimes: number): Promise<Array<{ t_us: number; layer_id?: string; why?: string }>> {
   if (ids !== undefined) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 12 || ids.some((x) => typeof x !== 'string' || !x)) throw new ExportJobError('invalid_params', 'layer_ids must be 1 to 12 layer ids')
     const snap = tsHost.actor.snapshot()
@@ -1014,21 +1007,134 @@ async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | nul
       const text = (res as { contents?: Array<{ text?: string }> } | null)?.contents?.[0]?.text
       try { shots.set(m, text ? (JSON.parse(text) as { shots?: Array<{ src_start_us: number }> }).shots?.map((s) => s.src_start_us) ?? null : null) } catch { shots.set(m, null) }
     }
+    let samples: Array<{ t_us: number; layer_id?: string; why?: string }>
     try { samples = beatSamples(snap, ids as string[], (m) => shots.get(m) ?? null) } catch (e) { throw new ExportJobError('invalid_params', (e as Error).message) }
-  } else {
-    if (!Array.isArray(times) || !times.length || times.length > 24 || times.some((t) => !Number.isInteger(t) || (t as number) < 0)) throw new ExportJobError('invalid_params', 't_us must be 1 to 24 non-negative integers')
-    samples = (times as number[]).map((t_us) => ({ t_us }))
+    return samples.slice(0, maxTimes)
   }
-  const r = await jobs.renderStills({ times_us: samples.map((s) => s.t_us), width: width as number, sheet, ...(without ? { without: ['effects'] as ['effects'] } : {}) })
+  if (!Array.isArray(times) || !times.length || times.length > maxTimes || times.some((t) => !Number.isInteger(t) || (t as number) < 0)) throw new ExportJobError('invalid_params', `t_us must be 1 to ${maxTimes} non-negative integers`)
+  return (times as number[]).map((t_us) => ({ t_us }))
+}
+
+function parseWithout(without: unknown, tool: string): ['effects'] | undefined {
+  if (without !== undefined && (!Array.isArray(without) || without.length !== 1 || without[0] !== 'effects')) throw new ExportJobError('invalid_params', `without must be ["effects"]: effects are the one thing ${tool} can skip`)
+  return without === undefined ? undefined : ['effects']
+}
+
+function parseRect(rect: unknown): NormRect | undefined {
+  if (rect === undefined) return undefined
+  if (!isNormRect(rect)) throw new ExportJobError('invalid_params', 'rect must be { x, y, w, h } in 0..1 with w, h > 0, inside the frame (x + w <= 1, y + h <= 1)')
+  const { x, y, w, h } = rect
+  return { x, y, w, h }
+}
+
+/** `render_frames { compare }`: the effect ids the "before" side switches
+ *  off: every enabled effect on the layer, or the listed ones (which must be
+ *  the layer's own). */
+function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: string; effect_ids: string[] } {
+  const c = compare as { layer_id?: unknown; without?: unknown } | null
+  if (!c || typeof c !== 'object' || typeof c.layer_id !== 'string' || !c.layer_id) throw new ExportJobError('invalid_params', 'compare must be { layer_id, without: "effects" | [effect ids] }')
+  const snap = tsHost.actor.snapshot()
+  const layer = Object.values(snap.compositions).flatMap((comp) => comp.tracks.flatMap((t) => t.layers)).find((l) => l.id === c.layer_id)
+  if (!layer) throw new ExportJobError('invalid_params', `compare.layer_id ${c.layer_id} is not a layer of this project; read project://tracks for ids`)
+  if (c.without === 'effects') {
+    const ids = layer.effects.filter((e) => e.enabled).map((e) => e.id)
+    if (!ids.length) throw new ExportJobError('invalid_params', `layer ${layer.id} has no enabled effects to compare`)
+    return { layer_id: layer.id, effect_ids: ids }
+  }
+  if (!Array.isArray(c.without) || !c.without.length || c.without.some((x) => typeof x !== 'string')) throw new ExportJobError('invalid_params', 'compare.without must be "effects" or a nonempty list of effect ids')
+  const own = new Set(layer.effects.map((e) => e.id))
+  const foreign = (c.without as string[]).filter((id) => !own.has(id))
+  if (foreign.length) throw new ExportJobError('invalid_params', `compare.without names effects that are not on layer ${layer.id}: ${foreign.join(', ')}`)
+  return { layer_id: layer.id, effect_ids: [...new Set(c.without as string[])] }
+}
+
+/** `render_frames`: export-path stills of the root, at given times or sampled
+ *  over beats' spans (`frameSamples.ts`), as images plus what each shows. */
+async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']>, args: Record<string, unknown>): Promise<ServerResult> {
+  const compare = args.compare === undefined ? undefined : compareEffectIds(tsHost, args.compare)
+  // A compare with no times samples its own layer's span.
+  const times = args.t_us, ids = args.layer_ids === undefined && times === undefined && compare ? [compare.layer_id] : args.layer_ids
+  if ((times === undefined) === (ids === undefined)) throw new ExportJobError('invalid_params', 'Pass exactly one of t_us or layer_ids')
+  const width = args.width === undefined ? 640 : args.width
+  if (!Number.isInteger(width) || (width as number) < 160 || (width as number) > 1920) throw new ExportJobError('invalid_params', 'width must be an integer from 160 to 1920')
+  const sheet = args.sheet === undefined ? true : args.sheet
+  if (typeof sheet !== 'boolean') throw new ExportJobError('invalid_params', 'sheet must be a boolean')
+  const without = parseWithout(args.without, 'render_frames')
+  if (without && compare) throw new ExportJobError('invalid_params', 'compare already draws a side without effects; drop without')
+  const rect = parseRect(args.rect)
+  // A compare draws two frames a time; the sheet still holds 24.
+  const samples = await timelineSamples(backend, getTsHost, tsHost, times, ids, compare ? 12 : 24)
+  const r = await jobs.renderStills({
+    times_us: samples.map((s) => s.t_us), width: width as number, sheet,
+    ...(without ? { without } : {}), ...(compare ? { compare_effect_ids: compare.effect_ids } : {}), ...(rect ? { rect } : {}),
+  })
   const near = (t: number) => samples.reduce((best, s) => (Math.abs(s.t_us - t) < Math.abs(best.t_us - t) ? s : best), samples[0]!)
-  const frames = r.frames.map((f) => { const s = near(f.t_us); return { t_us: f.t_us, ...(s.layer_id ? { layer_id: s.layer_id, why: s.why } : {}) } })
+  const frames = r.frames.map((f) => { const s = near(f.t_us); return { t_us: f.t_us, ...(f.variant ? { variant: f.variant } : {}), ...(s.layer_id ? { layer_id: s.layer_id, why: s.why } : {}) } })
   const b64 = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.byteLength).toString('base64')
   const images = r.sheet ? [{ type: 'image', data: b64(r.sheet.jpeg), mimeType: 'image/jpeg' }] : r.frames.map((f) => ({ type: 'image', data: b64(f.jpeg!), mimeType: 'image/jpeg' }))
   // With `without`, `omitted` always answers: what was skipped on some frame
   // (each one labelled on the sheet), or [] when none held it.
   const omitted = without ? [...new Set(r.frames.flatMap((f) => f.omitted ?? []))] : undefined
-  const record = { frames, ...(omitted ? { omitted } : {}), ...(r.sheet ? { sheet: { width: r.sheet.width, height: r.sheet.height, columns: Math.min(4, frames.length) } } : {}) }
+  const record = {
+    frames, ...(omitted ? { omitted } : {}),
+    ...(compare ? { compare: { layer_id: compare.layer_id, effect_ids: compare.effect_ids } } : {}),
+    ...(rect ? { rect } : {}),
+    ...(r.sheet ? { sheet: { width: r.sheet.width, height: r.sheet.height, columns: Math.min(compare ? 2 : 4, frames.length) } } : {}),
+  }
   return { content: [...images, { type: 'text', text: JSON.stringify(record) }] } as unknown as ServerResult
+}
+
+/** A JPEG as 8-bit RGBA, through Electron's image decoder (Skia's native
+ *  order is BGRA on every platform the app ships on). */
+export type JpegDecoder = (jpeg: Uint8Array) => Promise<RgbaImage>
+const decodeJpeg: JpegDecoder = async (jpeg) => {
+  const { nativeImage } = await import('electron')
+  const img = nativeImage.createFromBuffer(Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength))
+  if (img.isEmpty()) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
+  const { width, height } = img.getSize()
+  const bgra = img.toBitmap()
+  const data = new Uint8Array(width * height * 4)
+  for (let i = 0; i < data.length; i += 4) { data[i] = bgra[i + 2]!; data[i + 1] = bgra[i + 1]!; data[i + 2] = bgra[i]!; data[i + 3] = bgra[i + 3]! }
+  return { width, height, data }
+}
+
+/** `analyze_look`: the numbers of a look (tone, zones, white balance,
+ *  saturation, contrast, palette, noise, sharpness) on timeline frames drawn
+ *  by the `render_frames` pipeline, or on one source frame (a reference
+ *  still included), over `rect` when given. Read-only. */
+export async function analyzeLookTool(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']> | undefined, args: Record<string, unknown>, decode: JpegDecoder = decodeJpeg): Promise<Record<string, unknown>> {
+  const rect = parseRect(args.rect)
+  const media = args.media_id
+  if (media !== undefined) {
+    if (args.t_us !== undefined || args.layer_ids !== undefined || args.without !== undefined) throw new ExportJobError('invalid_params', 'media_id reads a source frame: pass src_us with it, not t_us, layer_ids or without')
+    if (typeof media !== 'string' || !media) throw new ExportJobError('invalid_params', 'media_id must be a media id from project://media')
+    const src = args.src_us === undefined ? 0 : args.src_us
+    if (!Number.isInteger(src) || (src as number) < 0) throw new ExportJobError('invalid_params', 'src_us must be a non-negative integer')
+    let blob: string | undefined
+    try {
+      const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src as number}`)
+      blob = (res as { contents?: Array<{ blob?: string }> }).contents?.[0]?.blob
+    } catch (e) { throw new ExportJobError('invalid_params', `media ${media} has no frame at ${src as number} µs: ${(e as Error).message}`) }
+    if (typeof blob !== 'string') throw new ExportJobError('invalid_params', `media ${media} returned no frame at ${src as number} µs`)
+    const stats = analyzeLook(await decode(new Uint8Array(Buffer.from(blob, 'base64'))), rect)
+    return { frames: [{ media_id: media, src_us: src, ...stats }], ...(rect ? { rect } : {}) }
+  }
+  if (args.src_us !== undefined) throw new ExportJobError('invalid_params', 'src_us needs media_id')
+  if (!jobs) throw new ExportJobError('export_unavailable', 'Frame rendering is unavailable')
+  const times = args.t_us, ids = args.layer_ids
+  if ((times === undefined) === (ids === undefined)) throw new ExportJobError('invalid_params', 'Pass exactly one of t_us, layer_ids or media_id')
+  const without = parseWithout(args.without, 'analyze_look')
+  const samples = await timelineSamples(backend, getTsHost, tsHost, times, ids, 24)
+  // A region is analysed at a resolution where it keeps ~640 px across.
+  const width = rect ? Math.min(1920, Math.ceil(640 / rect.w)) : 640
+  const r = await jobs.renderStills({ times_us: samples.map((s) => s.t_us), width, sheet: false, ...(without ? { without } : {}) })
+  const near = (t: number) => samples.reduce((best, s) => (Math.abs(s.t_us - t) < Math.abs(best.t_us - t) ? s : best), samples[0]!)
+  const frames: Array<Record<string, unknown> & LookStats> = []
+  for (const f of r.frames) {
+    const s = near(f.t_us)
+    frames.push({ t_us: f.t_us, ...(s.layer_id ? { layer_id: s.layer_id, why: s.why } : {}), ...(f.omitted ? { omitted: f.omitted } : {}), ...analyzeLook(await decode(f.jpeg!), rect) })
+  }
+  return { frames, ...(frames.length > 1 ? { summary: summarizeLooks(frames) } : {}), ...(rect ? { rect } : {}) }
 }
 
 export async function readMediaFrameDataUrl(

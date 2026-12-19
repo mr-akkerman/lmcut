@@ -1288,6 +1288,7 @@ const ruRU: RussianResources<Resources> = {
       "create_tacks": "Добавить пометки",
       "check_composition": "Проверить монтаж",
       "render_frames": "Посмотреть кадры",
+      "analyze_look": "Измерить вид",
       "update_tack": "Изменить пометку",
       "delete_tacks": "Удалить пометки",
       "update_brief": "Ответить по задаче",

@@ -284,10 +284,12 @@ export function createExportRunner(deps: {
   /// alongside an export, and invisible to the export panel. `without:
   /// ["effects"]` composites with clip effects skipped (the preview's
   /// effects-off mode) and marks each frame that held one `omitted`.
+  /// `compare_effect_ids` renders each time twice, "before" with those effects
+  /// switched off and "after" as the project stands, in that order.
   async function runStills(
-    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[] },
+    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[]; compare_effect_ids?: readonly string[] },
     signal: AbortSignal,
-  ): Promise<Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[] }>> {
+  ): Promise<Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[]; variant?: "before" | "after" }>> {
     if (runningRef.current || pendingFinalization.current) throw new Error("an export is running; render frames after it finishes");
     runningRef.current = true;
     const restorePreview = previewRef.current?.suspendForExport("agent");
@@ -312,8 +314,12 @@ export function createExportRunner(deps: {
       const omittedAt = new Set(effects ? [] : times.filter((t) => drawNeeds(summary, summary.root_id, t, t + frameUs).has("effects")));
       const gate = await videoGate(summary, times[0]!, times.at(-1)! + frameUs, request.settings, cap, signal, () => { });
       if (!gate.ok) throw new Error(gate.detail ?? "render cancelled");
-      const out: Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[] }> = [];
-      for (const t of times) {
+      const out: Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[]; variant?: "before" | "after" }> = [];
+      const compared = request.compare_effect_ids ? new Set(request.compare_effect_ids) : null;
+      const passes: Array<{ variant?: "before" | "after"; disabled?: ReadonlySet<string> }> = compared
+        ? [{ variant: "before", disabled: compared }, { variant: "after" }]
+        : [{}];
+      for (const t of times) for (const pass of passes) {
         if (signal.aborted) throw new Error("render cancelled");
         const range = { startUs: t, endUs: t + frameUs };
         const plans = await prepareExportResourcePlans({
@@ -337,9 +343,14 @@ export function createExportRunner(deps: {
             decodeRouting: gate.decodeRouting,
             stills: effects ? { width: request.width } : { width: request.width, effects: false },
             onStill: (s) => { if (!got) got = { width: s.width, height: s.height, jpeg: s.jpeg }; },
+            ...(pass.disabled ? { disabledEffectIds: pass.disabled } : {}),
           });
           if (!got) throw new Error(`no frame rendered at ${t} µs`);
-          out.push({ t_us: t, ...(got as { width: number; height: number; jpeg: ArrayBuffer }), ...(omittedAt.has(t) ? { omitted: ["effects" as const] } : {}) });
+          out.push({
+            t_us: t, ...(got as { width: number; height: number; jpeg: ArrayBuffer }),
+            ...(omittedAt.has(t) ? { omitted: ["effects" as const] } : {}),
+            ...(pass.variant ? { variant: pass.variant } : {}),
+          });
         } finally {
           reservation.release();
         }

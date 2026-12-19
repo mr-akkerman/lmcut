@@ -92,7 +92,7 @@ import {
   setPixiPresentationVisible,
 } from "./previewPresentation";
 import type { PreviewFrameCapture } from "../testhook/e2eHook";
-import { withoutCaptionTracks } from "./captionBurn";
+import { withEffectsDisabled, withoutCaptionTracks } from "./captionBurn";
 
 interface Props {
   // Explicit `| undefined` (not just `?`) so PreviewSurface can pass its own
@@ -1039,6 +1039,8 @@ async function handlePixiExport(
     onStill?: import("./worker/runExport").RunExportInit["onStill"];
     decodeRouting?: ExportDecodeRouting;
     burnCaptions?: boolean;
+    /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
+    disabledEffectIds?: ReadonlySet<string>;
   },
 ): Promise<PixiExportResult> {
   const store = useProjectStore.getState();
@@ -1047,7 +1049,7 @@ async function handlePixiExport(
     throw new Error("No project loaded");
   }
   const result = await runExport({
-    summary: opts.burnCaptions === false ? withoutCaptionTracks(summary) : summary,
+    summary: withEffectsDisabled(opts.burnCaptions === false ? withoutCaptionTracks(summary) : summary, opts.disabledEffectIds ?? new Set()),
     mediaById: store.mediaById,
     writeChunk: opts.writeChunk,
     finalizationToken: opts.finalizationToken,

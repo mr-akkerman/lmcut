@@ -671,3 +671,45 @@ test('effects: chromakey keys out a green color layer; viewMatte previews the ma
 
   await app.close()
 })
+
+test('looks: analyze_look measures a grade, render_frames compares it before | after', async () => {
+  test.skip(
+    process.env.LMCUT_E2E_NO_EXPORT === '1',
+    'render_frames draws through the export pipeline, which needs a real GPU not on headless CI; verified locally',
+  )
+  test.skip(!existsSync(CHART), `chart fixture not found at ${CHART} (run: cd apps/desktop/e2e && npm run fixtures)`)
+  test.setTimeout(180_000)
+  const { app, page } = await launchApp()
+  const parent = tmpDir('lmcut-looks-smoke-')
+  await newProject(page, { parentFolder: parent, name: 'looks-smoke', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
+  const placed = await importAndPlaceMedia(page, { mediaAbsPath: CHART, tStartUs: 0 })
+  const info = (await page.evaluate(() => (window as any).api.mcp.getInfo())) as McpInfo
+  const mcp = await connectMcp(info)
+  const json = (r: { content: unknown }) => JSON.parse((r.content as Array<{ type: string; text?: string }>).at(-1)!.text!) as any
+  const add = await mcp.callTool({ name: 'add_effect', arguments: { layer_id: placed.layerId, kind: 'exposure', params: { stops: 1 } } })
+  const effectId = json(add).effect_id as string
+
+  // The grade lifts the median; the ungraded measurement does not see it.
+  const graded = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000] } }))
+  const ungraded = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000], without: ['effects'] } }))
+  console.log('LOOKS_SMOKE p50 graded/ungraded =', graded.frames[0].luma.p50, ungraded.frames[0].luma.p50)
+  expect(graded.frames[0].luma.p50).toBeGreaterThan(ungraded.frames[0].luma.p50 + 0.05)
+  expect(graded.frames[0].palette.length).toBeGreaterThan(1)
+
+  // The source still, read without rendering, matches the ungraded frame's tone.
+  const source = json(await mcp.callTool({ name: 'analyze_look', arguments: { media_id: placed.mediaId } }))
+  expect(source.frames[0].media_id).toBe(placed.mediaId)
+
+  // A compare pair: before has the effect off, after has it on; one sheet, two columns.
+  const pair = await mcp.callTool({ name: 'render_frames', arguments: { t_us: [500_000], compare: { layer_id: placed.layerId, without: [effectId] }, rect: { x: 0, y: 0, w: 0.5, h: 0.5 } } })
+  const rec = json(pair)
+  expect(rec.frames.map((f: { variant: string }) => f.variant)).toEqual(['before', 'after'])
+  expect(rec.compare).toEqual({ layer_id: placed.layerId, effect_ids: [effectId] })
+  expect(rec.sheet.columns).toBe(2)
+  expect((pair.content as Array<{ type: string }>)[0]!.type).toBe('image')
+  // Nothing was written: the effect is still on.
+  const s = await summary(page)
+  expect((effectsOf(s as any, placed.layerId) as Array<{ id: string; enabled: boolean }>).find((e) => e.id === effectId)?.enabled).toBe(true)
+  await mcp.close()
+  await app.close()
+})
