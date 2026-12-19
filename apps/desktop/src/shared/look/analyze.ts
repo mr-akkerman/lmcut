@@ -72,7 +72,7 @@ export function isNormRect(v: unknown): v is NormRect {
   const ok = (k: string) => typeof r[k] === "number" && Number.isFinite(r[k]);
   if (!ok("x") || !ok("y") || !ok("w") || !ok("h")) return false;
   const { x, y, w, h } = r as unknown as NormRect;
-  return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 + 1e-9 && y + h <= 1 + 1e-9;
+  return x >= 0 && y >= 0 && x < 1 && y < 1 && w > 0 && h > 0 && x + w <= 1 + 1e-9 && y + h <= 1 + 1e-9;
 }
 
 function percentile(sorted: Float64Array, p: number): number {
@@ -133,6 +133,7 @@ function palette(samples: Array<{ lab: [number, number, number]; rgb: [number, n
 
 /// Every statistic of one image, over `rect` when given.
 export function analyzeLook(img: RgbaImage, rect?: NormRect): LookStats {
+  if (!(img.width > 0 && img.height > 0) || img.data.length < img.width * img.height * 4) throw new Error("analyzeLook: an empty or truncated image");
   const { x0, y0, x1, y1 } = rectBox(img.width, img.height, rect);
   const w = x1 - x0, h = y1 - y0, n = w * h;
   const d = img.data;
@@ -140,6 +141,9 @@ export function analyzeLook(img: RgbaImage, rect?: NormRect): LookStats {
   const sat = new Float64Array(n);
   const zoneSum = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
   let lumaSum = 0, lumaSq = 0, clipLo = 0, clipHi = 0;
+  // White balance sums the effect's own linear light (rgb^2.2, as the
+  // white_balance shader decodes), so its answer is the setting that cancels
+  // the cast through that shader.
   const neutral = [0, 0, 0, 0], all = [0, 0, 0];
   const stride = Math.max(1, Math.floor(Math.sqrt(n / 4096)));
   const samples: Array<{ lab: [number, number, number]; rgb: [number, number, number] }> = [];
@@ -159,7 +163,7 @@ export function analyzeLook(img: RgbaImage, rect?: NormRect): LookStats {
       if (min >= 253 / 255) clipHi++;
       const zone = zoneSum[l < 1 / 3 ? 0 : l < 2 / 3 ? 1 : 2]!;
       zone[0]! += r; zone[1]! += g; zone[2]! += b; zone[3]!++;
-      const lr = toLinear(R), lg = toLinear(G), lb = toLinear(B);
+      const lr = R ** 2.2, lg = G ** 2.2, lb = B ** 2.2;
       all[0]! += lr; all[1]! += lg; all[2]! += lb;
       if (s < 0.25 && l > 0.15 && l < 0.92) { neutral[0]! += lr; neutral[1]! += lg; neutral[2]! += lb; neutral[3]!++; }
       if (x % stride === 0 && y % stride === 0) samples.push({ lab: toLab(R, G, B), rgb: [r, g, b] });
@@ -172,18 +176,20 @@ export function analyzeLook(img: RgbaImage, rect?: NormRect): LookStats {
     share: round(z[3]! / n),
   });
   // The white_balance gains are r: 1 + 0.3t, b: 1 - 0.3t, g: 1 - 0.25k
-  // (t, k = setting / 100) on linear light; solve for equal channels.
+  // (t, k = setting / 100), normalised to unit luma, on rgb^2.2: equal
+  // channels need r·gr = b·gb, then g·gg their mean. t is clamped to the
+  // setting's range before green is solved, so the tint answers the
+  // temperature the effect can actually reach.
   const ref = neutral[3]! >= n * 0.02 ? neutral : all;
   const [mr, mg, mb] = [ref[0]!, ref[1]!, ref[2]!];
   let temperature = 0, tint = 0;
-  if (mr > 1e-6 && mb > 1e-6 && mg > 1e-6) {
-    const q = mb / mr;
-    const t = (q - 1) / (0.3 * (q + 1));
-    const gr = 1 + 0.3 * t, gb = 1 - 0.3 * t;
-    const target = (mr * gr + mb * gb) / 2;
-    const kk = (1 - target / mg) / 0.25;
-    temperature = Math.round(Math.min(100, Math.max(-100, t * 100)));
-    tint = Math.round(Math.min(100, Math.max(-100, kk * 100)));
+  if (mr + mb > 1e-6) {
+    const t = Math.min(1, Math.max(-1, (mb - mr) / (0.3 * (mb + mr))));
+    temperature = Math.round(t * 100);
+    if (mg > 1e-6) {
+      const target = (mr * (1 + 0.3 * t) + mb * (1 - 0.3 * t)) / 2;
+      tint = Math.round(Math.min(100, Math.max(-100, ((1 - target / mg) / 0.25) * 100)));
+    }
   }
   const cast = temperature <= -8 ? "warm" : temperature >= 8 ? "cool" : "neutral";
   const meanL = lumaSum / n;

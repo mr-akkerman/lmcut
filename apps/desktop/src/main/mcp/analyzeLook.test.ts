@@ -27,10 +27,14 @@ function host(stills: (req: StillsReq) => unknown) {
     params: { kind: 'Solid' } as never,
     effects: [{ id: E1, kind: 'vignette', enabled: true, params: {} }, { id: E2, kind: 'glow', enabled: false, params: {} }],
   })
+  // Pool items the media_id branch reads; only the fields it looks at.
+  for (const [id, kind] of [['ref-still', 'Image'], ['clip', 'Video'], ['gone', 'Image'], ['song', 'Audio']] as const)
+    (initial.media_pool as Record<string, unknown>)[id] = { id, kind, path_abs: `/home/u/${id}` }
   const actor = createActor({ initial, idGen, clock: () => '<TS>' })
   const dir = mkdtempSync(join(tmpdir(), 'lmcut-look-'))
   return {
     actor, openedProject: () => ({ dir }), handleInvoke: async () => null,
+    poolFiles: { settle: async (m: { id: string }) => (m.id === 'gone' ? 'missing' : 'held') },
     exportJobs: { renderStills: async (req: StillsReq) => stills(req) },
   }
 }
@@ -42,7 +46,9 @@ const backend = (frameBlob?: string) => ({
 
 const grey = (v: number): RgbaImage => ({ width: 8, height: 8, data: new Uint8Array(256).map((_, i) => (i % 4 === 3 ? 255 : v)) })
 const jpegOf = (v: number) => new Uint8Array([v])
-const decode = async (jpeg: Uint8Array) => grey(jpeg[0]!)
+// A rendered or fetched frame decodes to the grey its one byte names; a
+// still's own file decodes to grey 77.
+const decode = async (input: Uint8Array | { path: string }) => ('path' in input ? grey(77) : grey(input[0]!))
 type Answer = { isError?: boolean; content?: Array<{ type: string; text?: string }>; structuredContent?: Record<string, unknown> }
 const textOf = (r: Answer) => JSON.parse(r.content!.at(-1)!.text!) as Record<string, unknown>
 
@@ -69,11 +75,27 @@ describe('analyze_look', () => {
     expect((out.frames as Array<{ omitted?: string[] }>)[0]!.omitted).toEqual(['effects'])
   })
 
-  it('reads one source frame for media_id without rendering', async () => {
+  it('reads a still from its own file and a video frame through media://, without rendering', async () => {
     const h = host(() => { throw new Error('must not render') })
-    const out = await analyzeLookTool(backend(Buffer.from([128]).toString('base64')), () => h as never, h as never, h.exportJobs as never, { media_id: 'ref-still', src_us: 0 }, decode)
-    expect(out.frames).toEqual([expect.objectContaining({ media_id: 'ref-still', src_us: 0 })])
-    await expect(analyzeLookTool(backend(), () => h as never, h as never, h.exportJobs as never, { media_id: 'missing' }, decode)).rejects.toThrow(/no frame/)
+    const still = await analyzeLookTool(backend(), () => h as never, h as never, h.exportJobs as never, { media_id: 'ref-still' }, decode)
+    expect(still.frames).toEqual([expect.objectContaining({ media_id: 'ref-still', src_us: 0, luma: expect.objectContaining({ p50: expect.closeTo(77 / 255, 2) }) })])
+    const video = await analyzeLookTool(backend(Buffer.from([128]).toString('base64')), () => h as never, h as never, h.exportJobs as never, { media_id: 'clip', src_us: 40_000 }, decode)
+    expect((video.frames as Array<{ luma: { p50: number } }>)[0]!.luma.p50).toBeCloseTo(128 / 255, 2)
+  })
+
+  it.each([
+    ['__proto__', /not in the pool/],
+    ['nope', /not in the pool/],
+    ['song', /Video or Image/],
+  ])('refuses media_id %s', async (media, why) => {
+    const h = host(() => ({ frames: [] }))
+    await expect(analyzeLookTool(backend(), () => h as never, h as never, h.exportJobs as never, { media_id: media }, decode)).rejects.toThrow(why)
+  })
+
+  it('refuses a still at a nonzero source time, and a source file that is gone', async () => {
+    const h = host(() => ({ frames: [] }))
+    await expect(analyzeLookTool(backend(), () => h as never, h as never, h.exportJobs as never, { media_id: 'ref-still', src_us: 5 }, decode)).rejects.toThrow(/src_us must be 0/)
+    await expect(analyzeLookTool(backend(), () => h as never, h as never, h.exportJobs as never, { media_id: 'gone' }, decode)).rejects.toMatchObject({ code: 'source_missing', data: { error: 'SourceMissing' } })
   })
 
   it.each([
@@ -81,6 +103,8 @@ describe('analyze_look', () => {
     [{ src_us: 5 }, /src_us needs media_id/],
     [{}, /exactly one/],
     [{ t_us: [0], rect: { x: 0.8, y: 0, w: 0.5, h: 1 } }, /rect must be/],
+    [{ t_us: [0], rect: { x: 1, y: 0, w: 1e-10, h: 1 } }, /rect must be/],
+    [{ t_us: [0], rect: { x: 0, y: 0, w: 0.5, h: 0.5, unit: 'px' } }, /only x, y, w and h/],
     [{ t_us: [0], without: ['crops'] }, /without must be/],
   ])('refuses %j', async (args, why) => {
     const h = host(() => ({ frames: [] }))
@@ -123,6 +147,7 @@ describe('render_frames { compare, rect }', () => {
     [{ t_us: [0], compare: { layer_id: L1, without: 'effects' }, without: ['effects'] }, 'drop without'],
     [{ t_us: Array.from({ length: 13 }, (_, i) => i), compare: { layer_id: L1, without: 'effects' } }, '1 to 12'],
     [{ t_us: [0], rect: { x: 0, y: 0, w: 0, h: 1 } }, 'rect must be'],
+    [{ t_us: [0], compare: { layer_id: L1, without: 'effects', mode: 'split' } }, 'compare must be'],
   ])('refuses %j', async (args, why) => {
     const r = await call(args)
     expect(r.isError).toBe(true)

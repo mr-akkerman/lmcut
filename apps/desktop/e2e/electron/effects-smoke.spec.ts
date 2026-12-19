@@ -699,6 +699,7 @@ test('looks: analyze_look measures a grade, render_frames compares it before | a
   // The source still, read without rendering, matches the ungraded frame's tone.
   const source = json(await mcp.callTool({ name: 'analyze_look', arguments: { media_id: placed.mediaId } }))
   expect(source.frames[0].media_id).toBe(placed.mediaId)
+  expect(Math.abs(source.frames[0].luma.p50 - ungraded.frames[0].luma.p50)).toBeLessThan(0.05)
 
   // A compare pair: before has the effect off, after has it on; one sheet, two columns.
   const pair = await mcp.callTool({ name: 'render_frames', arguments: { t_us: [500_000], compare: { layer_id: placed.layerId, without: [effectId] }, rect: { x: 0, y: 0, w: 0.5, h: 0.5 } } })
@@ -707,6 +708,32 @@ test('looks: analyze_look measures a grade, render_frames compares it before | a
   expect(rec.compare).toEqual({ layer_id: placed.layerId, effect_ids: [effectId] })
   expect(rec.sheet.columns).toBe(2)
   expect((pair.content as Array<{ type: string }>)[0]!.type).toBe('image')
+  expect(rec.rect).toEqual({ x: 0, y: 0, w: 0.5, h: 0.5 })
+  // One image per frame. The chart's top-left quarter is black and white,
+  // which +1 stop leaves alone, so brightness is judged on the whole frame.
+  const pairImages = async (rect?: Record<string, number>) => {
+    const r = await mcp.callTool({ name: 'render_frames', arguments: { t_us: [500_000], sheet: false, width: 320, compare: { layer_id: placed.layerId, without: [effectId] }, ...(rect ? { rect } : {}) } })
+    const images = (r.content as Array<{ type: string; data?: string }>).filter((c) => c.type === 'image').map((c) => c.data!)
+    expect(images).toHaveLength(2)
+    return measure(images)
+  }
+  const measure = (b64s: string[]) => page.evaluate(async (b64s: string[]) => Promise.all(b64s.map(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(bitmap, 0, 0)
+    const d = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += d[i]! + d[i + 1]! + d[i + 2]!
+    return { width: bitmap.width, height: bitmap.height, mean: sum / (d.length / 4) / 3 }
+  })), b64s)
+  // The crop keeps the region's aspect, its long side at the asked width.
+  const cropped = await pairImages({ x: 0, y: 0, w: 0.5, h: 0.5 })
+  expect(cropped.map((m) => [m.width, m.height])).toEqual([[320, 180], [320, 180]])
+  // "after" (exposure +1) is brighter than "before".
+  const whole = await pairImages()
+  expect(whole[1]!.mean).toBeGreaterThan(whole[0]!.mean + 5)
   // Nothing was written: the effect is still on.
   const s = await summary(page)
   expect((effectsOf(s as any, placed.layerId) as Array<{ id: string; enabled: boolean }>).find((e) => e.id === effectId)?.enabled).toBe(true)

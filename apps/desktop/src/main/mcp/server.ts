@@ -1022,6 +1022,7 @@ function parseWithout(without: unknown, tool: string): ['effects'] | undefined {
 
 function parseRect(rect: unknown): NormRect | undefined {
   if (rect === undefined) return undefined
+  if (rect !== null && typeof rect === 'object' && Object.keys(rect).some((k) => !['x', 'y', 'w', 'h'].includes(k))) throw new ExportJobError('invalid_params', 'rect takes only x, y, w and h')
   if (!isNormRect(rect)) throw new ExportJobError('invalid_params', 'rect must be { x, y, w, h } in 0..1 with w, h > 0, inside the frame (x + w <= 1, y + h <= 1)')
   const { x, y, w, h } = rect
   return { x, y, w, h }
@@ -1032,7 +1033,7 @@ function parseRect(rect: unknown): NormRect | undefined {
  *  the layer's own). */
 function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: string; effect_ids: string[] } {
   const c = compare as { layer_id?: unknown; without?: unknown } | null
-  if (!c || typeof c !== 'object' || typeof c.layer_id !== 'string' || !c.layer_id) throw new ExportJobError('invalid_params', 'compare must be { layer_id, without: "effects" | [effect ids] }')
+  if (!c || typeof c !== 'object' || typeof c.layer_id !== 'string' || !c.layer_id || Object.keys(c).some((k) => k !== 'layer_id' && k !== 'without')) throw new ExportJobError('invalid_params', 'compare must be { layer_id, without: "effects" | [effect ids] }')
   const snap = tsHost.actor.snapshot()
   const layer = Object.values(snap.compositions).flatMap((comp) => comp.tracks.flatMap((t) => t.layers)).find((l) => l.id === c.layer_id)
   if (!layer) throw new ExportJobError('invalid_params', `compare.layer_id ${c.layer_id} is not a layer of this project; read project://tracks for ids`)
@@ -1052,8 +1053,13 @@ function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: st
  *  over beats' spans (`frameSamples.ts`), as images plus what each shows. */
 async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']>, args: Record<string, unknown>): Promise<ServerResult> {
   const compare = args.compare === undefined ? undefined : compareEffectIds(tsHost, args.compare)
-  // A compare with no times samples its own layer's span.
+  // A compare with no times samples its own layer's span, which only a root
+  // layer has on the timeline.
   const times = args.t_us, ids = args.layer_ids === undefined && times === undefined && compare ? [compare.layer_id] : args.layer_ids
+  if (compare && ids && args.layer_ids === undefined) {
+    const snap = tsHost.actor.snapshot()
+    if (!snap.compositions[snap.root_id]!.tracks.some((t) => t.layers.some((l) => l.id === compare.layer_id))) throw new ExportJobError('invalid_params', `compare.layer_id ${compare.layer_id} is inside a Group: pass t_us (root timeline times) to compare it`)
+  }
   if ((times === undefined) === (ids === undefined)) throw new ExportJobError('invalid_params', 'Pass exactly one of t_us or layer_ids')
   const width = args.width === undefined ? 640 : args.width
   if (!Number.isInteger(width) || (width as number) < 160 || (width as number) > 1920) throw new ExportJobError('invalid_params', 'width must be an integer from 160 to 1920')
@@ -1084,15 +1090,26 @@ async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | nul
   return { content: [...images, { type: 'text', text: JSON.stringify(record) }] } as unknown as ServerResult
 }
 
-/** A JPEG as 8-bit RGBA, through Electron's image decoder (Skia's native
- *  order is BGRA on every platform the app ships on). */
-export type JpegDecoder = (jpeg: Uint8Array) => Promise<RgbaImage>
-const decodeJpeg: JpegDecoder = async (jpeg) => {
+/** An encoded image (a rendered JPEG, or a pooled still's own file) as 8-bit
+ *  RGBA, through Electron's image decoder (Skia's native order is BGRA on
+ *  every platform the app ships on). Anything over `ANALYZE_MAX_PIXELS` is
+ *  scaled down first: a tall reference must not cost main a gigabyte of
+ *  buffers or a long stall. */
+export type JpegDecoder = (bytes: Uint8Array | { path: string }) => Promise<RgbaImage>
+const ANALYZE_MAX_PIXELS = 1920 * 1920
+const decodeJpeg: JpegDecoder = async (input) => {
   const { nativeImage } = await import('electron')
-  const img = nativeImage.createFromBuffer(Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength))
+  let img = 'path' in input ? nativeImage.createFromPath(input.path) : nativeImage.createFromBuffer(Buffer.from(input.buffer, input.byteOffset, input.byteLength))
   if (img.isEmpty()) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
-  const { width, height } = img.getSize()
+  let { width, height } = img.getSize()
+  if (!(width > 0 && height > 0)) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
+  if (width * height > ANALYZE_MAX_PIXELS) {
+    const k = Math.sqrt(ANALYZE_MAX_PIXELS / (width * height))
+    img = img.resize({ width: Math.max(1, Math.floor(width * k)), height: Math.max(1, Math.floor(height * k)), quality: 'good' })
+    ;({ width, height } = img.getSize())
+  }
   const bgra = img.toBitmap()
+  if (bgra.length < width * height * 4) throw new ExportJobError('render_failed', 'a frame decoded short for analysis')
   const data = new Uint8Array(width * height * 4)
   for (let i = 0; i < data.length; i += 4) { data[i] = bgra[i + 2]!; data[i + 1] = bgra[i + 1]!; data[i + 2] = bgra[i]!; data[i + 3] = bgra[i + 3]! }
   return { width, height, data }
@@ -1110,13 +1127,34 @@ export async function analyzeLookTool(backend: Backend, getTsHost: () => TsActor
     if (typeof media !== 'string' || !media) throw new ExportJobError('invalid_params', 'media_id must be a media id from project://media')
     const src = args.src_us === undefined ? 0 : args.src_us
     if (!Number.isInteger(src) || (src as number) < 0) throw new ExportJobError('invalid_params', 'src_us must be a non-negative integer')
-    let blob: string | undefined
-    try {
-      const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src as number}`)
-      blob = (res as { contents?: Array<{ blob?: string }> }).contents?.[0]?.blob
-    } catch (e) { throw new ExportJobError('invalid_params', `media ${media} has no frame at ${src as number} µs: ${(e as Error).message}`) }
-    if (typeof blob !== 'string') throw new ExportJobError('invalid_params', `media ${media} returned no frame at ${src as number} µs`)
-    const stats = analyzeLook(await decode(new Uint8Array(Buffer.from(blob, 'base64'))), rect)
+    const pool = tsHost.actor.snapshot().media_pool
+    const item = Object.hasOwn(pool, media) ? pool[media] : undefined
+    if (!item) throw new ExportJobError('invalid_params', `media_id ${media} is not in the pool; read project://media for ids`)
+    if (item.kind !== 'Video' && item.kind !== 'Image') throw new ExportJobError('invalid_params', `media ${media} is ${item.kind}: analyze_look reads a Video or Image item`)
+    if (item.kind === 'Image' && src !== 0) throw new ExportJobError('invalid_params', `media ${media} is a still: src_us must be 0`)
+    // The bytes are the item's own, or the answer would describe a file the
+    // item no longer names (ADR 0153).
+    const held = await tsHost.poolFiles.settle(item)
+    if (held === 'missing') throw new ExportJobError('source_missing', `analyze_look: the source file ${item.path_abs} is missing — import the original file again to restore it`, { error: 'SourceMissing', media_id: item.id })
+    if (held === 'changed') throw new ExportJobError('source_changed', `analyze_look: ${item.path_abs} was changed outside LMCut and no longer holds this media — import the original file again, or import the new file as new media`, { error: 'SourceChanged', media_id: item.id })
+    // A still is decoded from its own file at full detail; the ffmpeg frame
+    // read (640 px, recompressed) is its fallback, as for its thumbnail.
+    let image: RgbaImage | undefined
+    if (item.kind === 'Image') image = await decode({ path: item.path_abs }).catch(() => undefined)
+    if (!image) {
+      let blob: string | undefined
+      try {
+        const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src as number}`)
+        blob = (res as { contents?: Array<{ blob?: string }> }).contents?.[0]?.blob
+      } catch (e) {
+        // A frame read that failed for its own reason (the memory budget, a
+        // file error) keeps that reason; describeFault names its family.
+        throw new ExportJobError('render_failed', (e as Error).message)
+      }
+      if (typeof blob !== 'string') throw new ExportJobError('invalid_params', `media ${media} has no frame at ${src as number} µs`)
+      image = await decode(new Uint8Array(Buffer.from(blob, 'base64')))
+    }
+    const stats = analyzeLook(image, rect)
     return { frames: [{ media_id: media, src_us: src, ...stats }], ...(rect ? { rect } : {}) }
   }
   if (args.src_us !== undefined) throw new ExportJobError('invalid_params', 'src_us needs media_id')

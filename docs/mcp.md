@@ -530,8 +530,13 @@ One line per tool with a near neighbour: why both exist (convention 6).
   `render_frames` samples them, ≤ 24) are drawn by the `render_frames`
   pipeline at 640 px (wider for a `rect`, so the region keeps about 640 px
   across), with its refusals; `without: ["effects"]` measures the ungraded
-  picture. `media_id` reads one source frame (`media://{id}/frame/{src_us}`,
-  default 0), a reference still included, with nothing rendered. `rect` is a
+  picture. `media_id` reads one source frame of a Video or Image item with
+  nothing rendered: a still from its own file (`src_us` must be 0; ffmpeg's
+  `media://{id}/frame/0` is the fallback), a video at `src_us` through
+  `media://{id}/frame/{src_us}` (default 0); an item whose file is gone or
+  changed is refused like any source read (`SourceMissing` /
+  `SourceChanged`), and a picture over 1920² pixels is scaled down before
+  measuring. Exactly one of `t_us`, `layer_ids` or `media_id`. `rect` is a
   normalised region `{ x, y, w, h }` (0..1 from the top left, inside the
   frame): the "selected part of the frame". Each frame answers `luma`
   (p1/p5/p50/p95/p99 of Rec. 709 luma on display values 0..1 and the percent
@@ -1274,9 +1279,13 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   off for the call only, then "after" as the project stands; the sheet lays
   each pair side by side (two columns), frames carry `variant`, the answer
   echoes `compare { layer_id, effect_ids }`, at most 12 times, and without
-  times it samples that layer. `compare` and `without` do not combine.
+  times it samples that layer (a root layer; one inside a Group needs `t_us`).
+  `compare` and `without` do not combine; `rect` and `compare` refuse keys
+  they do not name. The "before" and "after" of one call draw the same edit.
   `rect` (as `analyze_look`'s) crops every frame to the region, rendered wide
-  enough (≤ 1920 px) that the crop keeps the asked `width`. Refused while an export runs or
+  enough (≤ 1920 px) for detail, and scales the crop so its longer side is
+  `width`: a sliver region stays a sliver, never a canvas taller than
+  `width`. Refused while an export runs or
   before the editor has announced the project. The preview yields its decoders
   for the call, as it does for an export, and says who holds them in place of
   its picture ("An agent is viewing" / "Exporting"); playback pauses and

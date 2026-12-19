@@ -344,6 +344,7 @@ export function createExportRunner(deps: {
             stills: effects ? { width: request.width } : { width: request.width, effects: false },
             onStill: (s) => { if (!got) got = { width: s.width, height: s.height, jpeg: s.jpeg }; },
             ...(pass.disabled ? { disabledEffectIds: pass.disabled } : {}),
+            summary,
           });
           if (!got) throw new Error(`no frame rendered at ${t} µs`);
           out.push({

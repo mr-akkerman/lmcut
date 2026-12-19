@@ -65,16 +65,16 @@ export const EXPORT_TOOL_DEFS = [
     range: { ...schema({ t_start_us: { type: 'integer', minimum: 0, description: 'Inclusive start, timeline µs.' }, t_end_us: { type: 'integer', minimum: 1, description: 'Exclusive end, timeline µs.' } }, ['t_start_us', 't_end_us']), description: 'Span inside the root composition, snapped to its frame grid. Omit for the whole composition.' },
     allow_experimental_10bit: { type: 'boolean', description: 'Explicit opt-in for experimental HEVC/AV1 10-bit export.' },
   }), false, false),
-  definition('render_frames', 'See the root composition as export renders it (footage, Motifs, text, captions and Groups composited) as JPEGs. Pass t_us, or layer_ids to judge beats over their whole span: each is sampled settled, in the middle, in its exit, and just after every cut or shot change under it. Answers each time and why it was taken. compare: before/after a layer\'s effects; rect: zoom to a region. Refused while an export runs, or (RendererCannotDraw) for frames with effects, crops or transitions the host cannot draw. Seconds per frame.', schema({
+  definition('render_frames', 'See the root composition as export renders it (footage, Motifs, text, captions, Groups) as JPEGs; numbers instead: analyze_look. Pass t_us, or layer_ids to judge beats over their whole span: each is sampled settled, in the middle, in its exit, and just after every cut or shot change under it. Answers why each. compare: before/after a layer\'s effects; rect: zoom in (width: its long side). Refused while an export runs, or (RendererCannotDraw) for content the host cannot draw. Seconds per frame.', schema({
     t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: 24, description: 'Timeline times in µs.' },
     layer_ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 12, description: 'Root layers to sample over their spans (at most 24 frames in all).' },
     width: { type: 'integer', minimum: 160, maximum: 1920, description: 'Frame width in px; default 640.' },
     sheet: { type: 'boolean', description: 'One contact sheet (default true) or one image per frame.' },
     without: { type: 'array', items: { type: 'string', enum: ['effects'] }, minItems: 1, maxItems: 1, description: 'Skip clip effects; the answer lists them in omitted. Crops and transitions still refuse.' },
-    compare: { ...schema({ layer_id: { type: 'string', minLength: 1, description: 'Layer to compare.' }, without: { oneOf: [{ type: 'string', enum: ['effects'] }, { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 }], description: 'Off in "before": "effects" or effect ids.' } }, ['layer_id', 'without']), description: 'Before | after pairs, nothing saved; alone samples the layer; ≤ 12 times.' },
+    compare: { ...schema({ layer_id: { type: 'string', minLength: 1, description: 'Layer to compare.' }, without: { oneOf: [{ type: 'string', enum: ['effects'] }, { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 }], description: 'Off in "before": "effects" or effect ids.' } }, ['layer_id', 'without']), description: 'Before | after; alone samples a root layer; ≤ 12 times.' },
     rect: RECT,
   }), true, true),
-  definition('analyze_look', 'Measure a look (luma percentiles, clipping, zone RGB, white_balance fix for the cast, saturation, contrast, palette, noise, sharpness) on timeline frames as render_frames draws them, or a source frame or reference still. Several frames add summary min/max.', schema({
+  definition('analyze_look', 'Measure a look (luma, clipping, zone RGB, white_balance fix, saturation, contrast, palette, noise, sharpness) from one of: t_us or layer_ids (frames as render_frames draws them, refused as it refuses), or media_id (a source frame or still). Several add summary. Pictures: render_frames; cuts, audio: analyze_clip.', schema({
     t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: 24, description: 'Timeline times in µs.' },
     layer_ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 12, description: 'Root layers to sample.' },
     media_id: { type: 'string', minLength: 1, description: 'Pool item.' },
@@ -110,6 +110,8 @@ const EXPORT_REFUSALS: Record<string, { code: McpErrorCode; error: string; next?
   render_timeout: { code: 'internal', error: 'RenderTimeout', next: 'retry with fewer t_us or a smaller width' },
   render_failed: { code: 'internal', error: 'RenderFailed' },
   renderer_cannot_draw: { code: 'invalid_request', error: 'RendererCannotDraw' },
+  source_missing: { code: 'invalid_request', error: 'SourceMissing' },
+  source_changed: { code: 'invalid_request', error: 'SourceChanged' },
   export_unavailable: { code: 'internal', error: 'ExportUnavailable' },
 }
 export function exportRefusal(e: { code: string; message: string; data?: unknown }): McpToolErrorJson {

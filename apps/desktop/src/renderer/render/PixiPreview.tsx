@@ -1041,10 +1041,14 @@ async function handlePixiExport(
     burnCaptions?: boolean;
     /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
     disabledEffectIds?: ReadonlySet<string>;
+    /// Stills only: the project as the caller read it, so every pass of one
+    /// request (a compare's before and after) draws the same edit, not the
+    /// store's, which trails main's events.
+    summary?: import("../ipc").ProjectSummary;
   },
 ): Promise<PixiExportResult> {
   const store = useProjectStore.getState();
-  const summary = store.summary;
+  const summary = opts.summary ?? store.summary;
   if (!summary) {
     throw new Error("No project loaded");
   }

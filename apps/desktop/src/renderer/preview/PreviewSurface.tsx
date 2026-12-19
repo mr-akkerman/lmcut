@@ -88,6 +88,10 @@ export interface PreviewSurfaceHandle {
     decodeRouting?: import("../render/exportDecodeRouting").ExportDecodeRouting;
     /// false ⇒ captions are not drawn (`ExportSettings.burnCaptions`).
     burnCaptions?: boolean;
+    /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
+    disabledEffectIds?: ReadonlySet<string>;
+    /// Stills only: the project the caller read, drawn instead of the store's.
+    summary?: import("../ipc").ProjectSummary;
   }): Promise<PixiExportResult>;
 }
 

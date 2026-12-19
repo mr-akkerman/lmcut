@@ -120,7 +120,9 @@ export function createExportJobController(deps: Omit<Parameters<typeof createExp
               // width in real pixels, up to the 1920 px ceiling.
               const renderWidth = r.rect ? Math.min(1920, Math.ceil(r.width / r.rect.w)) : r.width;
               const rendered = await runner.runStills({ ...r, width: renderWidth }, AbortSignal.timeout(r.timeout_ms ?? 60_000));
-              const frames = r.rect ? await Promise.all(rendered.map((f) => cropStill(f, r.rect!, r.width))) : rendered;
+              // One crop at a time: each holds a decoded frame and a canvas.
+              const frames = [];
+              for (const f of rendered) frames.push(r.rect ? await cropStill(f, r.rect, r.width) : f);
               // A compare sheet is before | after, one time per row.
               const sheet = r.sheet && frames.length > 0 ? await composeStillsSheet(frames, r.compare_effect_ids ? 2 : 4) : null;
               await reply(sheet

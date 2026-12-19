@@ -69,5 +69,6 @@ export interface PixiPreviewHandle {
     burnCaptions?: boolean;
     /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
     disabledEffectIds?: ReadonlySet<string>;
+    summary?: import("../ipc").ProjectSummary;
   }): Promise<PixiExportResult>;
 }

@@ -23,12 +23,15 @@ export const stillLabel = (tUs: number, omitted?: readonly string[], variant?: "
   `${(tUs / 1e6).toFixed(2)} s${variant ? ` · ${variant}` : ""}${omitted?.includes("effects") ? " · effects off" : ""}`;
 
 /// The still cropped to `rect` (normalised, top left origin) and scaled to
-/// `width` px wide, height following the region's aspect.
-export async function cropStill(still: Still, rect: NormRect, width: number): Promise<Still> {
-  const sx = Math.floor(rect.x * still.width), sy = Math.floor(rect.y * still.height);
+/// fit `size` px on its longer side, keeping the region's aspect: a sliver
+/// region must not ask for a canvas tens of thousands of pixels tall.
+export async function cropStill(still: Still, rect: NormRect, size: number): Promise<Still> {
+  const sx = Math.min(still.width - 1, Math.max(0, Math.floor(rect.x * still.width)));
+  const sy = Math.min(still.height - 1, Math.max(0, Math.floor(rect.y * still.height)));
   const sw = Math.max(1, Math.min(still.width - sx, Math.round(rect.w * still.width)));
   const sh = Math.max(1, Math.min(still.height - sy, Math.round(rect.h * still.height)));
-  const height = Math.max(1, Math.round((width * sh) / sw));
+  const scale = size / Math.max(sw, sh);
+  const width = Math.max(1, Math.round(sw * scale)), height = Math.max(1, Math.round(sh * scale));
   const bitmap = await createImageBitmap(new Blob([still.jpeg], { type: "image/jpeg" }), sx, sy, sw, sh, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
   try {
     const canvas = new OffscreenCanvas(width, height);
