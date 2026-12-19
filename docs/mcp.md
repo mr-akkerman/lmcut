@@ -1115,7 +1115,8 @@ the skill.
   source by their prose and, taken together, their tags. The matcher
   (`shared/momentSearch.ts`) ignores case, accents, punctuation and runs of
   space, and folds `ß`/`ς` to `ss`/`σ`. A match starts at a word, never inside
-  one (unspaced CJK text has a word edge at every character): the phrase in
+  one (scripts written without spaces — Han, kana, Thai, Lao, Khmer, Myanmar,
+  Tibetan — have a word edge at every character): the phrase in
   whole words scores `1`, the phrase ending inside a word (a word still being
   typed) `0.8`, every query word present in any order `0.6`; a tag hit scores
   `0.6`. Only the first 20 000 characters of one text are searched. Moments
@@ -1140,12 +1141,15 @@ the skill.
   inference: `descriptions: 'searched'`, with `video_sources` (placed video
   sources searched), `described_sources` (those with any cached description)
   and `unreadable_sources` (a cache that exists but cannot be read — a fault
-  to report, never a reason to describe again), and a `hint` naming
-  `describe_clip` when some are undescribed. Malformed segments and non-string
+  to report, never a reason to describe again; a source with one of its two
+  caches unreadable counts there only, so the three counts never overlap), and
+  a `hint` naming `describe_clip` for undescribed sources and asking to tell
+  the user about unreadable ones. Malformed segments and non-string
   tags are skipped. `kinds` without `description` or `shot` reads no caches
   and answers `descriptions: 'not_searched'` without the counts; a bare actor
   searches text only and answers the same.
-- Refusals: `invalid_params` for an empty or over-long (200) query, an unknown
+- Refusals: `invalid_params` for a query with no letter or digit, an
+  over-long (200) query, an unknown
   kind, a bad limit or an unknown `composition_id`.
 
 ### Audit

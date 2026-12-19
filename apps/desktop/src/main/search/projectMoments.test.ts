@@ -42,14 +42,17 @@ describe('projectMoments', () => {
     const comp = root(p)
     const a = layer(0, 4_000_000, videoClipParams('A', 0, 4_000_000))
     const b = layer(4_000_000, 8_000_000, videoClipParams('B', 0, 4_000_000))
-    comp.tracks = [track(null, [a, b])]
+    const c = layer(8_000_000, 12_000_000, videoClipParams('C', 0, 4_000_000))
+    comp.tracks = [track(null, [a, b, c])]
     const read = async (id: string, purpose: string) => {
-      if (id === 'B') throw new Error('cache file is corrupt')
+      if (id === 'C') return null
+      // One cache unreadable and the other described: unreadable, counted once.
+      if (id === 'B') { if (purpose === 'clip') throw new Error('cache file is corrupt'); return { segments: [{ src_start_us: 0, src_end_us: 1, text: 'b' }] } }
       return purpose === 'clip' ? { segments: [null, { src_start_us: 0, text: 'no end' }, { src_start_us: 0, src_end_us: 1_000_000, text: 'a dog runs', tags: [5, 'dog', null] }] } : null
     }
     const m = await projectMoments(p, read)
     expect(m.descriptions).toMatchObject([{ layer_id: a.id, text: 'a dog runs', tags: ['dog'] }])
-    expect([m.video_sources, m.described_sources, m.unreadable_sources]).toEqual([2, 1, 1])
+    expect([m.video_sources, m.described_sources, m.unreadable_sources]).toEqual([3, 1, 1])
   })
 
   it('gives a caption its transcript timing only while the clip it came from is unchanged', async () => {

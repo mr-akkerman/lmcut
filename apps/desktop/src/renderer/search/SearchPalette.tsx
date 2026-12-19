@@ -487,8 +487,9 @@ function SubActionRow({
 
 /// Where `query` lands in a Text layer's content, on its composition's clock:
 /// the matched word's start, from the transcript's word timing while it is
-/// current or else estimated by word length — what `search_moments` answers. Null when the live layer is
-/// gone or no longer matches (the index may be older than the text).
+/// current or else estimated by word length, as `search_moments` answers.
+/// Null when the live layer is gone or no longer matches (the index may be
+/// older than the text).
 function captionWordAt(layerId: string, query: string): number | null {
   const layer = useProjectStore.getState().layerById.get(layerId);
   if (!layer || layer.params.kind !== "Text") return null;

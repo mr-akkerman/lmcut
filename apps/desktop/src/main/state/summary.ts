@@ -575,8 +575,22 @@ export function freshTiming(p: Project, l: Layer): unknown {
   const raw = l.metadata?.[CAPTION_TIMING_KEY]
   const source = readCaptionTiming(raw)?.source
   if (!source) return raw
-  const clip = locateLayer(p, source.id)?.layer
-  return clip && sourceSignature(clip) === source.signature ? raw : null
+  return signatureOf(p, source.id) === source.signature ? raw : null
+}
+
+/** Source clips' signatures by layer id, once per project value: every
+ *  transcribed caption of a summary build asks, and a project is immutable. */
+const SIGNATURES = new WeakMap<Project, Map<string, string | null>>()
+function signatureOf(p: Project, layerId: string): string | null {
+  let byId = SIGNATURES.get(p)
+  if (!byId) SIGNATURES.set(p, byId = new Map())
+  let sig = byId.get(layerId)
+  if (sig === undefined) {
+    const clip = locateLayer(p, layerId)?.layer
+    sig = clip ? sourceSignature(clip) : null
+    byId.set(layerId, sig)
+  }
+  return sig
 }
 
 function timingView(p: TimingFields): TimingFields {

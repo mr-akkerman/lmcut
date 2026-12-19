@@ -58,6 +58,6 @@ function hint(wantsDescriptions: boolean, c: DescriptionCoverage | null): { hint
   if (missing > 0) parts.push(`${missing} of ${c.video_sources} video sources have no description, so what they show is not searched: describe_clip describes one (purpose clip or shot).`)
   // A cache that exists but cannot be read is a fault to report, not a reason
   // to describe again.
-  if (c.unreadable_sources > 0) parts.push(`${c.unreadable_sources} sources have a description cache that could not be read; tell the user rather than describing them again.`)
+  if (c.unreadable_sources > 0) parts.push(`${c.unreadable_sources} sources' descriptions could not be read; tell the user rather than describing them again.`)
   return parts.length ? { hint: parts.join(' ') } : null
 }

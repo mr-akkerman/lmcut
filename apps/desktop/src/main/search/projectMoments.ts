@@ -82,7 +82,9 @@ export async function projectMoments(project: Project, read: DescriptionReader, 
       }
     }
   }
-  const described = [...cache.values()].filter((c) => c.clip.length + c.shot.length > 0).length
+  // Disjoint: a source with one cache unreadable counts as unreadable only,
+  // so described + unreadable + undescribed is every source.
+  const described = [...cache.entries()].filter(([id, c]) => !unreadable.has(id) && c.clip.length + c.shot.length > 0).length
   return { texts, descriptions, video_sources: sources.length, described_sources: described, unreadable_sources: unreadable.size }
 }
 

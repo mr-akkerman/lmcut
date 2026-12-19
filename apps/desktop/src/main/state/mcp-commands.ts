@@ -2483,7 +2483,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
     parseDedicated: (a) => {
       strictKeys(a, ['query', 'kinds', 'composition_id', 'limit'], 'search_moments')
       const query = parseStr(a.query, 'query')
-      if (query.trim() === '') throw new McpArgError('query must contain a word', 'query')
+      if (!/[\p{L}\p{N}]/u.test(query)) throw new McpArgError('query must contain a letter or digit', 'query')
       if (query.length > SEARCH_QUERY_MAX) throw new McpArgError(`query is at most ${SEARCH_QUERY_MAX} characters`, 'query')
       let kinds: MomentKind[] | null = null
       if (a.kinds !== undefined && a.kinds !== null) {

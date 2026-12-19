@@ -67,7 +67,7 @@ function fold(s: string): { text: string; from: number[] } {
   let space = false
   for (const ch of s.length > SEARCH_TEXT_MAX ? s.slice(0, SEARCH_TEXT_MAX) : s) {
     const lower = ch.toLowerCase()
-    const base = (SPECIAL[lower] ?? lower).normalize('NFKD').replace(/\p{M}/gu, '')
+    const base = (SPECIAL[lower] ?? lower).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     if (base === '' || /^[\s\p{P}]+$/u.test(base)) {
       if (base !== '' && !space && text !== '') { text += ' '; from.push(i); space = true }
     } else {
@@ -81,7 +81,7 @@ function fold(s: string): { text: string; from: number[] } {
 
 const WORD_RE = /[\p{L}\p{N}]/u
 /** Scripts written without spaces: every character is a word edge. */
-const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
+const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u
 
 /** Whether a word may start or end between `text[p - 1]` and `text[p]`. */
 function edge(text: string, p: number): boolean {

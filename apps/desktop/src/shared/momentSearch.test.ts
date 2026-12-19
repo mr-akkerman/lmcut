@@ -21,11 +21,14 @@ describe('matchText', () => {
     expect(matchText('the treasure map', 'treas')).toEqual({ at: 4, score: 0.8 })
     // Unspaced scripts have a word edge at every character.
     expect(matchText('字幕第一行', '一行')).toEqual({ at: 3, score: 1 })
+    expect(matchText('สวัสดีครับ ผมชื่อ', 'ครับ')).toEqual({ at: 6, score: 1 })
   })
   it('folds punctuation into space and ß, ς into ss, σ', () => {
     expect(matchText('Hello, world!', 'hello world')).toEqual({ at: 0, score: 1 })
     expect(matchText('Die Straße', 'strasse')).toEqual({ at: 4, score: 1 })
     expect(matchText('λόγος', 'λογοσ')).toEqual({ at: 0, score: 1 })
+    // Compatibility characters fold to lower case too.
+    expect(matchText('Perfume № 5', 'no 5')).toEqual({ at: 8, score: 1 })
   })
   it('scores every word present in any order below the exact phrase', () => {
     expect(matchText('the red big balloon', 'balloon red')).toEqual({ at: 4, score: 0.6 })
