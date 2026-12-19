@@ -160,12 +160,14 @@ function mergedMask(e: Effect, patch: EffectMaskPatch): EffectMask {
   if (!(MASK_SHAPES as readonly string[]).includes(shape)) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `mask shape must be ${MASK_SHAPES.join(' or ')}` })
   const out = { shape } as EffectMask
   for (const f of MASK_FIELDS) {
-    const track = patch[f] ? JSON.parse(JSON.stringify(patch[f])) as Animated<number> : e.mask ? JSON.parse(JSON.stringify(e.mask[f])) as Animated<number> : { mode: 'Static' as const, value: MASK_DEFAULTS[f] }
-    if (patch[f]) {
-      for (const v of track.mode === 'Static' ? [track.value] : track.value.map((k) => k.value)) {
-        const problem = maskValueProblem(f, v)
-        if (problem) throw new CommandFailure({ error: 'InvalidArgument', field: `mask.${f}`, detail: problem })
-      }
+    const sent = patch[f]
+    // A sent value is rebuilt from its number alone, so nothing else it
+    // carried reaches the project.
+    const track: Animated<number> = sent && sent.mode === 'Static' ? { mode: 'Static', value: sent.value }
+      : e.mask ? JSON.parse(JSON.stringify(e.mask[f])) as Animated<number> : { mode: 'Static', value: MASK_DEFAULTS[f] }
+    if (sent && track.mode === 'Static') {
+      const problem = maskValueProblem(f, track.value)
+      if (problem) throw new CommandFailure({ error: 'InvalidArgument', field: `mask.${f}`, detail: problem })
       quantizeEffectTrack(track)
     }
     out[f] = track

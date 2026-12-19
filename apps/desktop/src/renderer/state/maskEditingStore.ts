@@ -15,9 +15,13 @@ export const useMaskEditingStore = create<{ layerId: string | null; effectId: st
 export function beginMaskEdit(layerId: string, effectId: string): void {
   setTool('select');
   endCrop();
-  usePathEditingStore.setState({ layerId: null });
+  usePathEditingStore.getState().setLayer(null);
   useMaskEditingStore.setState({ layerId, effectId });
 }
 export function endMaskEdit(): void {
   useMaskEditingStore.setState({ layerId: null, effectId: null });
 }
+
+// Opening a motion-path edit closes the mask edit, as opening a crop does
+// (`editCrop`): the path's handles mount where the mask's would hide them.
+usePathEditingStore.subscribe((s) => { if (s.layerId !== null && useMaskEditingStore.getState().layerId !== null) endMaskEdit(); });

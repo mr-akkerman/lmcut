@@ -11,7 +11,8 @@ import { pinUniformBuffer, releaseUniformBuffer } from "./uniformBufferResidency
 // pixel in 0..1 of the frame; the box is centred, rotated, and its edge
 // softened by the feather (a fraction of its shorter side) or, at least, by
 // one output pixel so a hard edge is still antialiased. A box of no width
-// or height covers nothing (everything, inverted). The ellipse distance is
+// or height (under a millionth of a frame unit, where the ellipse's
+// squared half extents would underflow) covers nothing (everything, inverted). The ellipse distance is
 // divided by its gradient, so its edge is as soft at the ends of a long axis
 // as along the short one.
 const COVERAGE_GL = `
@@ -19,7 +20,7 @@ float maskCoverage(vec2 p, vec2 aaUv) {
   vec2 size = uFrameSize.xy;
   vec2 q = p * size;
   vec2 halfBox = 0.5 * uBox.zw * size;
-  if (min(halfBox.x, halfBox.y) <= 0.0) return clamp(uShape.z, 0.0, 1.0);
+  if (min(halfBox.x, halfBox.y) <= 1e-6) return clamp(uShape.z, 0.0, 1.0);
   vec2 d = q - (uBox.xy * size + halfBox);
   float c = cos(uShape.x), s = sin(uShape.x);
   vec2 r = vec2(c * d.x + s * d.y, -s * d.x + c * d.y);
@@ -70,7 +71,7 @@ fn maskCoverage(p: vec2<f32>, aaUv: vec2<f32>) -> f32 {
   let shape = maskUniforms.uShape;
   let q = p * size;
   let halfBox = 0.5 * box.zw * size;
-  if (min(halfBox.x, halfBox.y) <= 0.0) { return clamp(shape.z, 0.0, 1.0); }
+  if (min(halfBox.x, halfBox.y) <= 1e-6) { return clamp(shape.z, 0.0, 1.0); }
   let d = q - (box.xy * size + halfBox);
   let c = cos(shape.x);
   let s = sin(shape.x);
