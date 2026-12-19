@@ -86,6 +86,8 @@ export interface PreviewSurfaceHandle {
     onStill?: import("../render/worker/runExport").RunExportInit["onStill"];
     /// Per-media decode routing table (see render/exportDecodeRouting.ts).
     decodeRouting?: import("../render/exportDecodeRouting").ExportDecodeRouting;
+    /// false ⇒ captions are not drawn (`ExportSettings.burnCaptions`).
+    burnCaptions?: boolean;
   }): Promise<PixiExportResult>;
 }
 

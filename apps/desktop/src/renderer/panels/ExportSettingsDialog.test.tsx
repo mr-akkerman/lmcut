@@ -526,3 +526,18 @@ describe('export presets workflow', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 });
+
+describe("export dialog subtitles", () => {
+  it("sends the subtitle file format and the burn-in switch with the export, naming the file it will write", async () => {
+    const user = userEvent.setup();
+    await renderDialog(user);
+    await user.click(screen.getByRole("tab", { name: "Subtitle" }));
+    const pane = screen.getByRole("tabpanel", { name: "Subtitle" });
+    await user.click(within(within(pane).getByRole("radiogroup", { name: "Subtitle file" })).getByRole("radio", { name: "SRT" }));
+    expect(within(pane).getByText(/Saved next to the video as “.+\.srt”/)).toBeTruthy();
+    await user.click(within(pane).getByRole("switch", { name: "Burn captions into the picture" }));
+    await user.click(exportButton());
+    await waitFor(() => expect(onConfirm).toHaveBeenCalled());
+    expect(confirmedSettings()).toMatchObject({ captionsFile: "srt", burnCaptions: false });
+  });
+});

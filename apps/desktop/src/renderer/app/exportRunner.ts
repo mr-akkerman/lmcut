@@ -327,6 +327,8 @@ export function createExportRunner(deps: {
             resourcePlan: reservation.plan,
             encoderConfig: { codec: "", width: comp.width, height: comp.height, bitrate: 1, framerate: comp.fps_num / comp.fps_den },
             outputFps: { num: comp.fps_num, den: comp.fps_den },
+            // Frames look as this project's export would.
+            burnCaptions: request.settings.burnCaptions,
             ...range,
             writeChunk: async () => { },
             signal,
@@ -840,6 +842,7 @@ export function createExportRunner(deps: {
           bitDepth: compositeBitDepth(settings),
           ...(nativeSink && sinkTarget ? { nativeSinkPixFmt: sinkTarget.pixFmt } : {}),
           ...(decodeRouting ? { decodeRouting } : {}),
+          burnCaptions: settings.burnCaptions,
         });
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

@@ -98,6 +98,9 @@ describe("ru-RU locale", () => {
     "canvas.fps_note.ntsc",
     "export_dialog.crf",
     "mixer.master_rms",
+    // Subtitle file format names.
+    "export_dialog.captions_file_srt",
+    "export_dialog.captions_file_vtt",
     // Display resolution standards.
     "settings.layout_theme_sizes.1080p",
     "settings.layout_theme_sizes.2k",

@@ -64,5 +64,8 @@ export interface PixiPreviewHandle {
     onStill?: import("./worker/runExport").RunExportInit["onStill"];
     /// Per-media decode routing table (see exportDecodeRouting.ts).
     decodeRouting?: import("./exportDecodeRouting").ExportDecodeRouting;
+    /// false ⇒ caption-role tracks are left out of the drawn project
+    /// (`ExportSettings.burnCaptions`). Absent ⇒ drawn.
+    burnCaptions?: boolean;
   }): Promise<PixiExportResult>;
 }

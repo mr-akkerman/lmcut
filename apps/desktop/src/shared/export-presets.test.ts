@@ -60,3 +60,18 @@ describe('portable export presets', () => {
     expect(changeExportPresets(both, { kind: 'update', id: p.id, name: 'Only name' })[0]).toMatchObject({ name: 'Only name', values: { customBitrate: 7_000_000 } });
   });
 });
+
+describe('caption output is not part of a recipe', () => {
+  it('a preset carries no caption fields, so applying one keeps the project\'s choice', () => {
+    const values = exportPresetValues({ ...mergeSettings(null), burnCaptions: false, captionsFile: 'srt' });
+    expect(values).not.toHaveProperty('burnCaptions');
+    expect(values).not.toHaveProperty('captionsFile');
+    const comp = { width: 1920, height: 1080, fps_num: 30, fps_den: 1 };
+    const kept = applyExportPreset(BUILTIN_EXPORT_PRESETS[1]!, comp, { ...mergeSettings(null), captionsFile: 'vtt' });
+    expect(kept.captionsFile).toBe('vtt');
+  });
+  it('a personal preset saved before caption output existed still reads', () => {
+    const stored = { id: 'mine', name: 'mine', version: 1, values: exportPresetValues(mergeSettings(null)) };
+    expect(readExportPresets([stored]).map(p => p.id)).toEqual(['mine']);
+  });
+});

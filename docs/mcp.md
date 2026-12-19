@@ -448,8 +448,9 @@ One line per tool with a near neighbour: why both exist (convention 6).
   fps and duration vs project-wide editing preferences.
 - `list_export_presets` vs `get_export_options`: the preset library vs the
   resolved settings one job would use.
-- `start_export` vs `export_captions`: a rendered file as a job vs a caption
-  body answered inline.
+- `start_export` vs `export_captions`: a rendered file as a job (with
+  `captions_file`, its subtitle file beside it) vs a caption body answered
+  inline.
 - `list_motifs` vs `read_motif`: the catalog rows vs one Motif's files.
 - `open_motif_draft` vs `update_motif_files`: opens or copies a draft (a
   linked folder you edit with your own tools) vs writes its files when the app
@@ -1153,7 +1154,12 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   `state` changes (progress does not wake it) and answers at once when it is
   terminal; there are no progress notifications. A failed job's `error`
   carries its family's variant and data (`ResourceBusy` with `holders`).
-  Only a completed status certifies `output_path`. Export locks
+  Only a completed status certifies `output_path`. `settings.captions_file`
+  (`srt`/`vtt`) also writes the captions that play beside the video, named
+  after it; the job then carries `captions_path`, or `captions_error` when it
+  was not written (the video is unaffected; an agent's job never overwrites
+  one). `settings.burn_captions: false` leaves captions out of the picture
+  ([export.md § Captions](export.md#captions)). Export locks
   editing and project switching until terminal; closing MCP does not affect
   the job; jobs do not survive an app restart.
 - `render_frames` — read-only JPEGs of the root through the export pipeline

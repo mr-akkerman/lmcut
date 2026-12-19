@@ -1089,7 +1089,12 @@ About, обновлений (включая окно сохранения пер
     Preview), Video encoder, Encoder preset и Keyframe interval (`SegmentedControl`).
 - **Audio:** `CardGroup` — Audio codec, Channels и Sample rate (`SegmentedControl`),
   Audio bitrate (`AppSelect`).
-- **Subtitle:** `CardGroup` с заглушкой будущего экспорта субтитров.
+- **Subtitle:** группа «Captions in the video» с переключателем вжигания
+  субтитров в кадр и группа «Subtitle file» с сегментом None / SRT / WebVTT и
+  подсказкой с именем файла; пустой проект и случай «ни в кадре, ни файлом»
+  получают пояснение ([export.md § Captions](export.md#captions)). Окно
+  завершения экспорта показывает имя записанного файла субтитров или причину,
+  почему его нет.
 - **После старта (`ExportPanel`):** модальный лист на `--background` с карточками
   `CardGroup` для фазы и прогресс-бара, предупреждения об ошибке, итогового файла (со
   встроенным переименованием при повторе) и раскрывающихся технических подробностей, плюс

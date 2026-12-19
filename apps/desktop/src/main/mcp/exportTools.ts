@@ -17,6 +17,8 @@ const HELP: Record<string, string> = {
   bitDepth: 'Output bit depth. Delivery-codec 10-bit needs explicit experimental opt-in.', container: 'Video container; audio-only uses m4a or mka.',
   audio: 'Audio settings overrides.', include: 'Include audio; must agree with include_audio if both are set.', bitrate: 'Audio bitrate in bits/second.',
   sampleRate: 'Audio sample rate in Hz; null follows composition.', channels: 'Audio channels, mono or stereo; null follows composition.',
+  burnCaptions: 'Draw caption tracks into the picture (default true).',
+  captionsFile: 'Also write the captions that play in the export (Groups included, range-shifted) as an srt or vtt file beside the video, named after it; job.captions_path reports it. Default none.',
 };
 function exportSettingsSchema(): Record<string, unknown> {
   const visit = (schema: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(schema).map(([k, v]) =>
@@ -35,7 +37,7 @@ const definition = (name: string, description: string, inputSchema: Record<strin
 function exportPresetSettingsSchema(): Record<string, unknown> {
   const settings = exportSettingsSchema();
   const properties = { ...settings.properties as Record<string, unknown> };
-  for (const key of ['encoder_engine', 'decode_engine', 'hw_accel']) delete properties[key];
+  for (const key of ['encoder_engine', 'decode_engine', 'hw_accel', 'burn_captions', 'captions_file']) delete properties[key];
   return { ...settings, properties };
 }
 const presetId = { type: 'string', minLength: 1, description: 'Exact preset ID from list_export_presets. Built-in IDs start with builtin:.' };

@@ -132,6 +132,34 @@ accident, closing the window asks before discarding, and success, discard or
 editor teardown releases the reservation and deletes the intermediates
 (`render/exportFinalization.ts`). Intermediates are not in the cache LRU.
 
+## Captions
+
+Two settings on the dialog's **Subtitle** tab (and `start_export`'s
+`settings`) decide what an export does with captions
+([captions.md](captions.md)). Neither is part of an export preset: what a
+project does with its captions is the project's choice, and a recipe saved
+before these fields existed must still read as complete.
+
+- **`burnCaptions`** (default on). Off, the export draws the project without
+  its caption-role tracks, in the root and in every Group
+  (`render/captionBurn.ts`); `render_frames` follows the same setting, so its
+  frames look as the export will.
+- **`captionsFile`** — `none` (default), `srt` or `vtt`. The captions that
+  play in the export are written beside the published video, named after it
+  (`cut.mp4` → `cut.srt`): Text layers on enabled caption-role tracks of the
+  root and of the Groups it plays, mapped through each Group's window, clipped
+  to the range and shifted so it starts at 0 (`main/state/playedCaptions.ts`,
+  the serializers `export_captions` uses). The cues are read when the job is
+  admitted, while editing is locked, so the file matches the picture.
+  The file is written after publication, under the published name, as a temp
+  file renamed or hard-linked into place, so it is whole or absent. The UI
+  replaces a file of that name; an agent's job never does: under
+  `on_conflict: fail` a collision is refused before the job exists, otherwise
+  the job reports it. A subtitle failure never fails the export: the job
+  completes with `captions_error` (`no_captions` when nothing plays in the
+  range, `captions_conflict`, `captions_write_failed`) instead of
+  `captions_path`, and the panel says which.
+
 ## Failure messages
 
 A failed export's panel leads with a summary and keeps the raw error under

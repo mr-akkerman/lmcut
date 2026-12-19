@@ -92,6 +92,7 @@ import {
   setPixiPresentationVisible,
 } from "./previewPresentation";
 import type { PreviewFrameCapture } from "../testhook/e2eHook";
+import { withoutCaptionTracks } from "./captionBurn";
 
 interface Props {
   // Explicit `| undefined` (not just `?`) so PreviewSurface can pass its own
@@ -1037,6 +1038,7 @@ async function handlePixiExport(
     stills?: import("./worker/runExport").RunExportInit["stills"];
     onStill?: import("./worker/runExport").RunExportInit["onStill"];
     decodeRouting?: ExportDecodeRouting;
+    burnCaptions?: boolean;
   },
 ): Promise<PixiExportResult> {
   const store = useProjectStore.getState();
@@ -1045,7 +1047,7 @@ async function handlePixiExport(
     throw new Error("No project loaded");
   }
   const result = await runExport({
-    summary,
+    summary: opts.burnCaptions === false ? withoutCaptionTracks(summary) : summary,
     mediaById: store.mediaById,
     writeChunk: opts.writeChunk,
     finalizationToken: opts.finalizationToken,

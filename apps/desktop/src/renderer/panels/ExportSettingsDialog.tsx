@@ -86,6 +86,8 @@ import {
   AUDIO_CHANNELS,
   audioCodecsForContainer,
   isAudioCodecContainerValid,
+  CAPTIONS_FILE_FORMATS,
+  type CaptionsFileFormat,
 } from "../render/exportSettings";
 
 type ExportCategory = "general" | "video" | "audio" | "subtitle";
@@ -158,6 +160,10 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
   const [pathCheckRevision, setPathCheckRevision] = useState(0);
   const [suggestedName, setSuggestedName] = useState<string | null>(null);
   const overwrite = useExportAutoOverwrite();
+  // Caption clips anywhere in the project (Groups included): the Subtitle
+  // pane says when there is nothing to burn in or write out.
+  const captionCount = useProjectStore((st) => Object.values(st.summary?.compositions ?? {})
+    .reduce((n, comp) => n + comp.tracks.filter((tr) => tr.role === "caption").reduce((m, tr) => m + tr.layers.length, 0), 0));
   const preferencesLoaded = useAppSettingsLoaded();
   const [savingOverwrite, setSavingOverwrite] = useState(false);
   const [overwriteSaveFailed, setOverwriteSaveFailed] = useState(false);
@@ -1439,11 +1445,35 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                   title={t("export_dialog.cat_subtitle")}
                   description={t("export_dialog.page_desc_subtitle")}
                 />
-                <CardGroup className="settings-section" ariaLabel={t("export_dialog.cat_subtitle")}>
-                  <p className="settings-card-note">
-                    {t("export_dialog.subtitle_placeholder")}
-                  </p>
+                <CardGroup title={t("export_dialog.captions_in_video")} className="settings-section">
+                  <CardGroupRow as="label" label={t("export_dialog.burn_captions")}>
+                    <AppSwitch
+                      checked={settings.burnCaptions}
+                      ariaLabel={t("export_dialog.burn_captions")}
+                      onCheckedChange={(next) => patch({ burnCaptions: next })}
+                    />
+                  </CardGroupRow>
                 </CardGroup>
+                <CardGroup title={t("export_dialog.captions_file")} className="settings-section">
+                  <CardGroupRow label={t("export_dialog.captions_file_format")}>
+                    <SegmentedControl<CaptionsFileFormat>
+                      ariaLabel={t("export_dialog.captions_file")}
+                      value={settings.captionsFile}
+                      onValueChange={(v) => patch({ captionsFile: v })}
+                      options={CAPTIONS_FILE_FORMATS.map((f) => ({ value: f, label: t(`export_dialog.captions_file_${f}`) }))}
+                    />
+                  </CardGroupRow>
+                  {settings.captionsFile !== "none" && (
+                    <p className="settings-card-note">
+                      {t("export_dialog.captions_file_note", { name: `${filename}.${settings.captionsFile}` })}
+                    </p>
+                  )}
+                </CardGroup>
+                {captionCount === 0 ? (
+                  <p className="settings-card-note">{t("export_dialog.captions_none_in_project")}</p>
+                ) : !settings.burnCaptions && settings.captionsFile === "none" && (
+                  <p role="status" className="settings-warn">{t("export_dialog.captions_nowhere")}</p>
+                )}
               </div>
             </>
           )}

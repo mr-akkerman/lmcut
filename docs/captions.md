@@ -137,6 +137,8 @@ linked, transitioned or marker-anchored captions keep their boundaries.
 
 ## Scope
 
-Video export is burn-in only; there is no soft-subtitle mux or sidecar file
-export in the export dialog. Not built: word-level/karaoke highlight,
-per-project font files, kinsoku line breaking.
+An export burns captions in by default and can write them as an SRT or WebVTT
+file beside the video instead of, or as well as, burning them in
+([export.md § Captions](export.md#captions)); there is no soft-subtitle stream
+muxed into the video. Not built: word-level/karaoke highlight, per-project
+font files, kinsoku line breaking.
