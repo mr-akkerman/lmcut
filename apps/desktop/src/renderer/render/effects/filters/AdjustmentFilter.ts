@@ -1,5 +1,5 @@
 import {
-  PassthroughFilter, defaultFilterVert, Filter, type FilterSystem, GlProgram, GpuProgram, type RenderSurface, Texture, TexturePool, UniformGroup,
+  AlphaFilter, defaultFilterVert, Filter, type FilterSystem, GlProgram, GpuProgram, type RenderSurface, Texture, TexturePool, UniformGroup,
 } from "pixi.js";
 import { FILTER_GLOBALS_WGSL } from "./bloomSources";
 import { pinUniformBuffer, releaseUniformBuffer } from "./uniformBufferResidency";
@@ -40,7 +40,10 @@ export class AdjustmentFilter extends Filter {
   private chain: readonly Filter[] = [];
   private readonly uniforms: UniformGroup;
   /// Copies the input aside when it must survive the chain (see `apply`).
-  private readonly copy = new PassthroughFilter();
+  // landmine: Pixi's PassthroughFilter throws in the export Worker's WebGL2
+  // renderer (RenderFailed "reading '2'"), so the copy is an AlphaFilter at 1,
+  // whose uniforms follow the residency contract like this filter's own.
+  private readonly copy = new AlphaFilter({ alpha: 1 });
 
   constructor() {
     const uniforms = new UniformGroup({ uOpacity: { value: 1, type: "f32" } });
@@ -107,10 +110,16 @@ export class AdjustmentFilter extends Filter {
       resources.uGradedSampler = Texture.EMPTY.source.style;
     }
     pinUniformBuffer(this.uniforms);
+    pinUniformBuffer(this.copyUniforms);
+  }
+
+  private get copyUniforms(): UniformGroup {
+    return (this.copy.resources as { alphaUniforms: UniformGroup }).alphaUniforms;
   }
 
   override destroy(destroyPrograms = false): void {
     releaseUniformBuffer(this.uniforms);
+    releaseUniformBuffer(this.copyUniforms);
     this.chain = [];
     this.copy.destroy(destroyPrograms);
     super.destroy(destroyPrograms);
