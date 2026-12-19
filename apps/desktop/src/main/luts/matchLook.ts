@@ -148,8 +148,8 @@ function checkTarget(p: Project, a: MatchLookArgs) {
   }
   // A hidden layer is not in the frames: the transfer would be fitted to
   // whatever shows beneath it.
-  if (!layer.enabled) throw new McpArgError(`layer ${layer.id} is disabled: enable it (update_layer) before matching its look`, 'target.layer_id')
-  if (!track.enabled) throw new McpArgError(`layer ${layer.id} sits on disabled track ${track.id}: enable the track before matching its look`, 'target.layer_id')
+  if (!layer.enabled) throw new McpArgError(`layer ${layer.id} is disabled: enable it (set_layer_flags) before matching its look`, 'target.layer_id')
+  if (!track.enabled) throw new McpArgError(`layer ${layer.id} sits on disabled track ${track.id}: enable the track (set_track_flags) before matching its look`, 'target.layer_id')
   let effect: Layer['effects'][number] | undefined
   if (a.effect_id !== undefined) {
     effect = layer.effects.find((e) => e.id === a.effect_id)
@@ -201,7 +201,8 @@ export async function matchLook(a: MatchLookArgs, deps: MatchLookDeps): Promise<
   // are read again before anything is written.
   deps.assertCurrent()
   const { effect } = checkTarget(deps.snapshot(), a)
-  // A repointed effect keeps its intensity; `after` mixes by it, as drawn.
+  // A repointed effect keeps its intensity; `after` mixes by a static one,
+  // as drawn (a keyframed intensity is reported at full).
   const iv = effect?.params.intensity
   const intensity = iv && iv.mode === 'Static' && typeof iv.value === 'number' ? Math.min(100, Math.max(0, iv.value)) / 100 : 1
   const reference = labSummary(refSamples), before = labSummary(targetSamples), after = labSummary(samplesThroughCube(targetSamples, cube, intensity))

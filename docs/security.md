@@ -54,7 +54,12 @@ under the app cache's `generated/<content hash>/` folder, from where the
 ordinary import copies it into `Media/`. `match_look` writes its baked table
 the same way, under the same name rules; its reference is a pool item read by
 id from its own bytes (a missing or changed file is refused, as for
-`analyze_look`) or a root timeline frame, never a path.
+`analyze_look`) or a root timeline frame, never a path. A pooled still is
+decoded whole in main only when it is a regular file (opened without
+following a link or blocking on a pipe) of at most 64 MB whose own PNG, JPEG,
+GIF or WebP header declares at most 40 megapixels; anything else is read as
+a bounded 640-px ffmpeg frame, so a decompression bomb never reaches the
+decoder.
 
 `screen-pick.html` uses the same packaged CSP with its own sandbox preload
 (`preload/screenPick.ts`), not the editor's `window.api`. It reads only its own

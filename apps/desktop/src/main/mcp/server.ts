@@ -1,5 +1,6 @@
 import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, unknownExportArguments } from "./exportTools";
 import { matchLook, MatchLookRefusal, type MatchLookArgs } from '../luts/matchLook'
+import { stillDimensions } from './stillHeader'
 import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { describeFault } from "./faultText";
 import { beatSamples } from "./frameSamples";
@@ -724,7 +725,9 @@ async function dispatchTool(
             return Promise.all(r.frames.map(async (f) => ({ t_us: f.t_us, image: await decodeJpeg(f.jpeg!) })))
           },
           assertCurrent: () => {
-            try { stillCurrent() } catch { throw new ExportJobError('project_changed', 'match_look: the project was closed or replaced while its frames rendered; nothing was written') }
+            const changed = () => new ExportJobError('project_changed', 'match_look: the project was closed or replaced while its frames rendered; nothing more was written')
+            try { stillCurrent() } catch { throw changed() }
+            if (tsHost.openedProject?.() === null || tsHost.projectOperationPending?.()) throw changed()
             jobs.assertWritable()
           },
           importGenerated: (file, text) => tsHost.mediaImporter.importGenerated(file, text, { by }),
@@ -1147,9 +1150,22 @@ async function readStillFile(path: string): Promise<Buffer> {
   try {
     const st = await handle.stat()
     if (!st.isFile() || st.size > STILL_MAX_BYTES) throw new ExportJobError('render_failed', 'the still is not a regular file within the size analysed whole')
-    const buf = Buffer.alloc(st.size)
-    const { bytesRead } = await handle.read(buf, 0, st.size, 0)
-    return buf.subarray(0, bytesRead)
+    // One byte past the size tells a file that grew since the stat; a short
+    // read is read on, never taken as the whole file.
+    const buf = Buffer.alloc(st.size + 1)
+    let got = 0
+    for (;;) {
+      const { bytesRead } = await handle.read(buf, got, buf.length - got, got)
+      if (bytesRead === 0) break
+      got += bytesRead
+      if (got === buf.length) throw new ExportJobError('render_failed', 'the still changed while it was read')
+    }
+    const bytes = buf.subarray(0, got)
+    // The size its own header declares, not the pool's metadata (the
+    // sender's word): an unknown format or a bomb takes the ffmpeg read.
+    const dim = stillDimensions(bytes)
+    if (!dim || !(dim.width > 0 && dim.height > 0) || dim.width * dim.height > STILL_MAX_PIXELS) throw new ExportJobError('render_failed', 'the still is not a size or format decoded whole for analysis')
+    return bytes
   } finally { await handle.close() }
 }
 const decodeJpeg: JpegDecoder = async (input) => {
@@ -1193,8 +1209,7 @@ export async function sourceFrameImage(backend: Backend, getTsHost: () => TsActo
   if (held === 'changed') throw new ExportJobError('source_changed', `${tool}: ${item.path_abs} was changed outside LMCut and no longer holds this media — import the original file again, or import the new file as new media`, { error: 'SourceChanged', media_id: item.id })
   // A still is decoded from its own file at full detail; the ffmpeg frame
   // read (640 px, recompressed) is its fallback, as for its thumbnail.
-  const declared = (item.metadata?.video?.width ?? 0) * (item.metadata?.video?.height ?? 0)
-  if (item.kind === 'Image' && declared <= STILL_MAX_PIXELS) { const still = await decode({ path: item.path_abs }).catch(() => undefined); if (still) return still }
+  if (item.kind === 'Image') { const still = await decode({ path: item.path_abs }).catch(() => undefined); if (still) return still }
   let blob: string | undefined
   try {
     const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src}`)

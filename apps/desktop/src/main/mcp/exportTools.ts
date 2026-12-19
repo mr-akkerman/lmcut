@@ -100,6 +100,7 @@ const EXPORT_REFUSALS: Record<string, { code: McpErrorCode; error: string; next?
   output_conflict: { code: 'invalid_params', error: 'PathExists', next: "send another output_path, or on_conflict 'rename' to add a number" },
   output_parent_missing: { code: 'invalid_params', error: 'PathNotFound', next: 'create the folder first or choose another output_path' },
   request_id_conflict: { code: 'invalid_params', error: 'RequestIdConflict', next: 'reuse a request_id only with the same arguments; send a new one for a new export' },
+  project_changed: { code: 'invalid_request', error: 'ProjectChanged' },
   export_busy: { code: 'invalid_request', error: 'ExportBusy', next: 'get_export_status reports its progress; wait for it to finish, or cancel_export it' },
   export_active: { code: 'invalid_request', error: 'ExportBusy', next: 'get_export_status reports its progress; retry when it is terminal' },
   renderer_unavailable: { code: 'invalid_request', error: 'RendererUnavailable' },

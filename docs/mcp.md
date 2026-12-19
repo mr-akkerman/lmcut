@@ -601,7 +601,8 @@ running, before anything is written. `apply_to` is `layer` only (adjustment laye
 come with their drawing). Answers `lut_media_id`, `effect_id`, `effect`
 (`added` / `updated`), `t_target_us`, Lab summaries `reference`, `before`,
 `after` and `distance { before, after }`; `after` is the target sampled
-through the baked table, mixed by a repointed effect's intensity. Two commits, the import and the effect; a refused
+through the baked table, mixed by a repointed effect's static intensity
+(a keyframed one is reported at full). Two commits, the import and the effect; a refused
 effect leaves the LUT in the pool and says so), `delete_media`
 (`force` cascades like `delete_layers`; a LUT read by effects or look
 templates refuses with `MediaInUse { referenced_by, effects, looks }`, and
