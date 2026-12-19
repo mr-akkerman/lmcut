@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Karaoke highlight is a Text style; its words are derived

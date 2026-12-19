@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Export writes captions as a sidecar file
