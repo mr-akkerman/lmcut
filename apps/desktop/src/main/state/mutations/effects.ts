@@ -19,7 +19,13 @@ import { isAudioKind } from '../../../shared/audioEffects/catalog'
 export interface EffectPatch {
   enabled?: boolean | null
   params?: Record<string, Animated<number> | null> | null
+  /** The file the effect reads (schema 6, ADR 0175); null clears it. Only
+   *  the `lut` kind takes one, and only a `Lut` pool item. */
+  asset?: { media_id: Uuid } | null
 }
+
+/** The kinds that read an `asset`, and the pool kind each needs. */
+const ASSET_KINDS: Readonly<Record<string, string>> = { lut: 'Lut' }
 
 /** Locate the layer's effect chain or throw LayerNotFound. */
 function effectsOrThrow(p: Project, layerId: Uuid): Effect[] {
@@ -78,7 +84,17 @@ export function applyUpdateEffect(p: Project, layerId: Uuid, effectId: Uuid, pat
       if (v !== null) checkAudioEffectParamStatic(e, k, v)
     }
   }
+  if (patch.asset !== undefined) {
+    const need = ASSET_KINDS[e.kind]
+    if (patch.asset !== null) {
+      if (!need) throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect kind ${e.kind} reads no file; only ${Object.keys(ASSET_KINDS).join(', ')} takes an asset` })
+      const item = Object.hasOwn(p.media_pool, patch.asset.media_id) ? p.media_pool[patch.asset.media_id] : undefined
+      if (!item) throw new CommandFailure({ error: 'MediaNotFound', media: patch.asset.media_id })
+      if (item.kind !== need) throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `media ${item.id} is a ${item.kind} item; a ${e.kind} effect reads a ${need} item` })
+    }
+  }
   if (typeof patch.enabled === 'boolean') e.enabled = patch.enabled
+  if (patch.asset !== undefined) e.asset = patch.asset === null ? null : { media_id: patch.asset.media_id }
   if (patch.params && typeof patch.params === 'object') {
     // The SECOND effect-param write entry, alongside applyUpdateLayerParamTrack's
     // `effects[..].params[..]` path — so quantization has to happen at both or the

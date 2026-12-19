@@ -107,6 +107,8 @@ describe("ru-RU locale", () => {
     "settings.layout_theme_sizes.4k",
     // Colour model name.
     "effects.hsl.name",
+    // Colour lookup table: graders call it a LUT in Russian too.
+    "kinds.lut",
     // Axis letters.
     "property_panel.x",
     "property_panel.y",

@@ -3372,6 +3372,7 @@ const enUS = {
     image: "Image",
     subtitle: "Subtitle",
     font: "Font",
+    lut: "LUT",
     // LayerParams discriminants
     videoclip: "Video",
     imageoverlay: "Image",
@@ -3379,6 +3380,7 @@ const enUS = {
     motif: "Motif",
     color: "Color",
     compositionref: "Group",
+    adjustment: "Adjustment",
     // Markers have no kind discriminant; the history panel's entity-label chain
     // uses this as their last rung so a blank-labelled marker never renders as a
     // raw uuid (main/state/history-labels.ts).

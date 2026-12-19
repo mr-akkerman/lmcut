@@ -122,6 +122,9 @@ export function animatableParams(kind: string, scaleLinked = false, positionMode
     // and no opacity of its own.
     case "Color":
       return [COLOR_FILL];
+    // An Adjustment layer has no transform: its opacity is its only param.
+    case "Adjustment":
+      return [OPACITY];
     default:
       return [];
   }

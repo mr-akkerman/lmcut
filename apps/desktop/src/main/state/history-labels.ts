@@ -219,7 +219,7 @@ function derivedTrackKey(role: string | null, index: number): { label_key: strin
  *  check they all resolve — an unresolvable one renders as a raw key in the
  *  panel. */
 export const ENTITY_LABEL_KEYS: readonly string[] = [
-  ...['VideoClip', 'ImageOverlay', 'Audio', 'Text', 'Color', 'Motif', 'Marker'].map((k) => kindKey(k).label_key),
+  ...['VideoClip', 'ImageOverlay', 'Audio', 'Text', 'Color', 'Motif', 'Adjustment', 'Marker'].map((k) => kindKey(k).label_key),
   ...[...Object.keys(TRACK_ROLE_WIRE), null].map((role) => derivedTrackKey(role, 0).label_key),
 ]
 

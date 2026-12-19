@@ -268,7 +268,7 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `project://composition` | one composition's settings only (`composition_id`, no tracks); `?composition=<id>` for a Group's |
 | `project://compositions` | every composition (`composition_id`, label, duration) with `ref_count` (Group layers pointing at it; 0 = root or orphan) |
 | `project://media` | the media pool keyed by media id; each row is the item with its `media_id` and `derivatives` |
-| `project://tracks` | a composition's tracks (`track_id`, `enabled`, `locked`, `role`) with layer **envelopes** keyed like the edit records (`layer_id`, `effects[].effect_id`) and carrying what tells layers apart: `media_id`, Text `content` (first 80 chars), Audio `role`, `motif_id`, a Group's `composition_id`, `rate` when ≠ 1 — what an agent plans timeline edits against |
+| `project://tracks` | a composition's tracks (`track_id`, `enabled`, `locked`, `role`) with layer **envelopes** keyed like the edit records (`layer_id`, `effects[].effect_id`) and carrying what tells layers apart: `media_id`, Text `content` (first 80 chars), Audio `role`, `motif_id`, a Group's `composition_id`, `rate` when ≠ 1, an effect's `asset { media_id }` and its mask's `shape` when set (the mask's tracks are `project://layers/{id}`'s) — what an agent plans timeline edits against |
 | `project://layers/{id}` | one layer in full (`layer_id`, params, effects with `effect_id`), from any composition; stored key times as `local_t_us` |
 | `project://markers` | a composition's markers as marker records (`marker_id`, `t_us`, `t_end_us`, `anchor`) |
 | `project://links` | a composition's links as link records `{ link_id, composition_id, members }` |

@@ -6,7 +6,7 @@ import type { Animated, Composition, Layer, MediaItem, Project } from './model'
 import { stitchIdOf } from './mutations/stitch'
 import { linkRecord, markerRecord, mediaRecord, transitionRecord } from './mcp-results'
 import { derivativeStates } from './derivative-jobs'
-import { referencingLayers } from './mutations/media'
+import { assetReferences, referencingLayers } from './mutations/media'
 import { eachLayer, rootComposition } from './model'
 import { serializeProject } from './serialize'
 
@@ -115,8 +115,9 @@ export function layerEnvelope(layer: Layer, c: Composition): Record<string, unkn
     link_id: c.links.find((g) => g.members.includes(layer.id))?.id ?? null,
     stitch_id: stitchIdOf(c, layer.id),
     // `asset` and `mask` (schema 6) only when set, so the common envelope
-    // stays two keys per effect.
-    effects: layer.effects.map((e) => ({ effect_id: e.id, kind: e.kind, ...(e.asset ? { asset: e.asset } : {}), ...(e.mask ? { mask: e.mask } : {}) })),
+    // stays two keys per effect; the mask shows its shape only, its tracks
+    // are the layer read's (`project://layers/{id}`).
+    effects: layer.effects.map((e) => ({ effect_id: e.id, kind: e.kind, ...(e.asset ? { asset: { media_id: e.asset.media_id } } : {}), ...(e.mask ? { mask: { shape: e.mask.shape } } : {}) })),
     keyframed: keyframedParams(layer),
   }
 }
@@ -225,7 +226,7 @@ export function mediaCard(p: Project, id: string): Record<string, unknown> | nul
   const record = mediaRecord(p, id)
   if (!record) return null
   const item = p.media_pool[id]!
-  return { ...record, path_rel: item.path_rel, used_by: referencingLayers(p, id), derivatives: derivativeStates(item),
+  return { ...record, path_rel: item.path_rel, used_by: [...new Set([...referencingLayers(p, id), ...assetReferences(p, id).effects.map((r) => r.layer)])], derivatives: derivativeStates(item),
     resources: MEDIA_SUBRESOURCES[item.kind].map((r) => `${PREFIX_MEDIA}${id}/${r}`) }
 }
 

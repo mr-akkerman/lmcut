@@ -470,7 +470,7 @@ function LayerPanel({
         return (
           <>
             {multiPrimaryNote}
-            {layer.params.kind !== "Audio" && layer.params.kind !== "Color" ? (
+            {layer.params.kind !== "Audio" && layer.params.kind !== "Color" && layer.params.kind !== "Adjustment" ? (
               <TransformFields
                 layer={layer}
                 scaleLinked={layer.params.scale_linked}
@@ -675,7 +675,7 @@ function LayerPanel({
         {track?.locked ? <p className="prop-hint">{t("property_panel.track_locked_hint")}</p> : null}
       </div>
       {multiPrimaryNote}
-      {layer.params.kind !== "Audio" && layer.params.kind !== "Color" ? (
+      {layer.params.kind !== "Audio" && layer.params.kind !== "Color" && layer.params.kind !== "Adjustment" ? (
         <TransformFields layer={layer} scaleLinked={layer.params.scale_linked} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
       ) : null}
       <PropSection layerKind={layer.kind} sectionId="timing" title={t("property_panel.time")}>

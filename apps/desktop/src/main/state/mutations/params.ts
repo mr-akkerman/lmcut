@@ -1,7 +1,7 @@
 import { sourceIn, sourceOut, layerRate, layerRateNumber, writeSourceWindow } from '../../../renderer/layerTiming'
 import { approximateTime, exactTime, subtractTime, addTime, multiplyTime } from '../../../renderer/timeMapping'
 import { canonicalCrop, cropProblem, type CropRect } from '../../../shared/crop'
-import type { Animated, AudioParams, AudioRole, ColorParams, CompositionRefParams, ImageOverlayParams, Karaoke, Layer, MotifParams, Project, Rgba, TextAlign, TextAnimPreset, TextParams, Uuid, VAlign, VideoClipParams , Shadow} from '../model'
+import type { AdjustmentParams, Animated, AudioParams, AudioRole, ColorParams, CompositionRefParams, ImageOverlayParams, Karaoke, Layer, MotifParams, Project, Rgba, TextAlign, TextAnimPreset, TextParams, Uuid, VAlign, VideoClipParams , Shadow} from '../model'
 import { CommandFailure } from '../errors'
 import { TEXT_INTROS, TEXT_OUTROS } from '../../../shared/textAnimation'
 import { KARAOKE_MODES } from '../../../shared/karaoke'
@@ -48,6 +48,8 @@ export type LayerParamsPatch =
    *  and no renderer draws another mode yet. Rendering, UI and MCP land
    *  together when one does. */
   | { kind: 'CompositionRef'; src_in_us?: number; src_out_us?: number; x?: number; y?: number; scale_x?: number; scale_y?: number; opacity?: number; rotation_deg?: number; anchor_x?: number; anchor_y?: number }
+  /** An Adjustment layer (ADR 0176): its opacity is its only param. */
+  | { kind: 'Adjustment'; opacity?: number }
 
 const stat = <T>(value: T): Animated<T> => ({ mode: 'Static', value })
 
@@ -410,6 +412,12 @@ export function applyParamsPatch(layer: Layer, patch: LayerParamsPatch): void {
       if (patch.fade_out_us !== undefined) au.fade_out_us = patch.fade_out_us
       if (patch.mute !== undefined) au.mute = patch.mute
       if (patch.role !== undefined) au.role = patch.role
+      return
+    }
+    case 'Adjustment': {
+      const ad = p as AdjustmentParams
+      const opacityP = authored('opacity', patch.opacity)
+      if (opacityP !== undefined) ad.opacity = stat(opacityP)
       return
     }
   }

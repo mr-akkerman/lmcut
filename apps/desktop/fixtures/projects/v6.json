@@ -2,10 +2,10 @@
   "schema_version": 6,
   "project_id": "00000000-0000-0000-0000-000000000003",
   "metadata": {
-    "name": "Schema v5 fixture",
+    "name": "Schema v6 fixture",
     "created_at": "2026-01-01T00:00:00.000Z",
     "modified_at": "2026-01-01T00:00:00.000Z",
-    "description": "Frozen v5 schema fixture — see fixtures/projects/README.md"
+    "description": "Frozen v6 schema fixture — see fixtures/projects/README.md"
   },
   "compositions": {
     "00000000-0000-0000-0000-000000000004": {

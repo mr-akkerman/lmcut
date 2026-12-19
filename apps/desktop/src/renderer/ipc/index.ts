@@ -338,6 +338,16 @@ export interface EffectView {
   kind: string;
   enabled: boolean;
   params: Record<string, AnimTrack<number>>;
+  /// Schema 6: the file the effect reads (`lut`), and where it applies.
+  asset?: { media_id: string } | null;
+  mask?: EffectMaskView | null;
+}
+
+/// An effect mask (schema 6, ADR 0176) as the summary carries it.
+export interface EffectMaskView {
+  shape: "rect" | "ellipse";
+  x: AnimTrack<number>; y: AnimTrack<number>; w: AnimTrack<number>; h: AnimTrack<number>;
+  rotation: AnimTrack<number>; feather: AnimTrack<number>; invert: AnimTrack<number>;
 }
 
 /// Partial update for an effect — mirrors main's `EffectPatch`. Ordinary param
@@ -385,7 +395,14 @@ export type LayerParamsView =
   | ({ kind: "Color" } & ColorView)
   | ({ kind: "Audio" } & AudioView)
   | ({ kind: "Motif" } & MotifView)
-  | ({ kind: "CompositionRef" } & CompositionRefView);
+  | ({ kind: "CompositionRef" } & CompositionRefView)
+  | ({ kind: "Adjustment" } & AdjustmentView);
+
+/// An Adjustment layer (schema 6, ADR 0176): its effect chain grades what is
+/// below it; `opacity` mixes the graded result over the ungraded one.
+export interface AdjustmentView {
+  opacity: AnimTrack<number>;
+}
 
 /// A Group layer: its source is another composition (ADR 0052 §4) — the entry
 /// `ProjectSummary.compositions[composition_id]`. Drawn by one `CompositionNode`

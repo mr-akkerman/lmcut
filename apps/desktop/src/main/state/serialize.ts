@@ -4,6 +4,8 @@ import { frameGrid, gridForLayerKind, snapOnGrid, snapUpOnGrid, type Grid } from
 import { scaleTracksTwins } from './mutations/scaleLink'
 import { positionProblem } from '../../shared/position'
 import { isUuid } from './ids'
+import { effectAssetProblem, effectMaskProblem, filtersProblem, looksProblem } from './schema6Shapes'
+import { MASK_TRACKS } from './mutations/animated'
 
 function serializeLink(g: Link): unknown {
   return { id: g.id, members: [...g.members].sort() }
@@ -15,8 +17,21 @@ function serializeLink(g: Link): unknown {
  *  null is written (the Rust twin is a plain `Option<String>`). */
 export function serializeProject(p: Project): unknown {
   const compositions: Record<string, unknown> = {}
-  for (const [id, c] of Object.entries(p.compositions)) compositions[id] = { ...c, links: c.links.map(serializeLink) }
-  return { ...p, compositions }
+  for (const [id, c] of Object.entries(p.compositions)) {
+    compositions[id] = { ...c, links: c.links.map(serializeLink), tracks: c.tracks.map((t) => ({ ...t, layers: t.layers.map((l) => ({ ...l, effects: l.effects.map(serializeEffect) })) })) }
+  }
+  const looks: Record<string, unknown> = {}
+  for (const [id, look] of Object.entries(p.looks)) looks[id] = { ...look, effects: look.effects.map(serializeEffect) }
+  return { ...p, compositions, looks }
+}
+
+/** An effect's schema-6 `asset` and `mask` are written only when set, as the
+ *  Rust twin's `skip_serializing_if` does: a null in memory never reaches the
+ *  file. */
+function serializeEffect<E extends { asset?: unknown; mask?: unknown }>(e: E): E {
+  if (e.asset != null && e.mask != null) return e
+  const { asset, mask, ...rest } = e
+  return { ...rest, ...(asset != null ? { asset } : {}), ...(mask != null ? { mask } : {}) } as E
 }
 
 /** One timeline field the load pass had to move: onto its own lattice (the
@@ -425,6 +440,11 @@ export function refuseRetiredKeyframeShape(o: Record<string, unknown>): void {
           if (!isObj(e) || !isObj(e.params)) continue
           const eid = typeof e.id === 'string' ? e.id : '<no id>'
           for (const [k, v] of Object.entries(e.params)) checkTrack(`layer ${lid} effects[${eid}].params.${k}`, v)
+          // Schema 6: the asset is flat and the mask exactly seven number
+          // tracks, so no walker below meets an unexpected shape.
+          const shapeProblem = effectAssetProblem(e.asset) ?? effectMaskProblem(e.mask)
+          if (shapeProblem) throw new Error(`parseProject: layer ${lid} effects[${eid}]: ${shapeProblem}`)
+          if (isObj(e.mask)) for (const k of MASK_TRACKS) checkTrack(`layer ${lid} effects[${eid}].mask.${k}`, e.mask[k])
         }
       }
     }
@@ -502,11 +522,13 @@ export function parseProject(json: unknown, opts: ParseProjectOptions = {}): Pro
   requireObject('audio_roles')
   requireObject('settings')
   // Schema 6 (ADR 0174, 0177): the migration step adds both maps, so a file at
-  // this version without them is malformed, not old. Their contents are checked
-  // where they are used: a filter's source by the compiler, a look's chain when
-  // it is applied.
+  // this version without them is malformed, not old. Each entry's frame is
+  // checked here (schema6Shapes.ts); a filter's source is the compiler's to
+  // judge, a look's chain is checked again when it is applied.
   requireObject('filters')
   requireObject('looks')
+  const libraryProblem = filtersProblem(o.filters as Record<string, unknown>) ?? looksProblem(o.looks as Record<string, unknown>)
+  if (libraryProblem) throw new Error(`parseProject: ${libraryProblem}`)
   // The composition container. REQUIRED, no default: a file without it is the
   // flat pre-container shape and must fail here, loudly, rather than open as an
   // empty project (spec § Cut-over). `id === key`, fps and the lattice are

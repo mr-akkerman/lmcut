@@ -9,6 +9,11 @@ import { parseProjectJson, serializeProjectToJson } from './persistence'
 import { validate } from './validate'
 import { applySplitLayer } from './mutations/split'
 import { layerEnvelope } from './resource-views'
+import { seededGen } from './ids'
+import { createActor } from './actor'
+import { applyUpdateEffect } from './mutations/effects'
+import { serializeProject } from './serialize'
+import { applyAddTransition } from './mutations/transitions'
 import type { Keyframe } from './model'
 
 const fixture = (v: number) => readFileSync(`fixtures/projects/v${v}.json`, 'utf8')
@@ -52,7 +57,7 @@ function richProject(): Project {
   }
   const layers = Object.values(p.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers))
   const host = layers.find((l) => l.params.kind === 'Color')!
-  const lut: Effect = { id: '00000000-0000-0000-0000-0000000000e1', kind: 'lut', enabled: true, params: { mix: k(80) }, asset: { media_id: '00000000-0000-0000-0000-0000000000cb' } }
+  const lut: Effect = { id: '00000000-0000-0000-0000-0000000000e1', kind: 'lut', enabled: true, params: { intensity: k(80) }, asset: { media_id: '00000000-0000-0000-0000-0000000000cb' } }
   const masked: Effect = {
     id: '00000000-0000-0000-0000-0000000000e2', kind: 'exposure', enabled: true, params: { stops: k(1) },
     mask: { shape: 'ellipse', x: k(0.5), y: k(0.5), w: k(0.4), h: k(0.3), rotation: k(15), feather: k(0.1), invert: k(0) },
@@ -101,6 +106,52 @@ describe('schema 6 shapes', () => {
     expect(() => validate(p)).toThrow(expect.objectContaining({ err: expect.objectContaining({ field: 'mask.shape' }) }))
   })
 
+  const firstMasked = (p: Project) => Object.values(p.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers.flatMap((l) => l.effects))).find((e) => e.mask)!
+
+  it('refuses a mask missing a track or carrying a stray field, without throwing a TypeError', () => {
+    const missing = richProject()
+    delete (firstMasked(missing).mask as unknown as Record<string, unknown>).invert
+    expect(() => validate(missing)).toThrow(expect.objectContaining({ err: expect.objectContaining({ field: 'mask', detail: expect.stringMatching(/mask\.invert/) }) }))
+    expect(() => parseProjectJson(serializeProjectToJson(missing))).toThrow(/mask\.invert/)
+    const stray = richProject()
+    ;(firstMasked(stray).mask as unknown as Record<string, unknown>).note = { deep: {} }
+    expect(() => parseProjectJson(serializeProjectToJson(stray))).toThrow(/unknown field note/)
+  })
+
+  it('refuses a mask track that is not a number track', () => {
+    const p = richProject()
+    ;(firstMasked(p).mask as unknown as Record<string, unknown>).x = 'left'
+    expect(() => parseProjectJson(serializeProjectToJson(p))).toThrow(/mask\.x is not a track object/)
+  })
+
+  it('refuses an asset that is not exactly { media_id: uuid }', () => {
+    for (const asset of [{}, { media_id: 'undefined' }, { media_id: '00000000-0000-0000-0000-0000000000cb', extra: 1 }, 'lut']) {
+      const p = richProject()
+      const lut = Object.values(p.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers.flatMap((l) => l.effects))).find((e) => e.asset)!
+      ;(lut as unknown as Record<string, unknown>).asset = asset
+      expect(() => validate(p)).toThrow(expect.objectContaining({ err: expect.objectContaining({ field: 'asset' }) }))
+      expect(() => parseProjectJson(serializeProjectToJson(p))).toThrow(/asset must be/)
+    }
+  })
+
+  it('refuses filters and looks that nest too deep or lack their fields', () => {
+    let deep: Record<string, unknown> = {}
+    const root = deep
+    for (let i = 0; i < 200; i++) { const next = {}; deep.n = next; deep = next }
+    const deepFilter = richProject()
+    ;(deepFilter.filters['warm-split']!.meta as unknown as Record<string, unknown>).extra = root
+    expect(() => parseProjectJson(serializeProjectToJson(deepFilter))).toThrow(/filters\[warm-split\] nests too deep/)
+    const nameless = richProject()
+    delete (nameless.looks.dusk as unknown as Record<string, unknown>).name
+    expect(() => parseProjectJson(serializeProjectToJson(nameless))).toThrow(/looks\[dusk\]\.name/)
+    const badTrack = richProject()
+    ;(badTrack.looks.dusk!.effects[0]!.params as Record<string, unknown>).stops = { mode: 'Static', value: 'NaN' }
+    expect(() => parseProjectJson(serializeProjectToJson(badTrack))).toThrow(/params\.stops needs a finite number/)
+    const bigSource = richProject()
+    bigSource.filters['warm-split']!.source_wgsl = 'x'.repeat(64 * 1024 + 1)
+    expect(() => parseProjectJson(serializeProjectToJson(bigSource))).toThrow(/at most 64 KB/)
+  })
+
   it('refuses a schema-6 file without filters or looks', () => {
     for (const key of ['filters', 'looks']) {
       const wire = JSON.parse(fixture(6)) as Record<string, unknown>
@@ -121,7 +172,7 @@ describe('schema 6 shapes', () => {
     const fps = comp.fps
     const frame = Math.round(1_000_000 * fps.den / fps.num)
     const at = layer.t_start_us + Math.round(span / 2 / frame) * frame
-    const { right } = applySplitLayer(p, () => '00000000-0000-0000-0000-00000000ff' + String(Math.random()).slice(2, 4), layer.id, at, false)
+    const { right } = applySplitLayer(p, seededGen(), layer.id, at, false)
     const r = comp.tracks.flatMap((t) => t.layers).find((l) => l.id === right)!
     const rMasked = r.effects.find((e) => e.mask)!
     const offset = at - layer.t_start_us
@@ -131,6 +182,62 @@ describe('schema 6 shapes', () => {
     expect(Math.abs(times(rMasked.mask!.x).at(-1)! - (span - offset))).toBeLessThan(frame)
   })
 
+  it('never writes a null asset or mask, on layers or in look templates', () => {
+    const p = richProject()
+    const plain = Object.values(p.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers.flatMap((l) => l.effects))).find((e) => !e.asset && !e.mask)!
+    plain.asset = null
+    plain.mask = null
+    p.looks.dusk!.effects[0]!.asset = null
+    const wire = JSON.stringify(serializeProject(p))
+    expect(wire).not.toMatch(/"asset":null|"mask":null/)
+    expect(wire).toMatch(/"asset":\{"media_id"/)
+  })
+
+  it('refuses a mask on an audio effect and a transition touching an Adjustment layer', () => {
+    const p = richProject()
+    const audio = Object.values(p.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers)).find((l) => l.params.kind === 'Audio')
+    if (audio) {
+      audio.effects.push({ id: '00000000-0000-0000-0000-0000000000e9', kind: 'audio.gain', enabled: true, params: {}, mask: firstMasked(p).mask })
+      expect(() => validate(p)).toThrow(expect.objectContaining({ err: expect.objectContaining({ field: 'mask', detail: expect.stringMatching(/audio effect takes no mask/) }) }))
+      audio.effects.pop()
+    }
+    const root = p.compositions[p.root_id]!
+    const lane = root.tracks.find((t) => t.layers.some((l) => l.params.kind === 'Adjustment'))!
+    const adj = lane.layers[0]!
+    const mid = Math.round((adj.t_start_us + adj.t_end_us) / 2 / 40_000) * 40_000
+    lane.layers.push({ ...structuredClone(adj), id: '00000000-0000-0000-0000-0000000000ae', t_start_us: mid, t_end_us: adj.t_end_us })
+    adj.t_end_us = mid
+    expect(() => applyAddTransition(p, seededGen(), adj.id, '00000000-0000-0000-0000-0000000000ae', 200_000, { kind: 'Crossfade' } as never, 'overlap')).toThrow(expect.objectContaining({ err: expect.objectContaining({ error: 'TransitionUnsupportedLayerKind' }) }))
+  })
+
+  it('counts a LUT read by effects and looks as in use; force removes those, never their layers or looks', () => {
+    const LUT = '00000000-0000-0000-0000-0000000000cb'
+    const initial = richProject()
+    initial.looks.dusk!.effects.push({ kind: 'lut', enabled: true, params: {}, asset: { media_id: LUT } })
+    const host = Object.values(initial.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers)).find((l) => l.effects.some((e) => e.asset))!
+    const a = createActor({ initial, idGen: seededGen(), clock: () => '<TS>' })
+    const r = a.dispatch('remove_media', { media: LUT, force: false })
+    expect(!r.ok && r.error).toMatchObject({ error: 'MediaInUse', referenced_by: [host.id], effects: ['00000000-0000-0000-0000-0000000000e1'], looks: ['dusk'] })
+    expect(a.dispatch('remove_media', { media: LUT, force: true }).ok).toBe(true)
+    const after = a.snapshot()
+    expect(after.media_pool[LUT]).toBeUndefined()
+    const kept = Object.values(after.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers)).find((l) => l.id === host.id)!
+    expect(kept.effects.map((e) => e.kind)).toEqual(['exposure'])
+    expect(after.looks.dusk!.effects.map((e) => e.kind)).toEqual(['exposure'])
+    a.dispatch('undo', {})
+    expect(a.snapshot().media_pool[LUT]).toBeDefined()
+  })
+
+  it('writes an effect asset only for the lut kind and a Lut item', () => {
+    const p = richProject()
+    const layers = Object.values(p.compositions).flatMap((c) => c.tracks.flatMap((t) => t.layers))
+    const host = layers.find((l) => l.effects.some((e) => e.asset))!
+    const video = Object.values(p.media_pool).find((m) => m.kind === 'Video')!
+    expect(() => applyUpdateEffect(p, host.id, '00000000-0000-0000-0000-0000000000e2', { asset: { media_id: '00000000-0000-0000-0000-0000000000cb' } })).toThrow(expect.objectContaining({ err: expect.objectContaining({ field: 'asset', detail: expect.stringMatching(/reads no file/) }) }))
+    expect(() => applyUpdateEffect(p, host.id, '00000000-0000-0000-0000-0000000000e1', { asset: { media_id: video.id } })).toThrow(expect.objectContaining({ err: expect.objectContaining({ detail: expect.stringMatching(/reads a Lut item/) }) }))
+    expect(() => applyUpdateEffect(p, host.id, '00000000-0000-0000-0000-0000000000e1', { asset: { media_id: '00000000-0000-0000-0000-0000000000ff' } })).toThrow(expect.objectContaining({ err: expect.objectContaining({ error: 'MediaNotFound' }) }))
+  })
+
   it('shows asset and mask in the tracks envelope only when set', () => {
     const p = richProject()
     const comp = p.compositions[p.root_id]!
@@ -138,7 +245,8 @@ describe('schema 6 shapes', () => {
     const [host, hostComp] = all.find(([l]) => l.effects.some((e) => e.asset))!
     const effects = layerEnvelope(host, hostComp).effects as Array<Record<string, unknown>>
     expect(effects.find((e) => e.kind === 'lut')).toMatchObject({ asset: { media_id: '00000000-0000-0000-0000-0000000000cb' } })
-    expect(effects.find((e) => e.kind === 'exposure')).toMatchObject({ mask: { shape: 'ellipse' } })
+    // The envelope carries the mask's shape only, never its tracks.
+    expect(effects.find((e) => e.kind === 'exposure')!.mask).toEqual({ shape: 'ellipse' })
     const adj = comp.tracks.flatMap((t) => t.layers).find((l) => l.params.kind === 'Adjustment')!
     expect(Object.keys((layerEnvelope(adj, comp).effects as Array<Record<string, unknown>>)[0]!)).toEqual(['effect_id', 'kind'])
   })

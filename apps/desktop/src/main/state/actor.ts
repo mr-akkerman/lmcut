@@ -49,7 +49,7 @@ import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/
 import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectPatch } from './mutations/effects'
 import { applyAddTransition, applyRemoveTransition, applyUpdateTransition, type TransitionBounce } from './mutations/transitions'
 import { videoClipParams, audioParams, imageOverlayParams, mediaExtent, applySeparateAudio, mediaItemTemplate,
-  applySetMediaDerivatives, applySetMediaWorkspacePaths, applySetMediaHash, applySetMediaRotation, referencingLayers,
+  applySetMediaDerivatives, applySetMediaWorkspacePaths, applySetMediaHash, applySetMediaRotation, referencingLayers, assetReferences,
   type MediaDerivativesPatch, type WorkspacePaths } from './mutations/media'
 import type { MediaItem } from './model'
 import { applyParamsPatch, applyUpdateLayerParams, applyUpdateLayerParamTrack, type LayerParamsPatch } from './mutations/params'
@@ -909,6 +909,19 @@ export function createActor(opts: ActorOptions): ActorHandle {
     if (!(id in cur.media_pool)) throw new CommandFailure({ error: 'MediaNotFound', media: id })
     const referencing = referencingLayers(cur, id)
     if (referencing.length > 0 && !force) throw new CommandFailure({ error: 'MediaInUse', media: id, referenced_by: referencing })
+    // A LUT is read by effects and look templates, never by a layer: force
+    // removes those (the layers and looks stay), ADR 0175.
+    const assets = assetReferences(cur, id)
+    if (assets.effects.length + assets.looks.length > 0) {
+      if (!force) throw new CommandFailure({ error: 'MediaInUse', media: id, referenced_by: [...new Set(assets.effects.map((r) => r.layer))], effects: assets.effects.map((r) => r.effect), looks: assets.looks })
+      const hosts = [...new Set(assets.effects.map((r) => r.layer))]
+      commit(removedMediaSummary(id, hosts.length), hosts.map((l) => ({ kind: 'Layer', id: l })), { kind: 'Coarse' }, (d) => {
+        for (const { layer } of eachLayer(d)) layer.effects = layer.effects.filter((e) => e.asset?.media_id !== id)
+        for (const look of Object.values(d.looks)) look.effects = look.effects.filter((t) => t.asset?.media_id !== id)
+        delete d.media_pool[id]
+      })
+      return
+    }
     if (referencing.length === 0) {
       const nextPool = { ...cur.media_pool }
       delete nextPool[id]
@@ -1597,7 +1610,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         // parser, land in the same commit as the effect.
         case 'add_effect': return { ok: true, value: commit(HISTORY_SUMMARY.effectAdd, [{ kind: 'Layer', id: a.layer as Uuid }], { kind: 'Coarse' }, (d) => {
           const id = applyAddEffect(d, idGen, a.layer as Uuid, a.kind as string)
-          if (a.params) applyUpdateEffect(d, a.layer as Uuid, id, { params: a.params as Record<string, Animated<number>> })
+          if (a.params || a.asset) applyUpdateEffect(d, a.layer as Uuid, id, { ...(a.params ? { params: a.params as Record<string, Animated<number>> } : {}), ...(a.asset ? { asset: a.asset as { media_id: Uuid } } : {}) })
           return id
         }) }
         case 'update_effect': commit(HISTORY_SUMMARY.effectUpdate, [{ kind: 'Layer', id: a.layer as Uuid }], { kind: 'Coarse' }, (d) => applyUpdateEffect(d, a.layer as Uuid, a.effect as Uuid, a.patch as EffectPatch)); return { ok: true, value: null }
@@ -1979,6 +1992,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         if (item.kind === 'Subtitle') throw new McpArgError(`${at}: media ${c.media} is a subtitle document, not a picture. Use apply_subtitles to lay its cues onto the caption tracks, or kind text for a single title.`, `${at}.content.media_id`)
         if (item.kind === 'Image') throw new McpArgError(`${at}: media ${c.media} is an Image: a still has no source window. Use kind image.`, `${at}.content.media_id`)
         if (item.kind === 'Font') throw new McpArgError(fontIsNoLayer(at, c.media, item), `${at}.content.media_id`)
+        if (item.kind !== 'Video') throw new McpArgError(`${at}: media ${c.media} is a ${item.kind} item: a LUT is applied with add_effect kind lut and asset { media_id }, never placed on a track.`, `${at}.content.media_id`)
         const hasAudio = item.metadata.audio != null
         if (c.audio === 'linked' && !hasAudio) throw new McpArgError(`${at}.content.audio: media ${c.media} has no audio stream to link; omit audio or send "none"`, `${at}.content.audio`)
         const pair = c.audio === 'linked' || (c.audio === null && hasAudio && snap.settings.auto_pair_audio_on_import === true)

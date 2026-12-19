@@ -152,9 +152,12 @@ without ids — and `meta`, [ADR 0177](adr/0177-looks-and-the-filter-library.md)
 `content`, `pairs_with`, `strength_hint`, `created_at`, optional
 `source_request`) is written by the agent that made the entry: data for
 choosing one, never instructions. Both maps are required at schema 6 (the
-step adds them); their contents are checked where they are used — a filter's
-source by the shader compiler, a look's chain when it is applied. Rust keeps
-them opaque.
+step adds them). Load checks each entry's frame: a name and a meta object,
+nesting at most 24 levels; a filter's `source_wgsl` at most 64 KB and at most
+24 `params`, an integer `revision`; a look's templates each a `kind`, number
+tracks as `params` and a valid `asset` / `mask`. What a source means is the
+shader compiler's to judge, what a chain draws is checked when it is applied.
+Rust keeps them opaque.
 
 ## Composition
 
@@ -298,7 +301,9 @@ An older build reads such a project and keeps the item, but has no `Font`
 kind: that item's `media://` resource and its derivative jobs fail there
 (ADR 0173).
 
-`Lut` (schema 6) is a 3D colour lookup table in `.cube` form, read by a `lut`
+`Lut` (schema 6) is a colour lookup table in `.cube` form (3D up to 65³ or 1D
+up to 4096 points, file up to 8 MB; `metadata.lut` records `dims`, `size` and
+`title`), read by a `lut`
 effect through its `asset` ([ADR 0175](adr/0175-luts-are-pool-items-referenced-by-effects.md)).
 It carries no picture or sound, answers no `media://` sub-resource, and is
 placed on no track; import arrives with the `lut` effect (task 21.6).
@@ -370,13 +375,17 @@ Two optional effect fields arrived with schema 6; both are absent (or `null`)
 on an effect without them, and written only when set:
 
 - `asset: { media_id }` — the pool file the effect reads (a `lut` effect's
-  `.cube`). It must resolve (`MissingMedia`), like a clip's media.
+  `.cube`), exactly that one field. It must resolve (`MissingMedia`), like a
+  clip's media; only the `lut` kind takes one, and only a `Lut` item.
 - `mask: { shape, x, y, w, h, rotation, feather, invert }` — where the effect
   applies ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md)): the
   effect's output mixed with its input inside a `rect` or `ellipse` of the
   layer's own frame. `x, y, w, h` are 0..1 of that frame, `rotation`
   degrees, `feather` a fraction of the mask's shorter side, `invert` 0 or 1;
-  each is an animated scalar. Another `shape` is `InvalidArgument`.
+  each is an animated scalar. Another `shape`, a missing or extra field, or a
+  mask on an `audio.*` effect is `InvalidArgument`; a file whose mask or asset
+  has another shape is refused at load, and a mask track's keys meet the same
+  keyframe rules as a param's.
 
 **VideoClip.** `crop` is a static retained source rect, normalized; `null` = full
 source. `w`,`h` > 0 and inside `[0,1]²`; writes quantize to 1e-9 and canonicalize
@@ -410,7 +419,8 @@ animatable param.
 No content of its own: its effect chain acts on everything beneath it in its
 composition during its span, mixed back by `opacity`, its only param and only
 animatable one. No transform, source window or media; a visual layer for
-overlap. Drawn from task 21.11; until then the renderer skips it.
+overlap. No transition may touch it (`TransitionUnsupportedLayerKind`).
+Drawn from task 21.11; until then the renderer skips it.
 
 ### Text box
 
@@ -662,7 +672,7 @@ MCP tool error with a reason and, where useful, options).
 | Media and track references resolve, an effect's `asset` included | reject (`MissingMedia`, …) |
 | Link ids unique per composition; members in the same composition; a layer in ≤ 1 link; ≥ 2 members | reject (`DuplicateLinkId`, `LinkMemberMissing`, `LayerInMultipleLinks`, `LinkBelowMinSize`); a delete or member removal dissolves a link below two first |
 | Transition participants do not share a link | refused at `add_transition` (`TransitionParticipantsShareLink`): placement moves the incoming layer's link siblings, so the overlap would never open |
-| `crop` valid; `graphic_role` valid; `frame_interpolation` is `FrameSampling`; an effect `mask.shape` is `rect` or `ellipse` | `InvalidArgument` |
+| `crop` valid; `graphic_role` valid; `frame_interpolation` is `FrameSampling`; an effect's `asset` is `{ media_id }` and its `mask` a `rect` or `ellipse` with its seven tracks, never on an `audio.*` effect | `InvalidArgument` |
 | Keyframe `t_us` outside `[0, duration]` | allowed |
 
 ## Mutation surface
@@ -690,7 +700,7 @@ Command contracts not stated elsewhere:
 
 | Command | Contract |
 |---|---|
-| `remove_media(id, force?)` | `MediaInUse { referenced_by }` unless `force`, which deletes the layers as `delete_layers` does (links, lane prune, autofit; locked lane → `TrackLocked`) in one recorded entry; unreferenced media is removed unrecorded |
+| `remove_media(id, force?)` | `MediaInUse { referenced_by }` unless `force`, which deletes the layers as `delete_layers` does (links, lane prune, autofit; locked lane → `TrackLocked`) in one recorded entry; unreferenced media is removed unrecorded. A LUT read by effects or look templates answers `MediaInUse { referenced_by, effects, looks }` (the layers holding those effects); `force` removes those effects and templates, never their layers or looks, in one recorded entry |
 | `update_track_flags` / `update_role_flags` | unrecorded; `set_role_gain` and `rename_track` are recorded |
 | `move_track(id, position)` | whole-track reorder in its composition, `0` = bottom; refuses the reserved A/B roll (`TrackReserved`), locked tracks and tracks holding locked clips (`LayerLocked`); keeps identity, links, transitions; no-op records nothing |
 | `paste_layers(ids, t_start_us \| t_offset_us, target_track_id?, unique?)` | the only copy command: clones shift by the seed's (`ids[0]`) delta, re-snap on their own lattice; only the seed changes track; any lock or overlap refuses the set; ≥ 2 clones are linked together; `unique` deep-copies a Group clone's composition (fresh ids throughout, nested Groups too) |

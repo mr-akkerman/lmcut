@@ -131,7 +131,10 @@ export type CommandError =
   | { error: 'TransitionParticipantsShareLink'; from: Uuid; to: Uuid }
   | { error: 'CheckpointNotFound'; checkpoint: Uuid }
   | { error: 'MediaNotFound'; media: Uuid }
-  | { error: 'MediaInUse'; media: Uuid; referenced_by: Uuid[] }
+  /** `effects` and `looks` are set when the item is a LUT an effect or a
+   *  look template reads (ADR 0175); `referenced_by` then lists the layers
+   *  holding those effects. */
+  | { error: 'MediaInUse'; media: Uuid; referenced_by: Uuid[]; effects?: Uuid[]; looks?: string[] }
   | { error: 'TrackPositionOutOfRange'; position: number; len: number }
   | { error: 'TrackNotEmpty'; track: Uuid }
   | { error: 'TrackNotRemovable'; track: Uuid }
