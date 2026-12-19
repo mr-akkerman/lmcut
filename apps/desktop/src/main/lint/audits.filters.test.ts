@@ -27,7 +27,7 @@ function project(n: number, bad: Set<number>): Project {
 describe('AuditStore filter-invalid', () => {
   it('names every filter that does not compile, past the compiler slots, and goes stale on a new source', async () => {
     const native: FilterCompilerNative = { compileFilter: async (src) => {
-      await new Promise((r) => setTimeout(r, 2))
+      await Promise.resolve()
       return JSON.stringify(src.startsWith('bad') ? { ok: false, errors: [{ message: 'nope', line: 1, column: 1 }] } : { ok: true, wgsl: 'W', glsl: 'G' })
     } }
     const store = new AuditStore(undefined, undefined, createFilterCompiler(() => native))

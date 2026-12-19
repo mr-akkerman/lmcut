@@ -289,7 +289,7 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `media://{id}/analysis` | deterministic shot report at default params (`analyze_clip`'s `src_*` shape, no `mapping`), computed on a miss, shared with `analyze_clip` |
 | `media://{id}/description` | cached clip descriptions for the app's preferred engine and settings; `404` until `describe_clip` (purpose `clip`) ran; never runs inference |
 | `media://{id}/shot-description` | the same for purpose `shot` |
-| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path; `asset: "Lut"` on the kind that reads a LUT; `custom_filter` (the WGSL contract) and, with a project open, `project_filters` |
+| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path; `asset: "Lut"` on the kind that reads a LUT; `shader` (declared params, the app's meta, the WGSL) on a built-in shader filter; `custom_filter` (the WGSL contract) and, with a project open, `project_filters` |
 | `motifs://current` | Motif catalog without HTML (same as `list_motifs`) |
 
 Templates (`resources/templates/list`, RFC 6570): `project://layers/{id}`,
@@ -781,6 +781,14 @@ table and cannot be cleared), `move_effect`,
 param is keyframed as `effects[<id>].params[<key>]` with no prior write. An id
 that names no effect on the layer is `EffectNotFound`. `audio.*` params are
 static only (`AudioEffectParamStatic`).
+
+The built-in shader filters — `vhs`, `film_8mm`, `film_16mm`, `crt`,
+`duotone`, `glitch`, `halftone`, `night_vision`, `thermal`, `comic`,
+`watercolor` — are ordinary kinds written in the custom filter contract
+(`src/shared/filters/builtin`): each takes `amount` (0–100, 0 passes the
+frame through) and stores `color3` params as `<key>_r/_g/_b`; its catalog
+entry carries `shader` `{ declared, meta, written_by: "app", source_wgsl }`,
+the app's metadata and a fuller example of the contract.
 
 Custom filters (ADR 0174, ADR 0177) are the project's own visual effect kinds,
 `custom.<filter_id>`, each a WGSL function `fn shade(color: vec4f, uv: vec2f)

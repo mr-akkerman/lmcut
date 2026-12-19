@@ -22,7 +22,9 @@ Motif capture and caching: [`motifs.md`](motifs.md).
   balance, lift/gamma/gain, curves, HSL, vibrance, fade, split toning and
   black & white; and the stylise and optics kinds vignette, film grain,
   glow, halation, chromatic aberration, lens blur, tilt-shift, pixelate,
-  posterize and dither). Everything but blur, brightness, contrast and
+  posterize and dither; the built-in shader filters VHS, 8 and 16 mm film,
+  CRT, duotone, glitch, halftone, night vision, thermal, comic and
+  watercolour). Everything but blur, brightness, contrast and
   saturation is a shader authored here. The single-pass kinds share one
   filter (`effects/filters/shaderOps`): each kind's body is written once in a
   GLSL subset and its WGSL twin is derived from it; params at their neutral
@@ -546,6 +548,12 @@ before its first frame. The pool card of a LUT is a swatch graded through the
 table on the CPU (`lutSwatch`).
 
 ### Custom filters
+
+The built-in shader filters are written in the same contract
+(`shared/filters/builtin/*.wgsl`); the compiler's programs for them ship in
+`generated.ts` (a test recompiles the sources and holds the file to them),
+and `effects/filters/builtinFilters.ts` draws them with the same
+`CustomFilter` and frame context, synchronously, with no IPC.
 
 A `custom.<filter_id>` effect (ADR 0174) draws with the compiled programs of
 that project filter, from `effects/filters/customFilters.ts`. The summary

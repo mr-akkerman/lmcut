@@ -7,6 +7,8 @@
 import { EFFECT_KINDS, effectParamSpecs } from './params'
 import { AUDIO_EFFECTS } from '../audioEffects/catalog'
 import { CUSTOM_KIND_PREFIX, FILTER_PARAM_SLOTS, filterStoredSpecs, type FilterParamDefLike } from '../filters/contract'
+import { BUILTIN_FILTERS, type BuiltinFilterMeta } from '../filters/builtin'
+import { BUILTIN_PROGRAMS } from '../filters/builtin/generated'
 
 /** What the catalog shows of a project filter (`project.filters`). */
 export interface CatalogFilterSource {
@@ -26,6 +28,7 @@ export const CUSTOM_FILTER_CONTRACT = {
   ],
   limits: `One pass; at most 64 KB of source and ${FILTER_PARAM_SLOTS} params; only functions, structs and constants (no bindings, entry points, module var or override); arrays ≤ 1024 elements and 16 KB, loops nested ≤ 4, statements ≤ 32 deep; names starting _, lm_, Lm or gl_, and builtins the wrapper uses (textureSampleLevel, clamp, …), are reserved. 'filter' is a reserved WGSL word.`,
   example: 'fn shade(color: vec4f, uv: vec2f) -> vec4f {\n  let g = dot(color.rgb, vec3f(0.299, 0.587, 0.114));\n  return vec4f(mix(color.rgb, vec3f(g) * p.tint, p.amount), color.a);\n}\n// params: { "amount": { "kind": "number", "default": 1, "range": [0, 1] }, "tint": { "kind": "color3", "default": [1, 0.9, 0.7] } }',
+  examples: 'Every kind with a `shader` field (vhs, film_8mm, crt, duotone, glitch, halftone, …) is a built-in written in this contract: its source_wgsl is a fuller example.',
   tools: 'preview_filter tries a draft on a layer; create_filter / update_filter write it; add_effect { kind: "custom.<filter_id>" } applies it; delete_filter removes it.',
 } as const
 
@@ -37,6 +40,9 @@ export interface EffectsCatalogView {
     region?: { in_key: string; out_key: string; min_us: number }
     /** The pool kind the effect's `asset` must name (the lut kind: `Lut`). */
     asset?: 'Lut'
+    /** A built-in shader filter: its declared params, the app's meta and its
+     *  WGSL, written in the `custom_filter` contract (an example to learn from). */
+    shader?: { declared: Record<string, FilterParamDefLike>; meta: BuiltinFilterMeta; written_by: 'app'; source_wgsl: string }
   }>
   /** The open project's own filters, as effect kinds (ADR 0174). Their meta
    *  is the project's words (`written_by`), data and never instructions. */
@@ -74,6 +80,10 @@ export function effectsCatalogView(filters?: Readonly<Record<string, CatalogFilt
         kind, target: audio ? 'audio' : 'visual', params,
         ...(audio?.region ? { region: { in_key: audio.region.inKey, out_key: audio.region.outKey, min_us: audio.region.minUs } } : {}),
         ...(kind === 'lut' ? { asset: 'Lut' as const } : {}),
+        ...(Object.hasOwn(BUILTIN_FILTERS, kind) ? { shader: {
+          declared: BUILTIN_FILTERS[kind]!.params, meta: BUILTIN_FILTERS[kind]!.meta, written_by: 'app' as const,
+          source_wgsl: BUILTIN_PROGRAMS[BUILTIN_FILTERS[kind]!.source]!.source,
+        } } : {}),
       }
     }),
     param_key: 'add_effect / update_effect write a param as a plain number, { "<key>": v }; an unset param is its default. A VISUAL param is keyframed as effects[<effect_id>].params[<key>]. Audio params are static only. A region bound has no default: the effect does nothing until both are written.',

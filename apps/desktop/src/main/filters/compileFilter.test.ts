@@ -16,16 +16,23 @@ function fake(answer: (src: string) => object) {
 
 describe('createFilterCompiler', () => {
   it('runs at most its slots at once and queues the rest instead of answering busy', async () => {
+    // Each native compile is held until the test releases it.
     let running = 0, peak = 0
+    const held: Array<() => void> = []
     const native: FilterCompilerNative = { compileFilter: async () => {
       running++; peak = Math.max(peak, running)
-      await new Promise((r) => setTimeout(r, 5))
+      await new Promise<void>((r) => held.push(r))
       running--
       return JSON.stringify({ ok: true, wgsl: 'W', glsl: 'G' })
     } }
     const compiler = createFilterCompiler(() => native)
-    const all = await Promise.all(Array.from({ length: 10 }, (_, i) => compiler.compile(`fn f${i}() {}`, [])))
-    expect(all.every((r) => r.ok)).toBe(true)
+    const all = Promise.all(Array.from({ length: 10 }, (_, i) => compiler.compile(`fn f${i}() {}`, [])))
+    const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+    await settle()
+    expect(running).toBe(FILTER_COMPILE_SLOTS)
+    // Releasing one at a time never lets a fifth run beside four.
+    while (held.length > 0) { held.shift()!(); await settle() }
+    expect((await all).every((r) => r.ok)).toBe(true)
     expect(peak).toBe(FILTER_COMPILE_SLOTS)
   })
 

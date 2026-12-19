@@ -1,6 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { launchApp } from './helpers/driver'
+import { BUILTIN_FILTERS } from '../../src/shared/filters/builtin'
+import { BUILTIN_PROGRAMS } from '../../src/shared/filters/builtin/generated'
+import { filterParamDecls, filterStoredSpecs, packFilterUniforms } from '../../src/shared/filters/contract'
 
 // The custom filter compiler's two outputs drawn by Pixi's real filter paths
 // (ADR 0174: proving the GLSL shell against WebGL2's FilterSystem): the same
@@ -105,6 +108,38 @@ test('a compiled custom filter draws the same on WebGL2 and WebGPU', async () =>
       // extract returns premultiplied pixels on WebGL2 and straight on WebGPU.)
       for (const k of ['tint', 'half', 'ctx', 'uv', 'outside']) {
         results.webgpu[k]!.pixels.forEach((v, i) => expect(Math.abs(v - results.webgl![k]!.pixels[i]!), `${k}[${i}]`).toBeLessThanOrEqual(2))
+      }
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+test('every built-in shader filter draws on WebGL2 and WebGPU, and amount 0 passes the frame through', async () => {
+  test.skip(!!process.env.CI, 'GPU-dependent: local-only')
+  // Each probe mounts a renderer: 11 kinds on two backends take a while.
+  test.setTimeout(240_000)
+  const { app, page } = await launchApp()
+  try {
+    await page.waitForFunction(() => typeof (window as any).__lmcutTest?.probeCustomFilter === 'function', null, { timeout: 30_000 })
+    for (const [kind, def] of Object.entries(BUILTIN_FILTERS)) {
+      const compiled = BUILTIN_PROGRAMS[def.source]!
+      const specs = filterStoredSpecs(def.params)
+      const pack = (amount: number, t: number) => [...packFilterUniforms(filterParamDecls(def.params), (k) => (k === 'amount' ? amount : specs[k]!.default), { time_s: t, frame: Math.round(t * 30), seed: 777, width: 0, height: 0 })]
+      for (const backend of ['webgl', 'webgpu'] as const) {
+        const off = await probe(page, compiled, backend, pack(0, 1.5), 32)
+        if (off.backend !== backend) continue
+        expect(off.glError ?? 0, `${kind} ${backend} GL error`).toBe(0)
+        for (let i = 0; i < off.pixels.length; i += 4) expectNear(off.pixels.slice(i, i + 4), [128, 128, 128, 255])
+        // Some looks (a glitch burst) come and go: the look shows within a
+        // few seconds of the clip, on a flat grey frame.
+        let changed = false
+        for (let t = 0.5; t < 8 && !changed; t += 0.5) {
+          const on = await probe(page, compiled, backend, pack(100, t), 32)
+          expect(on.glError ?? 0, `${kind} ${backend} GL error`).toBe(0)
+          changed = on.pixels.some((v, i) => i % 4 !== 3 && Math.abs(v - 128) > 6)
+        }
+        expect(changed, `${kind} ${backend}: the look changes a grey frame`).toBe(true)
       }
     }
   } finally {

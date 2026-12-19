@@ -13,7 +13,8 @@ const ID = "00000000-0000-4000-8000-00000000000a";
 const KIND = `custom.${ID}`;
 const view = (key: string, dflt = 0.5, name = "Warm"): FilterView => ({ name, revision: 1, key, params: { amount: { kind: "number", default: dflt, range: [0, 1] } } });
 const programs = (key: string): CompiledFilterAnswer => ({ key, wgsl: "w", glsl: "g" });
-const tick = () => new Promise((r) => setTimeout(r, 0));
+// The loader's answer settles over a few microtasks; no timer is involved.
+const tick = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 afterEach(() => { setCustomFilterLoader(null); clearCustomFilters(); });
 

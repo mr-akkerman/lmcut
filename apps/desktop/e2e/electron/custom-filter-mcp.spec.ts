@@ -74,6 +74,13 @@ test('a custom filter is checked, previewed, created, applied and exported over 
     expect(half![0]).toBeGreaterThan(110)
     expect(half![0]).toBeLessThan(200)
     expect(half![2]).toBeLessThan(150)
+    // A built-in shader filter takes the same path: duotone over the half
+    // red wash lands on its default ramp (purple shadows to gold highlights).
+    const duo = await call('add_effect', { layer_id: layerId, kind: 'duotone' })
+    const [toned] = await centre(images(await raw('render_frames', { t_us: [500_000], sheet: false, width: 320 })))
+    expect(toned![0]).toBeGreaterThan(toned![2]!)
+    expect(Math.abs(toned![0]! - half![0]!) + Math.abs(toned![2]! - half![2]!)).toBeGreaterThan(20)
+    await call('delete_effect', { layer_id: layerId, effect_id: duo.effect_id })
     const audit = await call('check_composition', {})
     expect(audit.findings.filter((f: { rule: string }) => f.rule === 'filter-invalid')).toEqual([])
 

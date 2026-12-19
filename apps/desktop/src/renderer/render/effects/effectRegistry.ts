@@ -18,6 +18,8 @@ import { HighlightsFilter } from "./filters/HighlightsFilter";
 import { ShaderOpFilter } from "./filters/shaderOps/ShaderOpFilter";
 import { BloomFilter } from "./filters/BloomFilter";
 import { SHADER_OPS } from "./filters/shaderOps/shaderOpSources";
+import { builtinFilterEffect } from "./filters/builtinFilters";
+import { BUILTIN_FILTER_KINDS } from "../../../shared/filters/builtin";
 import {
   writeBrightness,
   writeContrast,
@@ -284,6 +286,7 @@ const REGISTRY: Record<string, EffectDescriptor> = {
   },
   glow: bloomEffect("glow", [1, 1, 1]),
   halation: bloomEffect("halation", [1, 0.3, 0.1]),
+  ...Object.fromEntries(BUILTIN_FILTER_KINDS.map((kind) => [kind, builtinFilterEffect(kind)])),
 };
 
 export function getDescriptor(kind: string): EffectDescriptor | null {

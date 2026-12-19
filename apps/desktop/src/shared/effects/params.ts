@@ -12,6 +12,7 @@
 
 import { AUDIO_EFFECTS } from '../audioEffects/catalog'
 import { customFilterId, filterStoredSpecs, type FilterParamDefLike } from '../filters/contract'
+import { BUILTIN_FILTERS } from '../filters/builtin'
 
 /** A project's filters as far as their params go (`project.filters`). */
 export type FilterSpecSource = Readonly<Record<string, { params: Readonly<Record<string, FilterParamDefLike>> }>>
@@ -115,6 +116,8 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
     levels: { default: 8, range: [2, 64], step: 1 },
     amount: { default: 0, range: [0, 100], step: 1 },
   },
+  // The built-in shader filters (`../filters/builtin`): their stored params.
+  ...Object.fromEntries(Object.entries(BUILTIN_FILTERS).map(([kind, f]) => [kind, filterStoredSpecs(f.params)])),
 }
 
 /** Every kind `add_effect` accepts: the visual catalog, then the `audio.*`

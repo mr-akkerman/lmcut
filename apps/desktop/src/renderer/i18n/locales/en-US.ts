@@ -2660,6 +2660,61 @@ const enUS = {
       desc: "Darken or lighten the frame's edges",
       params: { amount: "Amount", midpoint: "Midpoint", roundness: "Roundness", feather: "Feather" },
     },
+    vhs: {
+      name: "VHS",
+      desc: "Worn tape: torn rows, smeared colour, noise and dropouts",
+      params: { amount: "Amount", tracking: "Tracking", bleed: "Colour bleed (px)", noise: "Noise" },
+    },
+    film_8mm: {
+      name: "8 mm film",
+      desc: "Home movie: heavy grain, gate weave, flicker, scratches",
+      params: { amount: "Amount", grain: "Grain", grain_size: "Grain size", weave: "Gate weave", scratches: "Scratches and dust", flicker: "Flicker", fade: "Fade", vignette: "Vignette" },
+    },
+    film_16mm: {
+      name: "16 mm film",
+      desc: "Fine grain, light weave and a warm veil",
+      params: { amount: "Amount", grain: "Grain", grain_size: "Grain size", weave: "Gate weave", scratches: "Scratches and dust", flicker: "Flicker", fade: "Fade", vignette: "Vignette" },
+    },
+    crt: {
+      name: "CRT screen",
+      desc: "Curved tube, scanlines and an RGB mask",
+      params: { amount: "Amount", curvature: "Curvature", scanlines: "Scanlines", mask: "RGB mask" },
+    },
+    duotone: {
+      name: "Duotone",
+      desc: "Brightness mapped between a shadow and a highlight colour",
+      params: { amount: "Amount", shadows_r: "Shadows red", shadows_g: "Shadows green", shadows_b: "Shadows blue", highlights_r: "Highlights red", highlights_g: "Highlights green", highlights_b: "Highlights blue", contrast: "Contrast" },
+    },
+    glitch: {
+      name: "Glitch",
+      desc: "Jumping bands, split channels and corrupted blocks",
+      params: { amount: "Amount", blocks: "Blocks", shift: "Channel split (px)", rate: "Rate (per second)" },
+    },
+    halftone: {
+      name: "Halftone",
+      desc: "Printed dots sized by darkness",
+      params: { amount: "Amount", cell: "Dot spacing (px)", angle: "Angle (°)", paper_r: "Paper red", paper_g: "Paper green", paper_b: "Paper blue", ink_r: "Ink red", ink_g: "Ink green", ink_b: "Ink blue", color: "Colour dots" },
+    },
+    night_vision: {
+      name: "Night vision",
+      desc: "Amplified green picture through an eyepiece",
+      params: { amount: "Amount", gain: "Gain", noise: "Noise", vignette: "Eyepiece" },
+    },
+    thermal: {
+      name: "Thermal",
+      desc: "Brightness as heat in an iron palette",
+      params: { amount: "Amount", contrast: "Contrast", soft: "Softness (px)" },
+    },
+    comic: {
+      name: "Comic",
+      desc: "Flat colour, ink outlines and a dot screen",
+      params: { amount: "Amount", levels: "Colour levels", ink: "Ink", line: "Line width (px)", dots: "Dot screen" },
+    },
+    watercolor: {
+      name: "Watercolour",
+      desc: "Bleeding pigment, dried edges and paper texture",
+      params: { amount: "Amount", bleed: "Bleed (px)", wash: "Wash", edges: "Dried edges", paper: "Paper" },
+    },
     custom: { name: "Custom filter" },
     film_grain: {
       name: "Film grain",

@@ -772,10 +772,7 @@ test('luts: create_lut + a lut effect grade the preview and the export path; an 
   await mcp.callTool({ name: 'add_effect', arguments: { layer_id: layerId, kind: 'lut', asset: { media_id: lutId } } })
   // The table loads over IPC; the effect is a pass-through until it lands.
   let graded = await sampleAt(page, 500_000, 320, 180)
-  {
-    const deadline = Date.now() + 8_000
-    while (graded.r > 80 && Date.now() < deadline) { await page.waitForTimeout(400); graded = await sampleAt(page, 500_000, 320, 180) }
-  }
+  await expect.poll(async () => (graded = await sampleAt(page, 500_000, 320, 180)).r, { timeout: 8_000 }).toBeLessThanOrEqual(80)
   console.log('LUT_SMOKE preview rgb =', graded.r, graded.g, graded.b)
   expect(Math.abs(graded.r - 55)).toBeLessThanOrEqual(6)
   expect(Math.abs(graded.g - 155)).toBeLessThanOrEqual(6)
