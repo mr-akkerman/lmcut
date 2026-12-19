@@ -26,7 +26,9 @@ const COPY_BUCKETS = ['motifs', 'downloads', 'filters-library'] as const
 const ALL_BUCKETS = ['motifs', 'cache', 'downloads'] as const
 /** Buckets a data root may lack (a root made before them): copied, verified
  *  and deleted with the rest when present, never required (ADR 0177's app
- *  filter library). */
+ *  filter library). The library is a folder the app reads as untrusted and
+ *  never through a link, so a link in it is neither followed nor copied
+ *  (docs/security.md); the other buckets keep links as their content has them. */
 const OPTIONAL_BUCKETS = ['filters-library'] as const
 
 /**
@@ -42,6 +44,8 @@ export interface MigrationFs {
   readFileText(path: string): string
   /** Binary Motif resources must be verified without UTF-8 decoding. */
   readFileBytes(path: string): Buffer
+  /** True for a link (not followed). Optional: an fs without links. */
+  isSymlink?(path: string): boolean
   /** Byte size of a file (0 when it can't be stat'd). */
   fileSize(path: string): number
   mkdirp(path: string): void
@@ -137,26 +141,28 @@ export function planMigration(
 }
 
 // Recursively count the files under a directory (for the progress denominator).
-function countFiles(dir: string, fs: MigrationFs, join: Join): number {
+function countFiles(dir: string, fs: MigrationFs, join: Join, skipLinks = false): number {
   if (!fs.exists(dir) || !fs.isDirectory(dir)) return 0
   let n = 0
   for (const name of fs.readDir(dir)) {
     const p = join(dir, name)
-    if (fs.isDirectory(p)) n += countFiles(p, fs, join)
+    if (skipLinks && fs.isSymlink?.(p)) continue
+    if (fs.isDirectory(p)) n += countFiles(p, fs, join, skipLinks)
     else n += 1
   }
   return n
 }
 
 // Recursively { files, bytes } for a directory subtree (downloads verification).
-function dirStats(dir: string, fs: MigrationFs, join: Join): { files: number; bytes: number } {
+function dirStats(dir: string, fs: MigrationFs, join: Join, skipLinks = false): { files: number; bytes: number } {
   let files = 0
   let bytes = 0
   if (!fs.exists(dir) || !fs.isDirectory(dir)) return { files, bytes }
   for (const name of fs.readDir(dir)) {
     const p = join(dir, name)
+    if (skipLinks && fs.isSymlink?.(p)) continue
     if (fs.isDirectory(p)) {
-      const s = dirStats(p, fs, join)
+      const s = dirStats(p, fs, join, skipLinks)
       files += s.files
       bytes += s.bytes
     } else {
@@ -175,12 +181,14 @@ function copyTree(
   fs: MigrationFs,
   join: Join,
   onFile: () => void,
+  skipLinks = false,
 ): void {
   fs.mkdirp(destDir)
   for (const name of [...fs.readDir(srcDir)].sort()) {
     const s = join(srcDir, name)
     const d = join(destDir, name)
-    if (fs.isDirectory(s)) copyTree(s, d, fs, join, onFile)
+    if (skipLinks && fs.isSymlink?.(s)) continue
+    if (fs.isDirectory(s)) copyTree(s, d, fs, join, onFile, skipLinks)
     else {
       fs.copyFile(s, d)
       onFile()
@@ -245,8 +253,8 @@ export function runCopy(
       ensureDir(destCache)
     }
 
-    const optional = OPTIONAL_BUCKETS.filter((b) => fs.exists(join(oldRoot, b)) && fs.isDirectory(join(oldRoot, b)))
-    const totalFiles = countFiles(srcMotifs, fs, join) + countFiles(srcDownloads, fs, join) + optional.reduce((n, b) => n + countFiles(join(oldRoot, b), fs, join), 0)
+    const optional = OPTIONAL_BUCKETS.filter((b) => fs.exists(join(oldRoot, b)) && !fs.isSymlink?.(join(oldRoot, b)) && fs.isDirectory(join(oldRoot, b)))
+    const totalFiles = countFiles(srcMotifs, fs, join) + countFiles(srcDownloads, fs, join) + optional.reduce((n, b) => n + countFiles(join(oldRoot, b), fs, join, true), 0)
     let copiedFiles = 0
     onProgress?.({ phase: 'copy', copiedFiles, totalFiles })
     const tick = (bucket: 'motifs' | 'downloads' | 'filters-library') => (): void => {
@@ -263,7 +271,7 @@ export function runCopy(
     for (const b of optional) {
       const dest = join(newRoot, b)
       ensureDir(dest)
-      copyTree(join(oldRoot, b), dest, fs, join, tick(b))
+      copyTree(join(oldRoot, b), dest, fs, join, tick(b), true)
     }
 
     onProgress?.({ phase: 'verify', copiedFiles, totalFiles })
@@ -366,8 +374,8 @@ export function verify(
 
   // Optional buckets (the filter library) — file count + byte size.
   for (const b of OPTIONAL_BUCKETS) {
-    const o = dirStats(join(oldRoot, b), fs, join)
-    const n = dirStats(join(newRoot, b), fs, join)
+    const o = fs.isSymlink?.(join(oldRoot, b)) ? { files: 0, bytes: 0 } : dirStats(join(oldRoot, b), fs, join, true)
+    const n = dirStats(join(newRoot, b), fs, join, true)
     if (o.files !== n.files) mismatches.push(`${b} file count differs (${o.files} → ${n.files})`)
     if (o.bytes !== n.bytes) mismatches.push(`${b} byte size differs (${o.bytes} → ${n.bytes})`)
   }

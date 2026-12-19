@@ -2432,6 +2432,7 @@ app.whenReady().then(async () => {
   const migrationFs: MigrationFs = {
     exists: (p) => fs.existsSync(p),
     isDirectory: (p) => { try { return fs.statSync(p).isDirectory() } catch { return false } },
+    isSymlink: (p) => { try { return fs.lstatSync(p).isSymbolicLink() } catch { return false } },
     readDir: (p) => { try { return fs.readdirSync(p) } catch { return [] } },
     readFileText: (p) => fs.readFileSync(p, 'utf8'),
     readFileBytes: (p) => fs.readFileSync(p),

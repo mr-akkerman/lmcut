@@ -33,7 +33,7 @@ export function applyApplyLook(d: Project, idGen: IdGen, layerIds: readonly Uuid
       // the fresh id or add a field an effect does not have.
       const copy = JSON.parse(JSON.stringify(t)) as EffectTemplate
       const effect: Effect = { id, kind: copy.kind, enabled: copy.enabled, params: copy.params }
-      if (copy.asset) effect.asset = copy.asset
+      if (copy.asset) effect.asset = { media_id: copy.asset.media_id }
       if (copy.mask) effect.mask = copy.mask
       layer.effects.push(effect)
       ids.push(id)

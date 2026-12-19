@@ -135,9 +135,9 @@ export function effectParamSpecs(kind: string, filters?: FilterSpecSource): Read
     const def = filters !== undefined && Object.hasOwn(filters, custom) ? filters[custom] : undefined
     return def ? filterStoredSpecs(def.params) : null
   }
-  const visual = VISUAL_EFFECT_PARAMS[kind]
+  const visual = Object.hasOwn(VISUAL_EFFECT_PARAMS, kind) ? VISUAL_EFFECT_PARAMS[kind] : undefined
   if (visual) return visual
-  const audio = AUDIO_EFFECTS[kind]
+  const audio = Object.hasOwn(AUDIO_EFFECTS, kind) ? AUDIO_EFFECTS[kind] : undefined
   if (audio) {
     const out: Record<string, EffectParamRange> = {}
     for (const [k, spec] of Object.entries(audio.params)) out[k] = { default: spec.default, range: spec.range }

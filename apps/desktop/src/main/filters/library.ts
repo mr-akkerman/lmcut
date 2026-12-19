@@ -17,7 +17,7 @@ import { isInside } from '../fsGuard'
 import { filterStoredSpecs } from '../../shared/filters/contract'
 import { CUBE_MAX_BYTES, parseCube } from '../../shared/look/cube'
 import type { CustomFilter, FilterMeta, EffectMask } from '../state/model'
-import { effectTemplateProblem, LIBRARY_RECORD_MAX_DEPTH, LOOK_EFFECTS_MAX, nestsDeeperThan, type TemplateRefs } from '../state/schema6Shapes'
+import { effectTemplateProblem, exactString, LIBRARY_RECORD_MAX_DEPTH, LOOK_EFFECTS_MAX, nestsDeeperThan, type TemplateRefs } from '../state/schema6Shapes'
 import { canonicalString } from '../state/canonical'
 import { parseFilterCategory, parseFilterMeta, parseFilterName, parseFilterParams, parseFilterSource } from './filterDefinition'
 
@@ -128,7 +128,7 @@ export function libraryEntryProblem(v: unknown, id: string): string | null {
 }
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
-const canonicalMeta = (m: unknown) => isObj(m) && canonicalString(parseFilterMeta(m, () => new Date(0), undefined, true)) === canonicalString(m)
+const canonicalMeta = (m: unknown) => isObj(m) && exactString(parseFilterMeta(m, () => new Date(0), undefined, true)) === exactString(m)
 
 export interface LibraryDeps {
   /** Moves a folder to the system trash. */

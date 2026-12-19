@@ -11,7 +11,7 @@ import { mergedMask, type EffectMaskPatch } from '../state/mutations/effects'
 import { CommandFailure } from '../state/errors'
 
 export { LOOK_EFFECTS_MAX, LOOKS_MAX } from '../state/schema6Shapes'
-import { effectTemplateProblem, LOOK_EFFECTS_MAX, type TemplateRefs } from '../state/schema6Shapes'
+import { effectAssetProblem, effectTemplateProblem, LOOK_EFFECTS_MAX, type TemplateRefs } from '../state/schema6Shapes'
 
 /** A template as an agent sends it, shape-checked; the project checks are
  *  `resolveLookTemplates`'s. */
@@ -84,6 +84,8 @@ export function checkLookAppliable(p: Project, lookId: string, look: Look): void
     // under keys it no longer declares stay and are ignored, as on a layer.
     customSpecs: (id) => (Object.hasOwn(p.filters, id) ? undefined : null),
     assetProblem: (a) => {
+      const shape = effectAssetProblem(a)
+      if (shape) return shape
       const id = (a as { media_id?: unknown }).media_id
       return typeof id === 'string' && Object.hasOwn(p.media_pool, id) && p.media_pool[id]!.kind === 'Lut' ? null : 'reads a LUT that is not a Lut item of this project'
     },

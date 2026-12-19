@@ -110,11 +110,18 @@ async function useFromLibrary(library: FilterLibrary, id: string, host: LibraryT
   if (!host.snapshot()) return err('invalid_params', 'no project is open')
   const check = host.stillCurrent()
   const { entry, luts } = await library.read(id)
-  // The caps first: the LUT imports below are their own steps and would
-  // stay behind a refusal. importEntry checks them again.
-  const p = host.snapshot()!
-  if (Object.keys(p.filters).length + Object.keys(entry.filters).length > FILTERS_MAX) return err('invalid_params', `the project would hold more than ${FILTERS_MAX} filters — delete_filter some it no longer uses`)
-  if (entry.look && Object.keys(p.looks).length >= LOOKS_MAX) return err('invalid_params', `a project holds at most ${LOOKS_MAX} looks — delete_look one it no longer uses`)
+  check()
+  // The caps before any LUT is imported (each import is its own step and
+  // would stay behind a refusal), and again after the compiles below, which
+  // other writes may overtake. importEntry checks them a last time.
+  const overCap = (): ServerResult | null => {
+    const p = host.snapshot()!
+    if (Object.keys(p.filters).length + Object.keys(entry.filters).length > FILTERS_MAX) return err('invalid_params', `the project would hold more than ${FILTERS_MAX} filters — delete_filter some it no longer uses`)
+    if (entry.look && Object.keys(p.looks).length >= LOOKS_MAX) return err('invalid_params', `a project holds at most ${LOOKS_MAX} looks — delete_look one it no longer uses`)
+    return null
+  }
+  const over = overCap()
+  if (over) return over
   // A library file is the user's folder, not this app's write: its sources
   // compile again before any reaches the project.
   for (const f of Object.values(entry.filters)) {
@@ -122,6 +129,8 @@ async function useFromLibrary(library: FilterLibrary, id: string, host: LibraryT
     if (refused) return refused
   }
   check()
+  const overAfter = overCap()
+  if (overAfter) return overAfter
   const lutMedia: string[] = []
   for (const [i, text] of luts.entries()) {
     lutMedia.push(await host.importLut(`${entry.luts[i]!.name}.cube`, text))

@@ -4,14 +4,21 @@
 // malformed file before a walker trips on it, and bound the nesting of the
 // maps the native side re-parses (serde_json stops at 128 levels).
 import { MASK_TRACKS } from './mutations/animated'
-import { canonicalString } from './canonical'
+import { canonicalString, sortKeys } from './canonical'
 import { parseFilterCategory, parseFilterMeta, parseFilterName, parseFilterParams } from '../filters/filterDefinition'
 import { MASK_RANGES, type MaskField } from '../../shared/effects/mask'
+import { keyTimeExact, validateTimeFraction } from '../../renderer/layerTiming'
+import { compareTime } from '../../renderer/timeMapping'
+import type { ExactTime } from '../../shared/timeMapping'
+import type { Keyframe } from '../../shared/keyframe'
 import { effectParamSpecs } from '../../shared/effects/params'
 import { isAudioKind } from '../../shared/audioEffects/catalog'
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Key order ignored, every value verbatim (created_at included). */
+export const exactString = (v: unknown): string => JSON.stringify(sortKeys(v))
 
 /** The deepest a filter or look record may nest. */
 export const LIBRARY_RECORD_MAX_DEPTH = 24
@@ -95,7 +102,7 @@ export function filtersProblem(filters: Record<string, unknown>): string | null 
       // Parsed in place: the stored record is what the parser would answer.
       const params = parseFilterParams(f.params)
       if (canonicalString(params) !== canonicalString(f.params)) return `${at}.params holds a field or value its kind does not take`
-      if (canonicalString(parseFilterMeta(f.meta, () => new Date(0), undefined, true)) !== canonicalString(f.meta)) return `${at}.meta lacks a field or holds one untrimmed`
+      if (exactString(parseFilterMeta(f.meta, () => new Date(0), undefined, true)) !== exactString(f.meta)) return `${at}.meta lacks a field or holds one untrimmed`
     } catch (e) {
       return `${at}: ${e instanceof Error ? e.message : String(e)}`
     }
@@ -135,20 +142,27 @@ export function storedTrackProblem(track: unknown, range?: readonly [number, num
   const ex = track.extrapolate
   if (!isObj(ex) || !exactKeys(ex, ['before', 'after']) || !EXTRAPOLATES.has(ex.before as string) || !EXTRAPOLATES.has(ex.after as string)) return 'has an invalid extrapolate'
   if (!Array.isArray(track.value) || track.value.length === 0 || track.value.length > 10_000) return 'is Keyframed without keys'
-  let prev = -Infinity
+  let prev: ExactTime | null = null
+  const ids = new Set<string>()
   for (const k of track.value) {
     if (!isObj(k)) return 'has a key that is not an object'
     for (const f of Object.keys(k)) if (!KEY_FIELDS.has(f)) return `has a key with an unknown field ${f}`
     if (typeof k.id !== 'string' || !UUID.test(k.id)) return 'has a key without a uuid id'
+    if (ids.has(k.id)) return 'has two keys with one id'
+    ids.add(k.id)
     if (!Number.isSafeInteger(k.t_us)) return 'has a key whose t_us is not an integer'
-    let t = k.t_us as number
-    if (k.time_fraction !== undefined) {
-      const tf = k.time_fraction
-      if (!isObj(tf) || !exactKeys(tf, ['num', 'den']) || !Number.isSafeInteger(tf.num) || !Number.isSafeInteger(tf.den) || (tf.den as number) <= 0 || (tf.num as number) < 0 || (tf.num as number) >= (tf.den as number))
-        return 'has a key with an invalid time_fraction'
-      t += (tf.num as number) / (tf.den as number)
-    }
-    if (t <= prev) return 'has keys out of time order'
+    // Exact, as validate() reads it: a fraction in lowest terms within 0..1,
+    // keys compared without rounding.
+    let t: ExactTime
+    try {
+      if (k.time_fraction !== undefined) {
+        const tf = k.time_fraction
+        if (!isObj(tf) || !exactKeys(tf, ['num', 'den'])) return 'has a key with an invalid time_fraction'
+        validateTimeFraction(tf as unknown as ExactTime)
+      }
+      t = keyTimeExact(k as unknown as Pick<Keyframe<unknown>, 't_us' | 'time_fraction'>)
+    } catch { return 'has a key with an invalid time_fraction' }
+    if (prev !== null && compareTime(t, prev) <= 0) return 'has keys out of time order'
     prev = t
     if (!finite(k.value) || !inRange(k.value)) return 'has a key value that is not finite or outside its range'
     for (const side of ['in', 'out'] as const) {
@@ -189,7 +203,7 @@ export function effectTemplateProblem(t: unknown, refs: TemplateRefs): string | 
     if (specs === undefined && refs.knownKindsOnly) return `kind ${t.kind} is not a picture effect`
   }
   for (const [pk, track] of Object.entries(t.params)) {
-    const spec = specs?.[pk]
+    const spec = specs && Object.hasOwn(specs, pk) ? specs[pk] : undefined
     if (specs && !spec) return `params.${pk} is not a param of ${t.kind}`
     const p = storedTrackProblem(track, spec?.range)
     if (p) return `params.${pk} ${p}`
@@ -243,7 +257,7 @@ export function looksProblem(looks: Record<string, unknown>, filters: Record<str
     }
     try {
       if (parseFilterName(l.name) !== l.name) return `${at}.name is untrimmed`
-      if (canonicalString(parseFilterMeta(l.meta, () => new Date(0), undefined, true)) !== canonicalString(l.meta)) return `${at}.meta lacks a field or holds one untrimmed`
+      if (exactString(parseFilterMeta(l.meta, () => new Date(0), undefined, true)) !== exactString(l.meta)) return `${at}.meta lacks a field or holds one untrimmed`
     } catch (e) {
       return `${at}: ${e instanceof Error ? e.message : String(e)}`
     }

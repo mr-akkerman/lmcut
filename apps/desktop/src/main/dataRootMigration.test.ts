@@ -262,6 +262,25 @@ describe('the filter library bucket (ADR 0177)', () => {
     expect(m.files.get('/old/notes.txt')).toBe('USER NOTE')
   })
 
+  it('neither follows nor copies a link inside it', () => {
+    const m = memFs()
+    seedOldRoot(m)
+    m.write('/old/filters-library/00000000-0000-4000-8000-000000000001/entry.json', '{"x":1}')
+    m.write('/elsewhere/secret.txt', 'SECRET')
+    m.dirs.add('/old/filters-library/00000000-0000-4000-8000-000000000002')
+    const links = new Set(['/old/filters-library/00000000-0000-4000-8000-000000000002'])
+    const fs: MigrationFs = {
+      ...m.fs,
+      isSymlink: (p) => links.has(p),
+      // The link resolves to /elsewhere.
+      readDir: (p) => (links.has(p) ? m.fs.readDir('/elsewhere') : m.fs.readDir(p)),
+    }
+    runCopy('/old', '/new', fs, join)
+    expect([...m.files.keys()].some((k) => k.startsWith('/new/') && m.files.get(k) === 'SECRET')).toBe(false)
+    expect(m.dirs.has('/new/filters-library/00000000-0000-4000-8000-000000000002')).toBe(false)
+    expect(verify('/old', '/new', fs, join).ok).toBe(true)
+  })
+
   it('is optional: a root made before it copies and verifies as before', () => {
     const m = memFs()
     seedOldRoot(m)

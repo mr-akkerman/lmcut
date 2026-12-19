@@ -1154,7 +1154,7 @@ function libraryHost(tsHost: TsActorHost, client?: string): LibraryToolHost {
     stillCurrent: () => {
       const session = captureImportSession(tsHost.hybridDeps)
       return () => {
-        const changed = () => new ExportJobError('project_changed', 'use_from_library: the project was closed or replaced meanwhile; nothing more was written')
+        const changed = () => new ExportJobError('project_changed', 'the project was closed or replaced while the library call ran; nothing more was written')
         try { session() } catch { throw changed() }
         if (tsHost.openedProject?.() === null || tsHost.projectOperationPending?.()) throw changed()
         tsHost.exportJobs?.assertWritable()
