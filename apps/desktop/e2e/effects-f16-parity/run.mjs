@@ -30,7 +30,7 @@
 // that compares GPU pixels with their CPU reference on a hue-and-tone strip.
 //
 // And a third condition, `wgsl-webgpu`, which runs the WGSL half of the
-// dual-source sharpen and highlights on a real WebGPU device — the backend the PREVIEW uses,
+// dual-source sharpen, highlights and colour grades on a real WebGPU device — the backend the PREVIEW uses,
 // and one nothing else in the repo executes.
 
 import { execFileSync } from "child_process";
@@ -56,7 +56,8 @@ if (!existsSync(ELECTRON_BIN)) {
 }
 
 // The colour-op phases load the product's TS sources; transpile them once here.
-createRequire(import.meta.url)("./colorOps.cjs").prepare();
+const colorOpsGate = createRequire(import.meta.url)("./colorOps.cjs").prepare();
+process.on("exit", () => colorOpsGate.cleanup());
 
 const MAIN = path.join(__dirname, "main.cjs");
 const WGSL_MAIN = path.join(__dirname, "wgsl.cjs");
@@ -266,18 +267,25 @@ if (!wgsl.unavailable) {
 // its quantisation, amplified by the grade's slope; WebGPU compares in 8-bit
 // units after the rgba8 round trip, so one step covers rounding.
 for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", f16Result, 0.001]]) {
-  for (const [name, p] of Object.entries(result.phases ?? {})) {
-    if (!name.startsWith("colorOp:")) continue;
-    const ok = p && !p.error && p.maxDiff <= limit && p.moved > 0.01 && p.glError === 0;
+  for (const kind of colorOpsGate.kinds) {
+    const name = `colorOp:${kind}`;
+    const p = result.phases?.[name];
+    const ok = p && !p.error && p.maxDiff <= limit && p.moved > 0.01 && p.alpha === 0.5 && p.glError === 0;
     console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} ${name}`, JSON.stringify(p));
     if (!ok) failed = true;
+    // The main phase reads the half-alpha row, this one the opaque row.
+    // Identity is exact on the f16 path (the shell returns the sample).
+    const shell = result.phases?.[`colorOpShell:${kind}`];
+    const shellOk = shell && !shell.error && shell.glError === 0 && shell.opaqueAlpha === 1 && shell.opaqueMaxDiff <= limit
+      && (!shell.identity || shell.identityMaxDiff <= (label === "f16" ? 0 : limit));
+    console.log(`[f16-parity] ${shellOk ? "PASS" : "FAIL"} ${label} colorOpShell:${kind}`, JSON.stringify(shell));
+    if (!shellOk) failed = true;
   }
 }
 if (!wgsl.unavailable) {
-  const names = Object.keys(wgsl.phases ?? {}).filter((n) => n.startsWith("colorOpWgsl:"));
-  if (names.length === 0) { console.error("[f16-parity] FAIL no WebGPU colour-op phase ran"); failed = true; }
-  for (const name of names) {
-    const p = wgsl.phases[name];
+  for (const kind of colorOpsGate.kinds) {
+    const name = `colorOpWgsl:${kind}`;
+    const p = wgsl.phases?.[name];
     const ok = p && !p.error && p.maxDiff <= 1;
     console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU ${name}`, JSON.stringify(p));
     if (!ok) failed = true;

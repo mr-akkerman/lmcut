@@ -8,7 +8,7 @@ const KINDS = Object.keys(COLOR_OPS);
 describe("colour-op sources", () => {
   it("cover exactly the catalog params of each kind, in uniform order", () => {
     for (const kind of KINDS) {
-      expect(Object.keys(VISUAL_EFFECT_PARAMS[kind] ?? {}).sort(), kind).toEqual([...COLOR_OPS[kind]!.params].sort());
+      expect(Object.keys(VISUAL_EFFECT_PARAMS[kind] ?? {}), kind).toEqual([...COLOR_OPS[kind]!.params]);
     }
   });
 

@@ -19,7 +19,7 @@ function prepare() {
     fs.writeFileSync(path.join(out, file.replace(/\.ts$/, ".js")), esbuild.transformSync(src, { loader: "ts", format: "cjs" }).code);
   }
   process.env.COLOR_OPS_GATE_DIR = out;
-  return out;
+  return { dir: out, kinds: Object.keys(lib().sources.COLOR_OPS), cleanup: () => fs.rmSync(out, { recursive: true, force: true }) };
 }
 
 function load(file, deps) {
@@ -29,17 +29,23 @@ function load(file, deps) {
   return module.exports;
 }
 
-let sources = null;
-let reference = null;
-if (process.env.COLOR_OPS_GATE_DIR) {
-  sources = load("colorOpSources.js", {});
-  reference = load("colorOpReference.js", { "./colorOpSources": sources });
+// Loaded on first use, so run.mjs can call prepare() without evaluating a
+// folder named by an inherited environment variable.
+let loaded = null;
+function lib() {
+  if (!loaded) {
+    if (!process.env.COLOR_OPS_GATE_DIR) throw new Error("COLOR_OPS_GATE_DIR is unset: run the gate through run.mjs");
+    const sources = load("colorOpSources.js", {});
+    const reference = load("colorOpReference.js", { "./colorOpSources": sources });
+    loaded = { sources, reference };
+  }
+  return loaded;
 }
 
 /// One pushed setting per kind; params left out take their neutral value
 /// (or, for kinds without one, the value named here).
 function gateParams(kind) {
-  const op = sources.COLOR_OPS[kind];
+  const op = lib().sources.COLOR_OPS[kind];
   const base = { ...(op.neutral || {}) };
   for (const p of op.params) if (!(p in base)) base[p] = 0;
   const set = {
@@ -59,6 +65,7 @@ function gateParams(kind) {
 /// Uniform values for `kind` at `params`, in the shape a UniformGroup takes.
 function uniformsFor(kind, params) {
   const out = {};
+  const { sources } = lib();
   for (const name of sources.colorOpUniformNames(kind)) {
     const value = name === "u_identity" ? (sources.colorOpIsIdentity(kind, params) ? 1 : 0) : params[name.slice(2)];
     out[name] = { value, type: "f32" };
@@ -66,4 +73,20 @@ function uniformsFor(kind, params) {
   return out;
 }
 
-module.exports = { prepare, sources, reference, gateParams, uniformsFor, KINDS: sources ? Object.keys(sources.COLOR_OPS) : [] };
+/// Neutral params for `kind` (black & white has none: its own defaults).
+function neutralParams(kind) {
+  const op = lib().sources.COLOR_OPS[kind];
+  if (!op.neutral) return gateParams(kind);
+  const out = { ...gateParams(kind), ...op.neutral };
+  return out;
+}
+
+module.exports = {
+  prepare,
+  get sources() { return lib().sources; },
+  get reference() { return lib().reference; },
+  get KINDS() { return Object.keys(lib().sources.COLOR_OPS); },
+  gateParams,
+  neutralParams,
+  uniformsFor,
+};

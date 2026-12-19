@@ -130,7 +130,7 @@ export function AnimatableField<T extends TrackValue>({
 
   return (
     <div className="anim-field" onFocusCapture={() => setKeyframeFocus(layerId, paramKey)}>
-      <span className="anim-field-label">{label}</span>
+      <span className="anim-field-label" title={label}>{label}</span>
       <div className="anim-field-control">
         {stopwatch}
         {children}

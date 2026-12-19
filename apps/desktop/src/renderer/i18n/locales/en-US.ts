@@ -2604,7 +2604,7 @@ const enUS = {
     lift_gamma_gain: {
       name: "Lift, gamma, gain",
       desc: "Grade shadows, midtones and highlights per channel",
-      params: { lift_r: "Lift red", lift_g: "Lift green", lift_b: "Lift blue", gamma_r: "Gamma red", gamma_g: "Gamma green", gamma_b: "Gamma blue", gain_r: "Gain red", gain_g: "Gain green", gain_b: "Gain blue", offset_r: "Offset red", offset_g: "Offset green", offset_b: "Offset blue" },
+      params: { lift_r: "Lift R", lift_g: "Lift G", lift_b: "Lift B", gamma_r: "Gamma R", gamma_g: "Gamma G", gamma_b: "Gamma B", gain_r: "Gain R", gain_g: "Gain G", gain_b: "Gain B", offset_r: "Offset R", offset_g: "Offset G", offset_b: "Offset B" },
     },
     curves: {
       name: "Curves",

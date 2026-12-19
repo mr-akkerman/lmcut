@@ -24,7 +24,7 @@ Motif capture and caching: [`motifs.md`](motifs.md).
   authored here). The grades share one filter (`effects/filters/colorOps`):
   each kind's body is written once in a GLSL subset and its WGSL twin is
   derived from it; params at their neutral values pass the source through
-  unchanged, and a CPU reference backs the tests and the local f16 gate.
+  unchanged (black & white has none), and a CPU reference backs the tests and the local f16 gate.
   `EffectChain` caches filters per layer. See
   [ADR 0027](adr/0027-per-layer-effects-pixi-filter-chains.md).
 - **Crop** is the last filter on a video sprite: after the effect chain,

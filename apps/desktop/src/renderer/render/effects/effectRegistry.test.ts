@@ -5,6 +5,8 @@ import { getDescriptor } from "./effectRegistry";
 import { ChromaKeyFilter } from "./filters/ChromaKeyFilter";
 import { SharpenFilter } from "./filters/SharpenFilter";
 import { HighlightsFilter } from "./filters/HighlightsFilter";
+import { ColorOpFilter } from "./filters/colorOps/ColorOpFilter";
+import { COLOR_OPS } from "./filters/colorOps/colorOpSources";
 import { writeBrightness, writeContrast, writeSaturation } from "./filters/colorMatrices";
 
 import { listEffects } from "./effectRegistry";
@@ -159,6 +161,39 @@ describe("highlights", () => {
     expect(f).toBeInstanceOf(HighlightsFilter);
     d.params.amount!.apply(f, -35);
     expect((f.resources as Record<string, { uniforms: Record<string, number> }>).highlightsUniforms!.uniforms.uAmount).toBe(-35);
+  });
+});
+
+describe("the colour grades", () => {
+  const uniforms = (f: ColorOpFilter) => (f.resources as Record<string, { uniforms: Record<string, number> }>).colorOpUniforms!.uniforms;
+
+  it.each(Object.keys(COLOR_OPS))("%s builds a ColorOpFilter whose params write their uniforms", (kind) => {
+    const d = getDescriptor(kind)!;
+    expect(d.category).toBe("color");
+    const f = d.create() as ColorOpFilter;
+    expect(f).toBeInstanceOf(ColorOpFilter);
+    const u = uniforms(f);
+    for (const [name, spec] of Object.entries(d.params)) expect(u[`u_${name}`], name).toBe(spec.default);
+    expect(u.u_identity).toBe(kind === "black_white" ? 0 : 1);
+    const [name, spec] = Object.entries(d.params).find(([n]) => !/hue$/.test(n))!;
+    const [lo, hi] = spec.range!;
+    const moved = spec.default === hi ? lo : hi;
+    spec.apply(f, moved);
+    expect(u[`u_${name}`]).toBe(moved);
+    expect(u.u_identity).toBe(0);
+    spec.apply(f, spec.default);
+    expect(u.u_identity).toBe(kind === "black_white" ? 0 : 1);
+  });
+
+  it("keeps non-finite values out of the shader", () => {
+    const d = getDescriptor("exposure")!;
+    const f = d.create() as ColorOpFilter;
+    d.params.stops!.apply(f, Number.NaN);
+    expect(uniforms(f).u_stops).toBe(0);
+    d.params.stops!.apply(f, Number.POSITIVE_INFINITY);
+    expect(uniforms(f).u_stops).toBe(0);
+    d.params.stops!.apply(f, 1e40);
+    expect(Number.isFinite(uniforms(f).u_stops)).toBe(true);
   });
 });
 

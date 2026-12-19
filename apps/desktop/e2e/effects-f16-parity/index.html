@@ -379,7 +379,8 @@ precision highp float; in vec2 vUV; out vec4 finalColor;
 void main(){ float x = vUV.x;
 vec3 hue = clamp(abs(fract(vec3(x) + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 vec3 c = mix(vec3(0.5), hue, fract(x * 3.0)) * (0.15 + 0.8 * fract(x * 7.0));
-finalColor = vec4(c, 1.0); }`;
+float a = vUV.y < 0.5 ? 1.0 : 0.5;
+finalColor = vec4(c * a, a); }`;
           const stripRT = paint(STRIP_FRAG);
           function readRgbaRow(rt) {
             renderer.renderTarget.bind(rt, false);
@@ -419,7 +420,41 @@ finalColor = vec4(c, 1.0); }`;
                   moved = Math.max(moved, Math.abs(want[c] - stripPx[i][c]));
                 }
               }
-              return { maxDiff, moved, worstAt, glError: gl.getError() };
+              return { maxDiff, moved, worstAt, alpha: stripPx[0][3], glError: gl.getError() };
+            });
+            // The shell's own branches: neutral params pass the source through
+            // (u_identity), and the opaque row grades like the half-alpha row
+            // the main phase reads (unpremultiply and premultiply are exact).
+            phase(`colorOpShell:${kind}`, () => {
+              const run = (params) => {
+                const target = RenderTexture.create({ width: W, height: H, format: "rgba16float" });
+                const stage = new Container();
+                const sprite = new Sprite(stripRT);
+                sprite.filters = [new Filter({
+                  glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.colorOpFragGl(kind), name: `color-op-gate-${kind}` }),
+                  resources: { colorOpUniforms: new UniformGroup(CO.uniformsFor(kind, params)) },
+                })];
+                stage.addChild(sprite);
+                renderer.render({ container: stage, target });
+                return target;
+              };
+              const neutral = readRgbaRow(run(CO.neutralParams(kind)));
+              let identityMaxDiff = 0;
+              for (let i = 0; i < W; i++) for (let c = 0; c < 4; c++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(neutral[i][c] - stripPx[i][c]));
+              renderer.renderTarget.bind(run(CO.gateParams(kind)), false);
+              const half = new Float32Array(W * 4);
+              gl.readPixels(0, 0, W, 1, gl.RGBA, gl.FLOAT, half);
+              const halfSrc = new Float32Array(W * 4);
+              renderer.renderTarget.bind(stripRT, false);
+              gl.readPixels(0, 0, W, 1, gl.RGBA, gl.FLOAT, halfSrc);
+              let halfMaxDiff = 0;
+              const params = CO.gateParams(kind);
+              for (let i = 0; i < W; i++) {
+                const src = [halfSrc[i*4], halfSrc[i*4+1], halfSrc[i*4+2], halfSrc[i*4+3]];
+                const want = CO.reference.colorOpReference(kind, params, src);
+                for (let c = 0; c < 4; c++) halfMaxDiff = Math.max(halfMaxDiff, Math.abs(half[i*4+c] - want[c]));
+              }
+              return { identity: CO.sources.COLOR_OPS[kind].neutral !== null, identityMaxDiff, opaqueAlpha: halfSrc[3], opaqueMaxDiff: halfMaxDiff, glError: gl.getError() };
             });
           }
 

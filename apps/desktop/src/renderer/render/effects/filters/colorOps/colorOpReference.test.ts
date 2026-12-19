@@ -104,6 +104,23 @@ describe("colour-op reference", () => {
     expect(shifted[1]).toBeGreaterThan(red[1]!);
   });
 
+  it("hsl luminance fades out toward black and white instead of jumping", () => {
+    const nearBlack = run("hsl", { red_lum: 100 }, [1 / 255, 0, 0]);
+    expect(Math.max(...nearBlack.slice(0, 3))).toBeLessThan(2 / 255);
+    const nearWhite = run("hsl", { red_lum: -100 }, [1, 254 / 255, 254 / 255]);
+    expect(Math.min(...nearWhite.slice(0, 3))).toBeGreaterThan(252 / 255);
+  });
+
+  it("stays finite far outside the catalog range", () => {
+    const wild: Record<string, Record<string, number>> = {
+      exposure: { stops: 500 }, white_balance: { temperature: 0, tint: 559.284 },
+      lift_gamma_gain: { gamma_r: 1e30, gamma_g: 1e30, gamma_b: 1e30 },
+    };
+    for (const [kind, p] of Object.entries(wild)) {
+      for (const rgb of SAMPLES) for (const v of run(kind, p, rgb)) expect(Number.isFinite(v), `${kind} ${rgb}`).toBe(true);
+    }
+  });
+
   it("vibrance lifts muted colours more than saturated ones and leaves greys", () => {
     const muted = [0.55, 0.5, 0.45], vivid = [0.95, 0.1, 0.05];
     const spread = (c: number[]) => Math.max(...c.slice(0, 3)) - Math.min(...c.slice(0, 3));

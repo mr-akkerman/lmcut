@@ -2334,7 +2334,7 @@ const ruRU: RussianResources<Resources> = {
     lift_gamma_gain: {
       name: "Подъём, гамма, усиление",
       desc: "Цветокоррекция теней, средних тонов и светов по каналам",
-      params: { lift_r: "Подъём: красный", lift_g: "Подъём: зелёный", lift_b: "Подъём: синий", gamma_r: "Гамма: красный", gamma_g: "Гамма: зелёный", gamma_b: "Гамма: синий", gain_r: "Усиление: красный", gain_g: "Усиление: зелёный", gain_b: "Усиление: синий", offset_r: "Смещение: красный", offset_g: "Смещение: зелёный", offset_b: "Смещение: синий" },
+      params: { lift_r: "Подъём R", lift_g: "Подъём G", lift_b: "Подъём B", gamma_r: "Гамма R", gamma_g: "Гамма G", gamma_b: "Гамма B", gain_r: "Усиление R", gain_g: "Усиление G", gain_b: "Усиление B", offset_r: "Смещение R", offset_g: "Смещение G", offset_b: "Смещение B" },
     },
     curves: {
       name: "Кривые",

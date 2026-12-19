@@ -66,10 +66,10 @@ function hueChroma(deg: number): Rgb {
 }
 
 const OPS: Record<string, (rgb: Rgb, p: Params) => Rgb> = {
-  exposure: (rgb, p) => toDisplay(map(toLinear(rgb), (v) => v * Math.pow(2, p.stops!))),
+  exposure: (rgb, p) => toDisplay(map(toLinear(rgb), (v) => v * Math.pow(2, Math.min(20, Math.max(-20, p.stops!))))),
   white_balance: (rgb, p) => {
     const t = p.temperature! / 100, g = p.tint! / 100;
-    const gains: Rgb = [1 + 0.3 * t, 1 - 0.25 * g, 1 - 0.3 * t];
+    const gains = map([1 + 0.3 * t, 1 - 0.25 * g, 1 - 0.3 * t], (v) => Math.max(0.01, v));
     const norm = dot(gains, LUMA);
     return toDisplay(map(toLinear(rgb), (v, i) => (v * gains[i]!) / norm));
   },
@@ -78,7 +78,7 @@ const OPS: Record<string, (rgb: Rgb, p: Params) => Rgb> = {
     return map(rgb, (v, i) => {
       const c = ch[i]!;
       const out = p[`gain_${c}`]! * (v + p[`lift_${c}`]! * (1 - v)) + p[`offset_${c}`]!;
-      return Math.pow(clamp01(out), 1 / Math.max(p[`gamma_${c}`]!, 0.01));
+      return Math.pow(clamp01(out), 1 / Math.min(100, Math.max(p[`gamma_${c}`]!, 0.01)));
     });
   },
   curves: (rgb, p) => {
@@ -103,7 +103,7 @@ const OPS: Record<string, (rgb: Rgb, p: Params) => Rgb> = {
       ds += w * p[`${band}_sat`]!;
       dl += w * p[`${band}_lum`]!;
     });
-    return hsl2rgb([fract((h + dh * 0.3) / 360 + 1), clamp01(s * (1 + ds * 0.01)), clamp01(l + dl * 0.003 * s)]);
+    return hsl2rgb([fract((h + dh * 0.3) / 360 + 1), clamp01(s * (1 + ds * 0.01)), clamp01(l + dl * 0.003 * (1 - Math.abs(2 * l - 1)) * s)]);
   },
   vibrance: (rgb, p) => {
     const y = dot(rgb, LUMA);

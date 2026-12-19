@@ -10,9 +10,12 @@
 // straight (not premultiplied) display-gamma `rgb` in [0, 1]; the shell
 // unpremultiplies, clamps the result and premultiplies again.
 //
+// Stored params are not range-checked (ADR 0027) and keyframe extrapolation
+// can leave the catalog range, so every body stays finite for any finite
+// uniform: exponents, divisors and gamma are clamped where they could
+// overflow or reach zero. ColorOpFilter keeps non-finite values out.
+//
 // No imports: the f16 parity gate transpiles and evaluates this file as is.
-
-export const LUMA_709 = [0.2126, 0.7152, 0.0722] as const;
 
 export interface ColorOpSource {
   /// Param keys in uniform order; each is the uniform `u_<key>`.
@@ -56,7 +59,7 @@ function hslBody(): string {
   lines.push(
     "float nh = fract((h + dh * 0.3) / 360.0 + 1.0);",
     "float ns = clamp(hsl.y * (1.0 + ds * 0.01), 0.0, 1.0);",
-    "float nl = clamp(hsl.z + dl * 0.003 * hsl.y, 0.0, 1.0);",
+    "float nl = clamp(hsl.z + dl * 0.003 * (1.0 - abs(2.0 * hsl.z - 1.0)) * hsl.y, 0.0, 1.0);",
     "rgb = hsl2rgb(vec3(nh, ns, nl));",
   );
   return lines.join("\n");
@@ -67,7 +70,7 @@ export const COLOR_OPS: Readonly<Record<string, ColorOpSource>> = {
     params: ["stops"],
     neutral: { stops: 0 },
     body: `
-vec3 lin = pow(rgb, vec3(2.2)) * exp2(u_stops);
+vec3 lin = pow(rgb, vec3(2.2)) * exp2(clamp(u_stops, -20.0, 20.0));
 rgb = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));`,
   },
   white_balance: {
@@ -76,7 +79,7 @@ rgb = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));`,
     body: `
 float t = u_temperature * 0.01;
 float g = u_tint * 0.01;
-vec3 gains = vec3(1.0 + 0.3 * t, 1.0 - 0.25 * g, 1.0 - 0.3 * t);
+vec3 gains = max(vec3(1.0 + 0.3 * t, 1.0 - 0.25 * g, 1.0 - 0.3 * t), vec3(0.01));
 gains = gains / dot(gains, LUMA);
 vec3 lin = pow(rgb, vec3(2.2)) * gains;
 rgb = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));`,
@@ -91,7 +94,7 @@ rgb = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));`,
     neutral: { lift_r: 0, lift_g: 0, lift_b: 0, gamma_r: 1, gamma_g: 1, gamma_b: 1, gain_r: 1, gain_g: 1, gain_b: 1, offset_r: 0, offset_g: 0, offset_b: 0 },
     body: `
 vec3 lift = vec3(u_lift_r, u_lift_g, u_lift_b);
-vec3 gam = max(vec3(u_gamma_r, u_gamma_g, u_gamma_b), vec3(0.01));
+vec3 gam = clamp(vec3(u_gamma_r, u_gamma_g, u_gamma_b), vec3(0.01), vec3(100.0));
 vec3 gn = vec3(u_gain_r, u_gain_g, u_gain_b);
 vec3 ofs = vec3(u_offset_r, u_offset_g, u_offset_b);
 vec3 v = gn * (rgb + lift * (vec3(1.0) - rgb)) + ofs;

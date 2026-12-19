@@ -37,7 +37,7 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
   highlights: { amount: { default: 0, range: [-100, 100], step: 1 } },
   saturation: { amount: { default: 0, range: [-100, 100], step: 1 } },
   sharpen: { amount: { default: 0, range: [0, 100], step: 1 } },
-  // Colour grading (ADR 0174's built-in set). Each kind's maths lives in
+  // Colour grading, catalogued like every built-in kind (ADR 0027). Each kind's maths lives in
   // render/effects/filters/colorOps; every param here is a uniform there.
   exposure: { stops: { default: 0, range: [-4, 4], step: 0.05 } },
   white_balance: {
