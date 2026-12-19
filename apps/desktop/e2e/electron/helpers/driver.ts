@@ -301,6 +301,26 @@ export async function viewMenuRow(page: Page, name: string): Promise<void> {
   await runCommand(page, id)
 }
 
+/// Screenshot every window into the test's output directory just before the
+/// app closes. Specs close in a `finally`, so on a failure this is the screen
+/// at the failed assertion; Playwright keeps the directory for failed tests
+/// only. Its own failure screenshots never fire here, because the page comes
+/// from `electron.launch`, not from a fixture. Bounded and best-effort: a
+/// wedged window must not turn a close into a hang.
+async function captureAtClose(app: ElectronApplication): Promise<void> {
+  let outputPath: (name: string) => string
+  try {
+    const info = test.info()
+    outputPath = (name) => info.outputPath(name)
+  } catch {
+    return // Closed outside a test (a worker-level hook): nowhere to write.
+  }
+  const pid = app.process().pid
+  await Promise.all(app.windows().map((page, index) =>
+    page.screenshot({ path: outputPath(`at-close-${pid}-${index}.png`), timeout: 3_000 }).catch(() => {}),
+  ))
+}
+
 /// Wrap an app's close(): once the original close settles, remove the
 /// userData dir the driver minted for it and unregister. Idempotent — every
 /// call after the first returns the same promise, so double close is safe.
@@ -310,6 +330,7 @@ function wrapClose(app: ElectronApplication): () => Promise<void> {
   return () => {
     closing ??= (async () => {
       try {
+        await captureAtClose(app)
         await stopJournals.get(app)?.()
         try { await closeProcessTree(processTrees.get(app)!, original) }
         catch (error) {

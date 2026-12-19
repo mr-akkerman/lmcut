@@ -301,26 +301,26 @@ describe("Settings one-line hints", () => {
     }
   });
 
-  it("keeps Settings cross-page search working through shortened hints in en-US and ru-RU", async () => {
-    const user = userEvent.setup();
-
-    for (const [locale, query, expectedTabId] of [
-      ["en-US", "720p", "settings-tab-project"],
-      ["en-US", "mcp_auth.json", "settings-tab-agent"],
-      ["ru-RU", "720p", "settings-tab-project"],
-      ["ru-RU", "mcp_auth.json", "settings-tab-agent"],
-    ] as const) {
+  // One case per test: each renders the whole Settings panel, and four of
+  // them in a single test outran the default budget on a loaded CI runner.
+  it.each([
+    ["en-US", "720p", "settings-tab-project"],
+    ["en-US", "mcp_auth.json", "settings-tab-agent"],
+    ["ru-RU", "720p", "settings-tab-project"],
+    ["ru-RU", "mcp_auth.json", "settings-tab-agent"],
+  ] as const)(
+    "keeps Settings cross-page search working through shortened hints (%s, %s)",
+    async (locale, query, expectedTabId) => {
+      const user = userEvent.setup();
       await renderLoadedSettings(locale);
       const search = screen.getByRole("searchbox");
-      await user.clear(search);
-      await user.type(search, query);
+      await user.click(search);
+      await user.paste(query);
 
       await waitFor(() => {
         const tab = document.getElementById(expectedTabId);
         expect(tab?.getAttribute("aria-selected")).toBe("true");
       });
-      cleanup();
-      document.body.innerHTML = "";
-    }
-  });
+    },
+  );
 });
