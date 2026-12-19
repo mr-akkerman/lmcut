@@ -138,6 +138,9 @@ describe("unreadProjectFonts", () => {
     ];
     const lobster = [{ family: "Lobster", bytes: new ArrayBuffer(1) }];
     expect(unreadProjectFonts(media, ["brand sans, Liberation Sans", "Lobster"], lobster)).toEqual(["Brand Sans"]);
+    // A core-named project font is never drawn, so it is never missed.
+    const core = [{ id: "c", font: { family: "Liberation Sans", weight: [700, 700] as [number, number], italic: false }, available: true }];
+    expect(unreadProjectFonts(core, ["Liberation Sans, Noto Sans SC"], [])).toEqual([]);
     // A project font no layer names never stops an export.
     expect(unreadProjectFonts(media, ["Lobster"], lobster)).toEqual([]);
   });

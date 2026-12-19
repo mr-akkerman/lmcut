@@ -41,7 +41,10 @@ export function listFonts(project: Pick<Project, 'media_pool'>, installed: reado
 export function fontAvailability(project: Pick<Project, 'media_pool'>, installed: ReadonlySet<string> | null, present?: FilePresent): (value: string) => boolean {
   const core = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()))
   const own = new Set(projectFonts(project, present).map((f) => f.family.toLowerCase()))
-  return (value) => familyLeaves(value).some((leaf) => {
+  // A project font whose file is gone: a chain naming it fails the export
+  // (docs/captions.md § Fonts), whatever else the chain names.
+  const lost = new Set(projectFonts(project).map((f) => f.family.toLowerCase()).filter((f) => !own.has(f) && !core.has(f)))
+  return (value) => !familyLeaves(value).some((leaf) => lost.has(leaf.toLowerCase())) && familyLeaves(value).some((leaf) => {
     const key = leaf.toLowerCase()
     return core.has(key) || own.has(key) || libraryFamily(leaf) !== undefined || installed === null || installed.has(key)
   })

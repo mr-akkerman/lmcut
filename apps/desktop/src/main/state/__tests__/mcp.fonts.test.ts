@@ -75,6 +75,9 @@ describe('the font-unavailable audit', () => {
     // A project font whose file is gone draws nothing: named, and the audit's revision moves.
     const gone = checkComposition(p, p.root_id, null, undefined, { fontAvailable: fontAvailability(p, new Set(['example installed']), () => false) }).findings
     expect(gone.filter((f) => f.rule === 'font-unavailable').map((f) => f.message.match(/"([^"]+)"/)?.[1])).toEqual(['Nowhere Grotesk', 'Brand Sans'])
+    // Whatever else the chain names: the export of a chain naming it fails.
+    expect(fontAvailability(p, new Set(), () => false)('Brand Sans, Liberation Sans')).toBe(false)
+    expect(fontAvailability(p, new Set(), () => true)('Brand Sans, Liberation Sans')).toBe(true)
     expect(fontRevision(p, new Set(), () => false)).not.toBe(fontRevision(p, new Set(), () => true))
     expect(fontRevision(p, null, () => true)).not.toBe(fontRevision(p, new Set(), () => true))
   })

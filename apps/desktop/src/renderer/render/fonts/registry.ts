@@ -210,7 +210,11 @@ async function syncDocument(media: readonly PooledFontRef[]): Promise<boolean> {
     changed = true;
   }
   for (const key of documentPooledUnread) if (!wanted.has(key)) documentPooledUnread.delete(key);
-  documentShadowed = pooledFontFamilies(media);
+  const shadowed = pooledFontFamilies(media);
+  // A family no longer shadowed lost its evicted library face: the picker's
+  // next open loads the library again.
+  if ([...documentShadowed].some((f) => !shadowed.has(f))) documentLibraryLoad = null;
+  documentShadowed = shadowed;
   await Promise.all([...wanted].filter(([key]) => !documentPooled.has(key) && !documentPooledUnread.has(key)).map(async ([key, m]) => {
     try {
       const [src] = await pooledFontSources([m]);
@@ -245,7 +249,8 @@ export function unreadProjectFonts(media: readonly PooledFontRef[], families: re
   const out = new Map<string, string>();
   for (const m of media) {
     const family = m.font?.family;
-    if (family && named.has(family.toLowerCase()) && !drawn.has(family.toLowerCase())) out.set(family.toLowerCase(), family);
+    // A core-named project font is never drawn, so it is never missed.
+    if (family && !CORE.has(family.toLowerCase()) && named.has(family.toLowerCase()) && !drawn.has(family.toLowerCase())) out.set(family.toLowerCase(), family);
   }
   return [...out.values()];
 }

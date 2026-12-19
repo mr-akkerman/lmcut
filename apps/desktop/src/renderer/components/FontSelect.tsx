@@ -3,15 +3,15 @@ import { useTranslation } from "react-i18next";
 import { Combobox } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
 import { DEFAULT_CAPTION_FONT_FAMILY, BUNDLED_FONT_FAMILIES } from "../../shared/fonts";
-
-// Core is looked up first: a project font of a core name never draws.
-const CORE_FAMILIES = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()));
 import { FONT_CATEGORIES, FONT_LIBRARY, familyLeaves, type FontCategory } from "../../shared/fontLibrary";
 import { AppIcon } from "./AppIcon";
 import { AppComboboxPositioner } from "./PopupPositioner";
 import { getSystemFontFamilies } from "./fontFamilies";
 import { loadLibraryFontsIntoDocument } from "../render/fonts/registry";
 import { useProjectStore } from "../state/projectStore";
+
+// Core is looked up first: a project font of a core name never draws.
+const CORE_FAMILIES = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()));
 
 type GroupId = "default" | "current" | "project" | FontCategory | "installed";
 interface FontGroup { value: GroupId; items: string[] }

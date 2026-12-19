@@ -1,5 +1,6 @@
 // What a project font file draws, read from its own tables, and the files a
 // project refuses as fonts.
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -84,6 +85,12 @@ describe('readPooledFont', () => {
     expect(await readPooledFont(null, 'm')).toBeNull()
     // A record naming another family than its file: never registered under the borrowed name.
     expect(await readPooledFont(pool(item({ metadata: { font: { family: 'Inter', weight: [400, 400], italic: false } } })), 'm')).toBeNull()
+    // A FIFO: opened without waiting for a writer, then refused.
+    const dir = mkdtempSync(path.join(tmpdir(), 'font-fifo-'))
+    try {
+      execFileSync('mkfifo', [path.join(dir, 'pipe.ttf')])
+      expect(await readPooledFont(pool(item({ path_abs: path.join(dir, 'pipe.ttf') })), 'm')).toBeNull()
+    } finally { rmSync(dir, { recursive: true }) }
     // Not a regular file: refused before any read.
     expect(await readPooledFont(pool(item({ path_abs: '/dev/zero' })), 'm')).toBeNull()
   })

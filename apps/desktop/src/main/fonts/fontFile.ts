@@ -104,7 +104,9 @@ function utf16be(b: Buffer): string {
  *  swapped after a check is never read without bound. */
 export async function readFontBytes(path: string): Promise<{ ok: true; bytes: Buffer } | { ok: false; reason: FontFileRefusal; message: string }> {
   const { open } = await import('node:fs/promises')
-  const fh = await open(path, 'r')
+  const { constants } = await import('node:fs')
+  // Non-blocking, so opening a FIFO returns at once and is refused below.
+  const fh = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
   try {
     const st = await fh.stat()
     if (!st.isFile()) return { ok: false, reason: 'not_a_font', message: 'the path is not a regular file' }
