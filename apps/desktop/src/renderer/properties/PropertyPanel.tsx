@@ -1400,7 +1400,7 @@ function TextFields({
   useEffect(() => () => { if (outlineColorDebounce.current) clearTimeout(outlineColorDebounce.current); }, []);
   const karaoke = v.karaoke ?? null;
   const [karaokeColor, setKaraokeColor] = useState<Rgba>(karaoke?.color ?? KARAOKE_DEFAULT_COLOR);
-  useEffect(() => { if (karaoke) setKaraokeColor(karaoke.color); }, [karaoke]);
+  useEffect(() => { setKaraokeColor(karaoke?.color ?? KARAOKE_DEFAULT_COLOR); }, [layer.id, karaoke]);
   const karaokeColorDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (karaokeColorDebounce.current) clearTimeout(karaokeColorDebounce.current); }, []);
   // While a number in this section is being edited, suppress the prop→local
@@ -1599,7 +1599,11 @@ function TextFields({
         <AppSelect
           value={karaoke?.mode ?? "off"}
           ariaLabel={t("property_panel.karaoke_mode")}
-          onValueChange={(next) => commit({ kind: "Text", karaoke: next === "off" ? null : { mode: next as KaraokeMode, color: karaokeColor } })}
+          onValueChange={(next) => {
+            // A pending colour commit carries the old mode; the mode change owns the colour now.
+            if (karaokeColorDebounce.current) clearTimeout(karaokeColorDebounce.current);
+            commit({ kind: "Text", karaoke: next === "off" ? null : { mode: next as KaraokeMode, color: karaokeColor } });
+          }}
           options={["off", ...KARAOKE_MODES].map((o) => ({ value: o, label: t(`property_panel.karaoke_${o.toLowerCase()}`) }))}
         />
       </Field>

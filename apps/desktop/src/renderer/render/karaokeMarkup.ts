@@ -4,11 +4,13 @@
 
 /// A tag name `content` cannot open or close by accident. Pixi has no escape
 /// for markup, so the name is chosen per text: the first of `k`, `k1`, `k2`…
-/// that the text never spells after a `<`.
+/// that the text never spells as a tag. Pixi trims space inside the brackets
+/// (`< k>` and `</ k >` are tag `k`), so the check does too.
 export function karaokeTag(content: string): string {
+  const spelled = new Set([...content.matchAll(/<\s*\/?\s*([^\s<>/]+)\s*>/g)].map((m) => m[1]));
   for (let i = 0; ; i++) {
     const name = i === 0 ? "k" : `k${i}`;
-    if (!content.includes(`<${name}`) && !content.includes(`</${name}`)) return name;
+    if (!spelled.has(name)) return name;
   }
 }
 

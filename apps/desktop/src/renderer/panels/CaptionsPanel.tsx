@@ -229,6 +229,11 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
   const restyleKaraoke = (karaoke: KaraokeStyle | null) =>
     void tryMutate(() => restyleCaptions({ karaoke }).then(onMutated), "Restyle captions");
   const karaokeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Local while a picker drags: the committed colour arrives only after the
+  // debounce, and a controlled colour input would snap back to it meanwhile.
+  const seedKaraokeKey = seedKaraoke ? `${seedKaraoke.mode}:${seedKaraoke.color.r},${seedKaraoke.color.g},${seedKaraoke.color.b},${seedKaraoke.color.a}` : "off";
+  const [karaokeColor, setKaraokeColor] = useState(seedKaraoke?.color ?? { ...KARAOKE_DEFAULT_COLOR });
+  useEffect(() => { setKaraokeColor(seedKaraoke?.color ?? { ...KARAOKE_DEFAULT_COLOR }); }, [seedKaraokeKey]);
   useEffect(() => () => { if (karaokeDebounceRef.current) clearTimeout(karaokeDebounceRef.current); }, []);
   // Debounce slot for caption color commits — the native color picker fires
   // onChange continuously; each IPC call creates a history entry, so we must
@@ -339,18 +344,21 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
               disabled={!cues.length}
               value={seedKaraoke?.mode ?? "off"}
               ariaLabel={t("property_panel.karaoke_mode")}
-              onValueChange={(next) =>
-                restyleKaraoke(next === "off" ? null : { mode: next as KaraokeMode, color: seedKaraoke?.color ?? { ...KARAOKE_DEFAULT_COLOR } })}
+              onValueChange={(next) => {
+                  if (karaokeDebounceRef.current) clearTimeout(karaokeDebounceRef.current);
+                  restyleKaraoke(next === "off" ? null : { mode: next as KaraokeMode, color: karaokeColor });
+                }}
               options={["off", ...KARAOKE_MODES].map((o) => ({ value: o, label: t(`property_panel.karaoke_${o.toLowerCase()}`) }))}
             />
           </CardGroupRow>
           {seedKaraoke && (
             <CardGroupRow label={t("property_panel.karaoke_color")}>
               <AppColorField
-                value={rgbaToHex(seedKaraoke.color)}
+                value={rgbaToHex(karaokeColor)}
                 ariaLabel={t("property_panel.karaoke_color")}
                 onValueChange={(hex) => {
-                  const next = { mode: seedKaraoke.mode, color: hexToRgba(hex, seedKaraoke.color.a) };
+                  const next = { mode: seedKaraoke.mode, color: hexToRgba(hex, karaokeColor.a) };
+                  setKaraokeColor(next.color);
                   if (karaokeDebounceRef.current) clearTimeout(karaokeDebounceRef.current);
                   karaokeDebounceRef.current = setTimeout(() => restyleKaraoke(next), 250);
                 }}

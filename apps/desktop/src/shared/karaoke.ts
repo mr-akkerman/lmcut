@@ -90,5 +90,22 @@ export function karaokeRange(words: readonly KaraokeWord[], mode: KaraokeMode, t
   return mode === 'Fill' ? [0, w.to] : [w.from, w.to]
 }
 
+const isChannel = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 255
+
+/** Why `value` is not a valid `TextParams.karaoke`, or null when it is: null,
+ *  or exactly `{ mode, color }` with a known mode and 0–255 integer channels.
+ *  The backstop for a hand-edited project, whose field nothing else checks. */
+export function karaokeProblem(value: unknown): string | null {
+  if (value === null) return null
+  const bad = 'karaoke must be null or { mode: Word | Fill, color: { r, g, b, a } } with integer channels 0-255'
+  if (typeof value !== 'object' || Array.isArray(value)) return bad
+  const v = value as Record<string, unknown>
+  if (Object.keys(v).some((k) => k !== 'mode' && k !== 'color')) return bad
+  if (!KARAOKE_MODES.includes(v.mode as KaraokeMode)) return bad
+  const c = v.color as Record<string, unknown> | null
+  if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).length !== 4) return bad
+  return ['r', 'g', 'b', 'a'].every((k) => isChannel(c[k])) ? null : bad
+}
+
 /** A warm yellow, the usual sing-along highlight, until the user picks one. */
 export const KARAOKE_DEFAULT_COLOR = { r: 255, g: 210, b: 0, a: 255 } as const

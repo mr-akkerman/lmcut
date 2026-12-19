@@ -20,5 +20,8 @@ describe('karaokeTag', () => {
   it('picks a tag the text cannot open or close', () => {
     expect(karaokeTag('plain')).toBe('k')
     expect(karaokeTag('a <k> b </k1>')).toBe('k2')
+    // Pixi trims space inside the brackets, so these are tags `k` and `k1` too.
+    expect(karaokeTag('hi < k>x</ k > <k1 >')).toBe('k2')
+    expect(karaokeTag('a <kite> b')).toBe('k')
   })
 })

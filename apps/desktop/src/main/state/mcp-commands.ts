@@ -2164,7 +2164,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
   // the tokens come from the host's taste, which the actor reads through its
   // `tasteTokens` option.
   { name: 'restyle_to_taste', exec: 'dedicated', annotations: ANN_SET,
-    description: "Reset Text and style Motif layers to the project's style tokens (project://taste), one edit: text takes its role's tokens (untagged: `none`), captions the caption tokens, a Motif its token-backed props. Select by exactly one of `layer_ids`, `graphic_role`, `captions: true` (the last two within `composition_id`). `groups`: `look` (face, size, colour, outline, shadow, box), `position`, `motion` (intro/outro); default look + motion (placement kept); `position` moves Text only. Returns `{ restyled, unchanged }`.",
+    description: "Reset Text and style Motif layers to the project's style tokens (project://taste), one edit: text takes its role's tokens (untagged: `none`), captions the caption tokens, a Motif its token-backed props. Select by exactly one of `layer_ids`, `graphic_role`, `captions: true` (the last two within `composition_id`). `groups`: `look` (face, size, colour, outline, shadow, box, word highlight), `position`, `motion` (intro/outro); default look + motion (placement kept); `position` moves Text only. Returns `{ restyled, unchanged }`.",
     inputSchema: { type: 'object', properties: {
       layer_ids: { type: 'array', minItems: 1, items: { type: 'string' }, description: 'Text or Motif layers to restyle.' },
       graphic_role: { type: ['string', 'null'], description: 'Every Text or Motif layer with this role; null selects the untagged ones.' },

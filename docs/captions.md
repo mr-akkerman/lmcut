@@ -97,7 +97,10 @@ layer may carry it; captions are what it is for.
 The words are derived, never stored (`shared/karaoke.ts`). The caption's
 `lmcut.caption_timing` words are used while that record still describes the
 layer: same text (whitespace aside), same duration, provenance other than
-`none`. Otherwise — an imported subtitle, an edited or trimmed cue — the
+`none`, and the clip it was transcribed from (`source`) still playing the same
+source the same way — the rule § Text correction applies. A trim that moves the
+cue's start and an extension that restores its length is not detected; the
+words then light shifted, as text correction would read them. Otherwise — an imported subtitle, an edited or trimmed cue — the
 layer's span is shared out by word length in characters; unspaced CJK text
 lights one character at a time. The summary projection times the words
 (`karaoke_words`) and `resolveView.ts` picks the lit span at each frame, so

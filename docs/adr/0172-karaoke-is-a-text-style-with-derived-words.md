@@ -20,7 +20,9 @@ plays from the text and its timing.
 an outline. The words it lights are derived at projection time: the recorded
 word timing while it still matches the layer's text and duration, otherwise a
 split of the span by word length (CJK by character). Nothing per word is
-stored, so editing the text or trimming the cue never leaves stale highlights.
+stored, so editing the text, changing its length or re-cutting the source clip
+falls back to the estimate instead of lighting stale words. (A trim whose
+length is later restored still reads the recorded words, shifted.)
 The renderer draws the lit span as tagged text over the plain text's own line
 breaks, in the shared compositor, so preview and export agree. The field is
 additive (absent reads as `null`), without a schema bump, like `graphic_role`

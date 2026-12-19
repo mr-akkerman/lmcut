@@ -10,10 +10,11 @@ import type { Animated, Composition, Effect, Karaoke, Link, Layer, LayerParams, 
 import { videoDisplaySize } from './model'
 import type { HistoryStatus } from './history'
 import type { MediaFiles } from './poolFiles'
-import { hasSourceWindow } from './mutations/helpers'
+import { hasSourceWindow, locateLayer } from './mutations/helpers'
 import { snapFrameRound } from './snap'
 import { karaokeWords, type KaraokeWord } from '../../shared/karaoke'
-import { CAPTION_TIMING_KEY } from '../../shared/captionTiming'
+import { CAPTION_TIMING_KEY, readCaptionTiming } from '../../shared/captionTiming'
+import { sourceSignature } from './mutations/textCorrection'
 import type { DecodeRoute } from '../../shared/decode-route'
 
 // ── per-kind view structs — the layer-params projection the renderer reads
@@ -526,7 +527,7 @@ export function buildProjectSummary(
         layers: t.layers.map((l: Layer): LayerSummary => ({
           id: l.id, label: l.label, t_start_us: l.t_start_us, t_end_us: l.t_end_us, kind: layerKind(l.params),
           color_hint: layerColorHint(l), enabled: l.enabled, locked: l.locked,
-          params: withKaraokeWords(l, layerParamsView(l.params, p.media_pool, p.compositions)), effects: l.effects,
+          params: withKaraokeWords(p, l, layerParamsView(l.params, p.media_pool, p.compositions)), effects: l.effects,
         })),
       })),
       markers,
@@ -555,9 +556,20 @@ export function buildProjectSummary(
 }
 
 /** A Text view with karaoke on gets its timed words (`shared/karaoke.ts`). */
-function withKaraokeWords(l: Layer, view: LayerParamsView): LayerParamsView {
+function withKaraokeWords(p: Project, l: Layer, view: LayerParamsView): LayerParamsView {
   if (view.kind !== 'Text' || !view.karaoke) return view
-  return { ...view, karaoke_words: karaokeWords(view.content, l.t_end_us - l.t_start_us, l.metadata?.[CAPTION_TIMING_KEY]) }
+  return { ...view, karaoke_words: karaokeWords(view.content, l.t_end_us - l.t_start_us, freshTiming(p, l)) }
+}
+
+/** The caption's word timing while the clip it was transcribed from still
+ *  plays the same source the same way; text correction applies the same rule.
+ *  Text and duration are `karaokeWords`' to check. docs/captions.md § Text correction. */
+function freshTiming(p: Project, l: Layer): unknown {
+  const raw = l.metadata?.[CAPTION_TIMING_KEY]
+  const source = readCaptionTiming(raw)?.source
+  if (!source) return raw
+  const clip = locateLayer(p, source.id)?.layer
+  return clip && sourceSignature(clip) === source.signature ? raw : null
 }
 
 function timingView(p: TimingFields): TimingFields {

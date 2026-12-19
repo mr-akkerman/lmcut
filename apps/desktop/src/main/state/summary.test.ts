@@ -10,6 +10,8 @@ import { createActor } from './actor'
 import { mkProject, root, withGroup, groupedProject } from './__tests__/fixtures/project'
 import { applyAddLayer, colorParams, textParamsDefault } from './mutations/add'
 import type { MediaFiles } from './poolFiles'
+import { CAPTION_TIMING_KEY } from '../../shared/captionTiming'
+import { sourceSignature } from './mutations/textCorrection'
 
 const stat = <T>(value: T) => ({ mode: 'Static' as const, value })
 const xf = () => ({ position: { mode: 'XY' as const, x: stat(0), y: stat(0) },  scale_x: stat(1), scale_y: stat(1), rotation_deg: stat(0), anchor_x: stat(0.5), anchor_y: stat(0.5), scale_linked: true })
@@ -175,6 +177,27 @@ describe('karaoke words in the summary', () => {
     const [lit, plain] = buildProjectSummary(actor.snapshot(), actor.historyStatus(), NEVER).compositions[comp.id]!.tracks[0]!.layers
     expect(lit!.params).toMatchObject({ karaoke_words: [{ from: 0, to: 2, start_us: 0, end_us: 500_000 }, { from: 3, to: 5, start_us: 500_000, end_us: 1_000_000 }] })
     expect(plain!.params).toMatchObject({ karaoke: null, karaoke_words: null })
+  })
+
+  it('uses the transcript timing while its source clip plays the same, and estimates once the clip changed', () => {
+    const p = mkProject()
+    const gen = seededGen()
+    const comp = root(p)
+    const clip: Layer = { id: gen(), label: null, t_start_us: 0, t_end_us: 1_000_000, enabled: true, locked: false, metadata: {}, params: { kind: 'Color', color: stat({ r: 0, g: 0, b: 0, a: 255 }), width: 1, height: 1 } as LayerParams, effects: [] }
+    const timing = (signature: string) => ({ version: 1, text: 'ab cd', duration_us: 1_000_000, provenance: 'exact', source: { id: clip.id, signature },
+      words: [{ text: 'ab', start_us: 0, end_us: 100_000 }, { text: 'cd', start_us: 800_000, end_us: 900_000 }] })
+    const caption = (signature: string): Layer => ({
+      id: gen(), label: null, t_start_us: 0, t_end_us: 1_000_000, enabled: true, locked: false, metadata: { [CAPTION_TIMING_KEY]: timing(signature) },
+      params: { ...textParamsDefault('ab cd', comp), karaoke: { mode: 'Word', color: { r: 255, g: 210, b: 0, a: 255 } } }, effects: [],
+    })
+    comp.tracks = [
+      { id: gen(), label: null, enabled: true, locked: false, muted: false, solo: false, removable: true, role: null, transient: false, height_px: 40, layers: [clip] },
+      { id: gen(), label: null, enabled: true, locked: false, muted: false, solo: false, removable: true, role: 'Caption', transient: false, height_px: 40, layers: [caption(sourceSignature(clip)), caption('a clip since trimmed')] },
+    ]
+    const actor = createActor({ initial: p, idGen: gen, clock: () => '<TS>' })
+    const [fresh, stale] = buildProjectSummary(actor.snapshot(), actor.historyStatus(), NEVER).compositions[comp.id]!.tracks[1]!.layers
+    expect(fresh!.params).toMatchObject({ karaoke_words: [{ start_us: 0 }, { start_us: 800_000 }] })
+    expect(stale!.params).toMatchObject({ karaoke_words: [{ start_us: 0 }, { start_us: 500_000 }] })
   })
 })
 

@@ -386,6 +386,9 @@ function litText(content: string, plain: TextStyle, range: [number, number], col
   const text = karaokeMarkup(content, lines, range, tag);
   if (text === null) return null;
   const style = plain.clone();
+  // The lines are already broken as the plain text wraps. Pixi's tagged wrap
+  // measures a word split by a tag piece by piece and could break it again.
+  style.wordWrap = false;
   style.tagStyles = { [tag]: { fill: { color: (color.r << 16) | (color.g << 8) | color.b, alpha: color.a / 255 } } };
   return { text, style };
 }
