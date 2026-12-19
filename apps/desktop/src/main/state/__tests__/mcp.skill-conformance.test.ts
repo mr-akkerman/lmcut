@@ -46,6 +46,7 @@ const SKILL_SOURCES = [
   path.join(repoRoot, 'docs/motif-authoring.md'),
   path.join(repoRoot, 'docs/motif-workspaces.md'),
   path.join(repoRoot, 'docs/motif-three-model.md'),
+  path.join(repoRoot, 'docs/filter-authoring.md'),
   ...markdownIn(CRAFT_DIR),
   ...markdownIn(RECIPES_DIR),
 ]
@@ -125,6 +126,16 @@ const KNOWN_NON_TOOLS = new Set([
   'hard', 'warning', 'review', 'max_chars_per_line', 'max_lines', 'min_cue_s', 'max_cue_s',
   // recipes/README.md — recipe frontmatter keys
   'description', 'stages', 'until',
+  // SKILL.md, filter-authoring.md — built-in shader kinds (effects://catalog),
+  // their common param, a filter's meta and its fields (ADR 0174, 0177)
+  'vhs', 'film_8mm', 'crt', 'glitch', 'halftone', 'amount', 'meta', 'summary', 'use_for',
+  // filter-authoring.md — the contract's names (catalog `custom_filter`),
+  // param kinds and fields, a preview_filter flag, the recipes' params
+  'custom_filter', 'params', 'color3', 'toggle', 'range', 'step', 'compare', 'invert',
+  // filter-authoring.md — WGSL and the filter wrapper's names: types,
+  // keywords, builtins, helpers, reserved prefixes, an example helper name
+  'f32', 'vec2f', 'vec3f', 'var', 'override', 'filter', 'clamp', 'mix', 'uv', 'v',
+  'hash', 'noise', 'lm_', 'gl_', 'grain_luma',
 ])
 
 // Exact examples only: do not exempt entire schemes and hide misspelled URIs.

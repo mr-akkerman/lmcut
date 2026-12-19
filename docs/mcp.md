@@ -406,6 +406,16 @@ One line per tool with a near neighbour: why both exist (convention 6).
   motion; Path refuses it) vs the whole record, motion included.
 - `add_effect` vs `update_effect`: adds a working effect with its params vs
   patches one already on the layer.
+- `create_filter` vs `preview_filter`: writes a filter into the project vs
+  draws a draft on a layer through the export path, writing nothing.
+- `create_filter` vs `update_filter`: a new effect kind vs a new revision of
+  one, which every layer using it redraws.
+- `create_filter` vs a built-in shader kind (`vhs`, `crt`, `glitch`, …): a
+  treatment the catalog does not have vs one it ships, ready with an `amount`.
+- `create_filter` vs `create_lut`: a shader computing each pixel (it can read
+  neighbours, time and noise) vs a table mapping each colour to another.
+- `create_filter` vs `save_look`: a new effect kind vs a named chain of
+  effects that already exist.
 - `create_group` vs `add_layers` kind `group` vs `add_group_members`:
   pre-composes layers into a new composition vs places another instance of one
   vs moves layers into an existing Group.

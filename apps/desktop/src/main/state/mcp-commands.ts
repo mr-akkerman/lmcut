@@ -2695,7 +2695,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       return { cube_text: a.cube_text, name: lutFileStem(a.name) }
     } },
   { name: 'create_filter', exec: 'dedicated', annotations: ANN_WRITE,
-    description: "Add a project filter: WGSL defining fn shade(color: vec4f, uv: vec2f) -> vec4f (contract: effects://catalog custom_filter), params and meta. Compiled first; errors carry line and column, nothing written. Returns the record (`filter_id`, `kind` custom.<filter_id>). Apply: add_effect { kind }. Try first: preview_filter.",
+    description: "Add a project filter: WGSL defining fn shade(color: vec4f, uv: vec2f) -> vec4f (contract: effects://catalog custom_filter), params and meta. Compiled first; errors carry line and column, nothing written. Returns the record (`filter_id`, `kind` custom.<filter_id>). Apply: add_effect { kind }. Try first: preview_filter. Guide: skill filter-authoring.md. A colour table: create_lut.",
     inputSchema: { type: 'object', properties: {
       name: { type: 'string', description: 'At most 80 characters.' },
       category: { type: 'string', enum: ['color', 'stylize', 'blur', 'keying'], description: 'Default stylize.' },
