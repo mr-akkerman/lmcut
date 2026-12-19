@@ -370,6 +370,59 @@ void main(){ float v = vUV.x < 0.5 ? 0.4 : 0.6; finalColor=vec4(v,v,v,1.0); }`;
             };
           });
 
+          // Colour grading (render/effects/filters/colorOps): each kind's GLSL
+          // on a hue-and-tone strip, compared with the CPU reference applied to
+          // the strip as read back, so the probe measures the shader alone.
+          const CO = require("./colorOps.cjs");
+          const STRIP_FRAG = `#version 300 es
+precision highp float; in vec2 vUV; out vec4 finalColor;
+void main(){ float x = vUV.x;
+vec3 hue = clamp(abs(fract(vec3(x) + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+vec3 c = mix(vec3(0.5), hue, fract(x * 3.0)) * (0.15 + 0.8 * fract(x * 7.0));
+finalColor = vec4(c, 1.0); }`;
+          const stripRT = paint(STRIP_FRAG);
+          function readRgbaRow(rt) {
+            renderer.renderTarget.bind(rt, false);
+            const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+            const y = H >> 1, px = [];
+            if (type === gl.FLOAT) {
+              const buf = new Float32Array(W * 4);
+              gl.readPixels(0, y, W, 1, gl.RGBA, gl.FLOAT, buf);
+              for (let i = 0; i < W; i++) px.push([buf[i*4], buf[i*4+1], buf[i*4+2], buf[i*4+3]]);
+            } else {
+              const buf = new Uint16Array(W * 4);
+              gl.readPixels(0, y, W, 1, gl.RGBA, gl.HALF_FLOAT, buf);
+              for (let i = 0; i < W; i++) px.push([0,1,2,3].map((c) => halfToFloat(buf[i*4+c])));
+            }
+            return px;
+          }
+          const stripPx = readRgbaRow(stripRT);
+          for (const kind of CO.KINDS) {
+            phase(`colorOp:${kind}`, () => {
+              const params = CO.gateParams(kind);
+              const target = RenderTexture.create({ width: W, height: H, format: "rgba16float" });
+              const stage = new Container();
+              const sprite = new Sprite(stripRT);
+              sprite.filters = [new Filter({
+                glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.colorOpFragGl(kind), name: `color-op-gate-${kind}` }),
+                resources: { colorOpUniforms: new UniformGroup(CO.uniformsFor(kind, params)) },
+              })];
+              stage.addChild(sprite);
+              renderer.render({ container: stage, target });
+              const got = readRgbaRow(target);
+              let maxDiff = 0, moved = 0, worstAt = -1;
+              for (let i = 0; i < W; i++) {
+                const want = CO.reference.colorOpReference(kind, params, stripPx[i]);
+                for (let c = 0; c < 4; c++) {
+                  const d = Math.abs(got[i][c] - want[c]);
+                  if (d > maxDiff) { maxDiff = d; worstAt = i; }
+                  moved = Math.max(moved, Math.abs(want[c] - stripPx[i][c]));
+                }
+              }
+              return { maxDiff, moved, worstAt, glError: gl.getError() };
+            });
+          }
+
           ipcRenderer.send("gate-result", out);
         } catch (err) {
           out.fatal = String((err && err.stack) || err);

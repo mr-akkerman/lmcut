@@ -18,8 +18,13 @@ Motif capture and caching: [`motifs.md`](motifs.md).
 - **Per-layer effects** are Pixi filter chains. Project state holds the
   instances and their keyframeable params; the renderer owns the catalog
   (`effects/effectRegistry.ts`: blur, chroma key, sharpen, brightness,
-  contrast, highlights, saturation; chroma key, highlights and sharpen are
-  shaders authored here).
+  contrast, highlights, saturation, and the colour grades exposure, white
+  balance, lift/gamma/gain, curves, HSL, vibrance, fade, split toning and
+  black & white; chroma key, highlights, sharpen and the grades are shaders
+  authored here). The grades share one filter (`effects/filters/colorOps`):
+  each kind's body is written once in a GLSL subset and its WGSL twin is
+  derived from it; params at their neutral values pass the source through
+  unchanged, and a CPU reference backs the tests and the local f16 gate.
   `EffectChain` caches filters per layer. See
   [ADR 0027](adr/0027-per-layer-effects-pixi-filter-chains.md).
 - **Crop** is the last filter on a video sprite: after the effect chain,

@@ -13,6 +13,8 @@ import type { AudioEffectRegion } from "../../../shared/audioEffects/catalog";
 import { ChromaKeyFilter, type ChromaParamName } from "./filters/ChromaKeyFilter";
 import { SharpenFilter } from "./filters/SharpenFilter";
 import { HighlightsFilter } from "./filters/HighlightsFilter";
+import { ColorOpFilter } from "./filters/colorOps/ColorOpFilter";
+import { COLOR_OPS } from "./filters/colorOps/colorOpSources";
 import {
   writeBrightness,
   writeContrast,
@@ -127,6 +129,25 @@ function colorMatrixEffect(
   };
 }
 
+/// The colour-grading kinds share one filter class (filters/colorOps): the
+/// kind selects the shader body and each param is a uniform of the same name.
+function colorOpEffect(kind: string): EffectDescriptor {
+  const specs = VISUAL_EFFECT_PARAMS[kind]!;
+  const defaults = Object.fromEntries(Object.entries(specs).map(([k, s]) => [k, s.default]));
+  return {
+    kind,
+    nameI18nKey: `effects.${kind}.name`,
+    category: "color",
+    create: () => new ColorOpFilter(kind, defaults),
+    params: Object.fromEntries(COLOR_OPS[kind]!.params.map((name) => [name, {
+      ...specs[name]!,
+      apply: (f: Filter, v: number) => (f as ColorOpFilter).applyParam(name, v),
+    }])),
+    fidelity: "f16-verified",
+    colorspace: "display-gamma",
+  };
+}
+
 const REGISTRY: Record<string, EffectDescriptor> = {
   blur: {
     kind: "blur",
@@ -194,6 +215,7 @@ const REGISTRY: Record<string, EffectDescriptor> = {
     fidelity: "f16-verified",
     colorspace: "display-gamma",
   },
+  ...Object.fromEntries(Object.keys(COLOR_OPS).map((kind) => [kind, colorOpEffect(kind)])),
 };
 
 export function getDescriptor(kind: string): EffectDescriptor | null {

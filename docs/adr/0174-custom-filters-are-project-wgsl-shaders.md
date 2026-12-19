@@ -40,20 +40,20 @@ while a layer or look uses the filter unless `force`, which removes those
 effects from layers and those templates from looks (the looks stay). An unknown kind written by a newer build is still stored and skipped.
 
 **Language and contract.** One source, WGSL. The author writes
-`fn filter(color: vec4f, uv: vec2f) -> vec4f` and may call `src(uv)`,
+`fn shade(color: vec4f, uv: vec2f) -> vec4f` (`filter` is a reserved WGSL word) and may call `src(uv)`,
 `p.<key>`, `ctx.time_s`, `ctx.frame`, `ctx.resolution`, `ctx.seed`, `hash()`
 and `noise()`:
 - `uv` is `[0, 1]²` over the effect's frame; the wrapper maps it to the
   filter texture and clamps `src(uv)` inside Pixi's input clamp, so a read
   never reaches another pooled texture.
 - Colour is straight (not premultiplied) alpha in and out; the wrapper
-  unpremultiplies and premultiplies around `filter`.
+  unpremultiplies and premultiplies around `shade`.
 - `ctx.seed` is derived from the effect instance id, so noise is the same in
   preview and export and differs between two instances.
 
 **Compiling.** The Rust crate `naga`, in the native module, parses the
 author's function inside the app's own wrapper module, then inspects the IR
-before anything runs: only `filter` and helper functions may be declared (no
+before anything runs: only `shade` and helper functions may be declared (no
 bindings, entry points, overrides or storage), arrays and loop nesting are
 bounded, and a parse runs with a size, depth and time budget under
 `catch_unwind`, off the main event loop, so a pathological source cannot hang

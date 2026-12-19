@@ -105,6 +105,8 @@ describe("ru-RU locale", () => {
     "settings.layout_theme_sizes.1080p",
     "settings.layout_theme_sizes.2k",
     "settings.layout_theme_sizes.4k",
+    // Colour model name.
+    "effects.hsl.name",
     // Axis letters.
     "property_panel.x",
     "property_panel.y",

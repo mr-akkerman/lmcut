@@ -26,6 +26,9 @@
 // the gradient and so bands the same whether it ran or not: an exact
 // pass-through at amount 0, and the predicted ring around a hard step.
 //
+// The colour-grading kinds (filters/colorOps) each get a phase per condition
+// that compares GPU pixels with their CPU reference on a hue-and-tone strip.
+//
 // And a third condition, `wgsl-webgpu`, which runs the WGSL half of the
 // dual-source sharpen and highlights on a real WebGPU device — the backend the PREVIEW uses,
 // and one nothing else in the repo executes.
@@ -35,6 +38,7 @@ import { existsSync } from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 
+import { createRequire } from "module";
 import { electronBinPath } from "../lib/electron-bin.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -50,6 +54,9 @@ if (!existsSync(ELECTRON_BIN)) {
   );
   process.exit(2);
 }
+
+// The colour-op phases load the product's TS sources; transpile them once here.
+createRequire(import.meta.url)("./colorOps.cjs").prepare();
 
 const MAIN = path.join(__dirname, "main.cjs");
 const WGSL_MAIN = path.join(__dirname, "wgsl.cjs");
@@ -252,6 +259,29 @@ if (!wgsl.unavailable) {
   const ok = h && near(h.zero, [102, 153]) && near(h.lower, [102, 148]) && near(h.lift, [102, 161]);
   console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU highlights`, JSON.stringify(h));
   if (!ok) failed = true;
+}
+
+// Colour grading: GPU against the CPU reference. f16 reads the float target,
+// so the bound is two float16 steps near 1 (2 x 2^-11); the 8-bit pool adds
+// its quantisation, amplified by the grade's slope; WebGPU compares in 8-bit
+// units after the rgba8 round trip, so one step covers rounding.
+for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", f16Result, 0.001]]) {
+  for (const [name, p] of Object.entries(result.phases ?? {})) {
+    if (!name.startsWith("colorOp:")) continue;
+    const ok = p && !p.error && p.maxDiff <= limit && p.moved > 0.01 && p.glError === 0;
+    console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} ${name}`, JSON.stringify(p));
+    if (!ok) failed = true;
+  }
+}
+if (!wgsl.unavailable) {
+  const names = Object.keys(wgsl.phases ?? {}).filter((n) => n.startsWith("colorOpWgsl:"));
+  if (names.length === 0) { console.error("[f16-parity] FAIL no WebGPU colour-op phase ran"); failed = true; }
+  for (const name of names) {
+    const p = wgsl.phases[name];
+    const ok = p && !p.error && p.maxDiff <= 1;
+    console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU ${name}`, JSON.stringify(p));
+    if (!ok) failed = true;
+  }
 }
 
 if (failed) {

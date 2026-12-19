@@ -37,6 +37,39 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
   highlights: { amount: { default: 0, range: [-100, 100], step: 1 } },
   saturation: { amount: { default: 0, range: [-100, 100], step: 1 } },
   sharpen: { amount: { default: 0, range: [0, 100], step: 1 } },
+  // Colour grading (ADR 0174's built-in set). Each kind's maths lives in
+  // render/effects/filters/colorOps; every param here is a uniform there.
+  exposure: { stops: { default: 0, range: [-4, 4], step: 0.05 } },
+  white_balance: {
+    temperature: { default: 0, range: [-100, 100], step: 1 },
+    tint: { default: 0, range: [-100, 100], step: 1 },
+  },
+  lift_gamma_gain: Object.fromEntries(
+    (['lift', 'gamma', 'gain', 'offset'] as const).flatMap((group) => (['r', 'g', 'b'] as const).map((c): [string, EffectParamRange] => [
+      `${group}_${c}`,
+      group === 'gamma' ? { default: 1, range: [0.2, 5], step: 0.01 }
+        : group === 'gain' ? { default: 1, range: [0, 4], step: 0.01 }
+          : { default: 0, range: [-0.5, 0.5], step: 0.01 },
+    ])),
+  ),
+  curves: Object.fromEntries(['master', 'red', 'green', 'blue'].flatMap((c) =>
+    ['shadows', 'darks', 'lights', 'highlights'].map((z): [string, EffectParamRange] => [`${c}_${z}`, { default: 0, range: [-100, 100], step: 1 }]))),
+  hsl: Object.fromEntries(['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'].flatMap((b) =>
+    ['hue', 'sat', 'lum'].map((q): [string, EffectParamRange] => [`${b}_${q}`, { default: 0, range: [-100, 100], step: 1 }]))),
+  vibrance: { amount: { default: 0, range: [-100, 100], step: 1 } },
+  fade: { amount: { default: 0, range: [0, 100], step: 1 } },
+  split_toning: {
+    shadows_hue: { default: 210, range: [0, 360], step: 1 },
+    shadows_strength: { default: 0, range: [0, 100], step: 1 },
+    highlights_hue: { default: 40, range: [0, 360], step: 1 },
+    highlights_strength: { default: 0, range: [0, 100], step: 1 },
+    balance: { default: 0, range: [-100, 100], step: 1 },
+  },
+  black_white: {
+    red: { default: 30, range: [-200, 300], step: 1 },
+    green: { default: 59, range: [-200, 300], step: 1 },
+    blue: { default: 11, range: [-200, 300], step: 1 },
+  },
 }
 
 /** Every kind `add_effect` accepts: the visual catalog, then the `audio.*`

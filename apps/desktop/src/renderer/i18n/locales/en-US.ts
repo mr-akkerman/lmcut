@@ -2591,6 +2591,51 @@ const enUS = {
       desc: "Crisp soft or downscaled footage",
       params: { amount: "Amount" },
     },
+    exposure: {
+      name: "Exposure",
+      desc: "Brighten or darken in photographic stops",
+      params: { stops: "Stops" },
+    },
+    white_balance: {
+      name: "White balance",
+      desc: "Warm or cool the picture and correct green or magenta casts",
+      params: { temperature: "Temperature", tint: "Tint" },
+    },
+    lift_gamma_gain: {
+      name: "Lift, gamma, gain",
+      desc: "Grade shadows, midtones and highlights per channel",
+      params: { lift_r: "Lift red", lift_g: "Lift green", lift_b: "Lift blue", gamma_r: "Gamma red", gamma_g: "Gamma green", gamma_b: "Gamma blue", gain_r: "Gain red", gain_g: "Gain green", gain_b: "Gain blue", offset_r: "Offset red", offset_g: "Offset green", offset_b: "Offset blue" },
+    },
+    curves: {
+      name: "Curves",
+      desc: "Shape tones in four zones, for all channels or one",
+      params: { master_shadows: "All: shadows", master_darks: "All: darks", master_lights: "All: lights", master_highlights: "All: highlights", red_shadows: "Red: shadows", red_darks: "Red: darks", red_lights: "Red: lights", red_highlights: "Red: highlights", green_shadows: "Green: shadows", green_darks: "Green: darks", green_lights: "Green: lights", green_highlights: "Green: highlights", blue_shadows: "Blue: shadows", blue_darks: "Blue: darks", blue_lights: "Blue: lights", blue_highlights: "Blue: highlights" },
+    },
+    hsl: {
+      name: "HSL",
+      desc: "Shift the hue, saturation and luminance of eight colour bands",
+      params: { red_hue: "Red hue", red_sat: "Red saturation", red_lum: "Red luminance", orange_hue: "Orange hue", orange_sat: "Orange saturation", orange_lum: "Orange luminance", yellow_hue: "Yellow hue", yellow_sat: "Yellow saturation", yellow_lum: "Yellow luminance", green_hue: "Green hue", green_sat: "Green saturation", green_lum: "Green luminance", aqua_hue: "Aqua hue", aqua_sat: "Aqua saturation", aqua_lum: "Aqua luminance", blue_hue: "Blue hue", blue_sat: "Blue saturation", blue_lum: "Blue luminance", purple_hue: "Purple hue", purple_sat: "Purple saturation", purple_lum: "Purple luminance", magenta_hue: "Magenta hue", magenta_sat: "Magenta saturation", magenta_lum: "Magenta luminance" },
+    },
+    vibrance: {
+      name: "Vibrance",
+      desc: "Boost muted colours more than saturated ones",
+      params: { amount: "Amount" },
+    },
+    fade: {
+      name: "Fade",
+      desc: "Lift the blacks for a washed, filmic look",
+      params: { amount: "Amount" },
+    },
+    split_toning: {
+      name: "Split toning",
+      desc: "Tint shadows and highlights with separate hues",
+      params: { shadows_hue: "Shadows hue", shadows_strength: "Shadows strength", highlights_hue: "Highlights hue", highlights_strength: "Highlights strength", balance: "Balance" },
+    },
+    black_white: {
+      name: "Black & white",
+      desc: "Monochrome with a red, green and blue channel mix",
+      params: { red: "Red (%)", green: "Green (%)", blue: "Blue (%)" },
+    },
   },
   property_panel: {
     // Spatial progress is a scalar track, displayed as a percentage.
