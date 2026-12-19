@@ -285,7 +285,8 @@ describe("SettingsPanel search preservation", () => {
     renderPanel({ onClose });
 
     const search = screen.getByRole("searchbox", { name: "Search settings" });
-    await user.type(search, "Memory target");
+    await user.click(search);
+    await user.paste("Memory target");
 
     // Performance matches; General has zero matches so search switches to Performance.
     const perfTab = screen.getByRole("tab", { name: "Performance" });
@@ -309,7 +310,8 @@ describe("SettingsPanel search preservation", () => {
     expect(perfPane.querySelector('[data-testid="hardware-section"]')?.hasAttribute("data-search-miss")).toBe(false);
 
     // Empty-result query shows the empty status state.
-    await user.type(search, "xyznonexistent");
+    await user.click(search);
+    await user.paste("xyznonexistent");
     const empty = document.querySelector<HTMLElement>(".settings-search-empty");
     expect(empty?.getAttribute("role")).toBe("status");
     expect(empty?.textContent).toContain("xyznonexistent");
@@ -320,7 +322,8 @@ describe("SettingsPanel search preservation", () => {
     renderPanel();
 
     const search = screen.getByRole("searchbox", { name: "Search settings" });
-    await user.type(search, "project");
+    await user.click(search);
+    await user.paste("project");
 
     const projectTab = screen.getByRole("tab", { name: "Canvas & duration" });
     expect(Number(projectTab.querySelector(".settings-nav-count")?.textContent)).toBeGreaterThan(0);

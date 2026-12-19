@@ -297,6 +297,14 @@ fn parse_version(banner: &str) -> Option<&str> {
         .next()
 }
 
+/// Output mapping that pins a job to the audio stream `io::probe` describes:
+/// the file's first one, absent on a silent source.
+///
+/// Without a map ffmpeg picks the audio stream with the most channels, which
+/// on a phone recording with spatial audio is the four-channel APAC track it
+/// has no decoder for, so the whole job fails beside a playable stereo track.
+pub(crate) const PROBED_AUDIO_MAP: [&str; 2] = ["-map", "0:a:0?"];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,11 +358,3 @@ mod tests {
         assert_eq!(r.refused_shadow, None);
     }
 }
-
-/// Output mapping that pins a job to the audio stream `io::probe` describes:
-/// the file's first one, absent on a silent source.
-///
-/// Without a map ffmpeg picks the audio stream with the most channels, which
-/// on a phone recording with spatial audio is the four-channel APAC track it
-/// has no decoder for, so the whole job fails beside a playable stereo track.
-pub(crate) const PROBED_AUDIO_MAP: [&str; 2] = ["-map", "0:a:0?"];

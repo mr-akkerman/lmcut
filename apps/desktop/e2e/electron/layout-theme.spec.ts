@@ -96,7 +96,9 @@ test('editing chrome scales with the layout theme', async () => {
   try {
     await newProject(page, { parentFolder: tmpDir('lmcut-constraints-'), name: 'Constraints',
       canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 } });
-    const strip = page.locator('.editing-drawer-rail');
+    // The sidebar's own box: the rail inside it loses a scrollbar's width on
+    // Windows once a large theme overflows a short window.
+    const strip = page.getByTestId('shell-sidebar');
     await expect(strip).toBeVisible();
     const baseline = (await strip.boundingBox())!.width;
     for (const [layout_theme, scale] of [['4k-wide', 1.65], ['2k-wide', 1.32], ['1080p-standard', 1]] as const) {

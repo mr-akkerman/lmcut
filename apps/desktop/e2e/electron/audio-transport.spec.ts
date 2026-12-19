@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { importAndPlaceMedia, launchApp, newProject, summary, tmpDir } from './helpers/driver';
+import { importAndPlaceMedia, launchApp, newProject, runCommand, summary, tmpDir } from './helpers/driver';
 
 // Real conform reads and Web Audio output, deliberately with no Pixi ticks.
 // This measures the graph's samples, not physical speaker/driver latency.
@@ -73,6 +73,11 @@ test('audio transport starts/stops without presentation and survives closing Pre
       hook.transportPlay();
     });
     await expect.poll(async () => (await probe()).phase).toBe('error');
+    // The label's fit below is about its typography, not about a narrow window:
+    // on a 1024 px screen the expanded sidebar leaves the transport row too
+    // little width for any status text, so give the row its room first.
+    await runCommand(page, 'toggleSidebar');
+    await expect(page.getByTestId('shell-sidebar')).toHaveAttribute('data-collapsed', '');
     const status = page.locator('.audio-playback-status');
     await expect(status).toHaveAttribute('role', 'alert');
     await expect(status).toHaveText('Audio playback failed');

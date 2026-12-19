@@ -5,7 +5,8 @@
 //
 // On macOS the in-app menu bar is removed and the macOS system menu bar
 // projects the full menus from the command registry (ADR 0170). On Windows and
-// Linux the in-app menu bar stays in `.app-header`.
+// Linux the same menus are submenus of the sidebar's `≡` button
+// (`shell/SidebarMenuButton.tsx`).
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 import { launchApp, newProject, tmpDir } from './helpers/driver'
@@ -13,20 +14,30 @@ import { launchApp, newProject, tmpDir } from './helpers/driver'
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
 const isDarwin = process.platform === 'darwin'
 
-const topMenu = (page: Page, name: string) =>
-  page.locator('.app-header').getByRole('menuitem', { name, exact: true })
+const rootPopup = (page: Page) => page.getByTestId('shell-sidebar-menu-popup')
 const row = (page: Page, name: string) =>
   page.getByRole('menu').getByRole('menuitem', { name, exact: true })
 
-async function openMenu(page: Page, name: string): Promise<void> {
+async function openRootMenu(page: Page): Promise<void> {
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await topMenu(page, name).click()
-  await expect(page.getByRole('menu')).toBeVisible()
+  await page.getByTestId('shell-sidebar-menu').click()
+  await expect(rootPopup(page)).toBeVisible()
 }
 
+/// Open one of the `≡` button's submenus: the root popup and the submenu are
+/// both on screen afterwards.
+async function openMenu(page: Page, name: string): Promise<void> {
+  await openRootMenu(page)
+  await rootPopup(page).getByRole('menuitem', { name, exact: true }).click()
+  await expect(page.getByRole('menu')).toHaveCount(2)
+}
+
+/// Escape closes one menu level at a time, so press until none is left.
 async function closeMenu(page: Page): Promise<void> {
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(async () => {
+    if (await page.getByRole('menu').count()) await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0, { timeout: 500 })
+  }).toPass()
 }
 
 interface NativeMenuRow {
@@ -144,11 +155,14 @@ test('the menu bar is File, Edit, View, Insert, Help, with each action in one me
       return
     }
 
-    // Windows / Linux: the in-app bar carries the five menus in order (Dev
-    // appended in development builds).
-    const titles = (await page.locator('.app-header .menu-bar .menu-trigger-label').allTextContents())
+    // Windows / Linux: no bar in the header; the `≡` button carries the five
+    // menus in order (Dev appended in development builds).
+    await expect(page.locator('.app-header .menu-bar')).toHaveCount(0)
+    await openRootMenu(page)
+    const titles = (await rootPopup(page).locator('.app-submenu-trigger .app-menu-item-label').allTextContents())
       .filter((title) => title !== 'Dev')
     expect(titles).toEqual(['File', 'Edit', 'View', 'Insert', 'Help'])
+    await closeMenu(page)
 
     // Edit: the timeline edits, the range and the marker; no modal tool.
     await openMenu(page, 'Edit')

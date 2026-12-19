@@ -101,7 +101,7 @@ describe("LogFeedbackNotice", () => {
       <LogFeedbackNotice sidebarCollapsed={false} onOpenLogs={onOpenLogs} />,
     );
 
-    // Shortcut and import-timing noise must stay silent.
+    // Shortcut, import-timing and decoder-diagnostic noise must stay silent.
     act(() => {
       useLogStore.getState().append(
         makeEntry({
@@ -117,6 +117,14 @@ describe("LogFeedbackNotice", () => {
           category: { kind: "Import" },
           source: { kind: "System" },
           message: "Import timing: background_settled",
+        }),
+      );
+      useLogStore.getState().append(
+        makeEntry({
+          level: "warn",
+          category: { kind: "Other", name: "decode-lane" },
+          source: { kind: "System" },
+          message: "hardware decode selection: layer a media b software (failed: no device)",
         }),
       );
     });
