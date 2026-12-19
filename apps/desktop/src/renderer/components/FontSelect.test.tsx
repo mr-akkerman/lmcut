@@ -75,4 +75,14 @@ describe("FontSelect", () => {
     await userEvent.click(screen.getByRole("option", { name: "Montserrat" }));
     expect(onValueChange).toHaveBeenCalledWith("Montserrat");
   });
+
+  it("keeps a value spelled unlike any row selectable in its own spelling", async () => {
+    getFamilies.mockResolvedValue([]);
+    render(<FontSelect value="montserrat" onValueChange={vi.fn()} ariaLabel="Font" />);
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    fireEvent.click(screen.getByRole("combobox"));
+    const own = await screen.findByRole("option", { name: "montserrat" });
+    expect(own.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("fonts.group_current")).toBeTruthy();
+  });
 });

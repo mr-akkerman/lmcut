@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Combobox } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
 import { DEFAULT_CAPTION_FONT_FAMILY, BUNDLED_FONT_FAMILIES } from "../../shared/fonts";
-import { FONT_CATEGORIES, FONT_LIBRARY, familyLeaves, libraryFamily, type FontCategory } from "../../shared/fontLibrary";
+import { FONT_CATEGORIES, FONT_LIBRARY, familyLeaves, type FontCategory } from "../../shared/fontLibrary";
 import { AppIcon } from "./AppIcon";
 import { AppComboboxPositioner } from "./PopupPositioner";
 import { getSystemFontFamilies } from "./fontFamilies";
@@ -52,15 +52,14 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
       return true;
     });
     const out: FontGroup[] = [{ value: "default", items: [defaultValue] }];
-    // A value no list holds is kept and shown, never silently rewritten.
-    const known = (v: string) => v === defaultValue || libraryFamily(v) !== undefined
-      || [...BUNDLED_FONT_FAMILIES, ...installed].some((n) => n.toLowerCase() === v.toLowerCase());
-    if (value && !known(value)) out.push({ value: "current", items: take([value]) });
     for (const category of FONT_CATEGORIES) {
       const names = FONT_LIBRARY.filter((f) => f.category === category).map((f) => f.family);
       out.push({ value: category, items: take(category === "sans" ? [...names, ...BUNDLED_FONT_FAMILIES] : names) });
     }
     out.push({ value: "installed", items: take([...installed].sort((a, b) => a.localeCompare(b))) });
+    // A value no row spells exactly (another machine's font, a fallback chain,
+    // other letter case) is kept and shown in its own spelling, never rewritten.
+    if (value && !out.some((g) => g.items.includes(value))) out.splice(1, 0, { value: "current", items: [value] });
     return out.filter((g) => g.items.length > 0);
   }, [defaultValue, installed, value]);
 

@@ -82,8 +82,13 @@ export async function libraryFontSources(families: readonly string[]): Promise<F
 
 /// Register every library face into the document, for the font picker's
 /// samples. Main thread only; loads are shared with the preview's.
-export async function loadLibraryFontsIntoDocument(): Promise<void> {
-  await loadFontsIntoFaceSet(document.fonts, await libraryFontSources(FONT_LIBRARY.map((f) => f.family)));
+let documentLibraryLoad: Promise<void> | null = null;
+export function loadLibraryFontsIntoDocument(): Promise<void> {
+  // Once per window: every picker shares one load, and a failure is retried.
+  documentLibraryLoad ??= libraryFontSources(FONT_LIBRARY.map((f) => f.family))
+    .then((faces) => loadFontsIntoFaceSet(document.fonts, faces))
+    .catch((err: unknown) => { documentLibraryLoad = null; throw err; });
+  return documentLibraryLoad;
 }
 
 /// Fetch every bundled font's bytes. Used to FontFace-register them into a
