@@ -181,6 +181,16 @@ export class TextSprite implements StageableSprite {
   /// the same layer.
   private boxW: number | null = null;
   private boxH: number | null = null;
+  /// The frame an effect mask is measured in (ADR 0176), in this node's local
+  /// units: the `naturalSize` rectangle with the layer's anchor on the origin,
+  /// which is where `update` lands `(x, y)` — the same box the gizmo and the
+  /// mask's canvas handles draw.
+  maskFrame(): { x: number; y: number; w: number; h: number } | null {
+    const size = this.naturalSize();
+    if (!size) return null;
+    return { x: -this.boxAnchor.x * size.w, y: -this.boxAnchor.y * size.h, w: size.w, h: size.h };
+  }
+
   /// What the last `update` did with the font size, for the `GizmoProbe`
   /// read-back. Held here and not recomputed on demand because the UI must be
   /// told what was RENDERED, and a fresh computation could answer from a style
@@ -212,6 +222,8 @@ export class TextSprite implements StageableSprite {
       }),
     });
   }
+
+  private boxAnchor = { x: 0.5, y: 0.5 };
 
   get displayObject(): Container {
     return this.text;
@@ -335,6 +347,7 @@ export class TextSprite implements StageableSprite {
 
     // Per-frame transforms and alpha are cheap and do not rebuild the atlas.
     const anchorX = view.anchor_x ?? 0.5, anchorY = view.anchor_y ?? 0.5;
+    this.boxAnchor = { x: anchorX, y: anchorY };
     // Auto on both axes short-circuits the measurement, not just the
     // arithmetic: there is nothing to place the block against, and Auto width
     // must not start paying for `getLocalBounds` per frame.

@@ -10,19 +10,24 @@ import { pinUniformBuffer, releaseUniformBuffer } from "./uniformBufferResidency
 // feather and a rotation keep their shape on a non-square frame. `p` is the
 // pixel in 0..1 of the frame; the box is centred, rotated, and its edge
 // softened by the feather (a fraction of its shorter side) or, at least, by
-// one output pixel so a hard edge is still antialiased.
+// one output pixel so a hard edge is still antialiased. A box of no width
+// or height covers nothing (everything, inverted). The ellipse distance is
+// divided by its gradient, so its edge is as soft at the ends of a long axis
+// as along the short one.
 const COVERAGE_GL = `
 float maskCoverage(vec2 p, vec2 aaUv) {
   vec2 size = uFrameSize.xy;
   vec2 q = p * size;
   vec2 halfBox = 0.5 * uBox.zw * size;
+  if (min(halfBox.x, halfBox.y) <= 0.0) return clamp(uShape.z, 0.0, 1.0);
   vec2 d = q - (uBox.xy * size + halfBox);
   float c = cos(uShape.x), s = sin(uShape.x);
   vec2 r = vec2(c * d.x + s * d.y, -s * d.x + c * d.y);
   float sd;
   if (uShape.w > 0.5) {
-    float k = length(r / max(halfBox, vec2(1e-6)));
-    sd = (k - 1.0) * min(halfBox.x, halfBox.y);
+    float k0 = length(r / halfBox);
+    float k1 = length(r / (halfBox * halfBox));
+    sd = k1 > 0.0 ? k0 * (k0 - 1.0) / k1 : -min(halfBox.x, halfBox.y);
   } else {
     vec2 e = abs(r) - halfBox;
     sd = length(max(e, vec2(0.0))) + min(max(e.x, e.y), 0.0);
@@ -65,14 +70,16 @@ fn maskCoverage(p: vec2<f32>, aaUv: vec2<f32>) -> f32 {
   let shape = maskUniforms.uShape;
   let q = p * size;
   let halfBox = 0.5 * box.zw * size;
+  if (min(halfBox.x, halfBox.y) <= 0.0) { return clamp(shape.z, 0.0, 1.0); }
   let d = q - (box.xy * size + halfBox);
   let c = cos(shape.x);
   let s = sin(shape.x);
   let r = vec2<f32>(c * d.x + s * d.y, -s * d.x + c * d.y);
   var sd: f32;
   if (shape.w > 0.5) {
-    let k = length(r / max(halfBox, vec2<f32>(1e-6)));
-    sd = (k - 1.0) * min(halfBox.x, halfBox.y);
+    let k0 = length(r / halfBox);
+    let k1 = length(r / (halfBox * halfBox));
+    sd = select(-min(halfBox.x, halfBox.y), k0 * (k0 - 1.0) / k1, k1 > 0.0);
   } else {
     let e = abs(r) - halfBox;
     sd = length(max(e, vec2<f32>(0.0))) + min(max(e.x, e.y), 0.0);
@@ -152,7 +159,7 @@ export class MaskFilter extends Filter {
 
   override apply(filterManager: FilterSystem, input: Texture, output: RenderSurface, clearMode: boolean): void {
     const t = this.target;
-    if (!t || !(t.frame.width > 0) || !(t.frame.height > 0)) {
+    if (!t || !(t.frame.width > 0) || !(t.frame.height > 0) || !Number.isFinite(t.frame.width) || !Number.isFinite(t.frame.height)) {
       this.inner.apply(filterManager, input, output, clearMode);
       return;
     }
@@ -177,9 +184,9 @@ export class MaskFilter extends Filter {
       resources.uEffectedSampler = Texture.EMPTY.source.style;
       TexturePool.returnTexture(copied);
       if (effected) TexturePool.returnTexture(effected);
+      pinUniformBuffer(this.uniforms);
+      pinUniformBuffer(copyUniforms(this.copy));
     }
-    pinUniformBuffer(this.uniforms);
-    pinUniformBuffer(copyUniforms(this.copy));
   }
 
   override destroy(destroyPrograms = false): void {

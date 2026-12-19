@@ -163,8 +163,10 @@ result is mixed back with the untouched input by the mask's coverage. Coverage
 is measured in the layer's own frame through the sprite matrix the crop uses
 (`calculateSpriteMatrix`), so the mask follows the layer's motion: a sprite's
 texture frame around its anchor (a VideoClip's full source frame, before crop;
-a Group's composition), a Color layer's rectangle, an Adjustment layer's
-composition, and for any other kind its local bounds. Rotation and feather work
+a Group's composition), a Text layer's box (its `naturalSize` around the
+layer's anchor, the rectangle the gizmo draws), a Color layer's rectangle, an
+Adjustment layer's composition, and for any other kind its local bounds. A box
+of no width or height covers nothing. Rotation and feather work
 in that frame's units, so they keep their shape on a non-square layer; the edge
 is softened over the feather (a fraction of the box's shorter side, centred on
 the edge) or at least one output pixel. Stored values are clamped to their

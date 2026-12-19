@@ -68,10 +68,11 @@ const PROPERTY_DESCRIPTION_CAP = 260
  *  `custom.<filter_id>` kind. Task 21.11 raised it to 168,000 B: the
  *  Adjustment layer's `add_layers` arm and its `update_layer_params` variant
  *  (about 450 B; add_effect's defaults list was cut to pay part of it).
- *  Task 21.12 raised it to 169,500 B: an effect's `mask` on add_effect and
+ *  Task 21.12 raised it to 170,000 B: an effect's `mask` on add_effect and
  *  update_effect (eight typed fields in each schema, about 1,300 B after the
- *  prose was cut to one shared line). */
-const CATALOG_BYTE_BUDGET = 169_500
+ *  prose was cut to one shared line) and the mask field path in the five
+ *  keyframe tools' `param_key` schema (about 350 B). */
+const CATALOG_BYTE_BUDGET = 170_000
 
 function compact(v: unknown): string { return JSON.stringify(v) }
 

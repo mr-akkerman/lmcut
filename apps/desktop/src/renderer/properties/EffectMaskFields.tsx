@@ -10,6 +10,7 @@ import { effectMaskKey, type MaskField } from "../../shared/effects/mask";
 import { resolveAnimated } from "../render/animated";
 import { beginMaskEdit, endMaskEdit, useMaskEditingStore } from "../state/maskEditingStore";
 import { InspectorAnimField } from "./InspectorAnimField";
+import { autoKeyTrack } from "../keyframe/autoKey";
 
 const NUMBER_FIELDS: readonly MaskField[] = ["x", "y", "w", "h", "rotation", "feather"];
 
@@ -88,7 +89,7 @@ export function EffectMaskFields({ layer, effect, index, disabled, tInLayerUs, p
               disabled={disabled}
               ariaLabel={t("effects.mask.invert")}
               onCheckedChange={(on) => void tryMutate(
-                () => updateLayerParamTrack(layer.id, effectMaskKey(effect.id, "invert"), { mode: "Static", value: on ? 1 : 0 }).then(onMutated),
+                () => updateLayerParamTrack(layer.id, effectMaskKey(effect.id, "invert"), autoKeyTrack(mask.invert, tInLayerUs, on ? 1 : 0)).then(onMutated),
                 "Edit effect mask",
               )}
             />

@@ -738,7 +738,7 @@ export function parseEffectPatch(v: unknown): EffectPatch {
     if (o.asset === null) throw new McpArgError('invalid patch: asset cannot be cleared; send another { media_id }, or delete_effect', 'patch.asset')
     out.asset = parseEffectAsset(o.asset, 'patch.asset')
   }
-  if (o.mask !== undefined) out.mask = parseEffectMask(o.mask, 'patch.mask')
+  if (o.mask !== undefined) out.mask = parseEffectMask(o.mask, 'patch.mask', true)
   return out
 }
 
@@ -755,15 +755,17 @@ const MASK_PROPS = {
   shape: { type: 'string', enum: [...MASK_SHAPES], description: 'rect or ellipse.' },
   ...Object.fromEntries(MASK_FIELDS.map((f) => [f, { type: 'number', description: `${MASK_RANGES[f][0]}..${MASK_RANGES[f][1]}` }])),
 }
-const MASK_TEXT = 'Where it applies, in the layer frame (x, y top-left; 0..1); a new mask needs shape. Keyed as effects[<id>].mask.<field>.'
-const MASK_SCHEMA = { type: 'object', description: MASK_TEXT, properties: MASK_PROPS, additionalProperties: false } as const
+const MASK_TEXT = 'Where it applies, in fractions of the layer frame (x, y top-left; a box may run off it); a new mask needs shape. Keyed as effects[<id>].mask.<field>.'
+const MASK_SCHEMA = { type: 'object', description: MASK_TEXT, properties: MASK_PROPS, required: ['shape'], additionalProperties: false } as const
 const MASK_PATCH_SCHEMA = { type: ['object', 'null'], description: 'Fields merge; null removes it. ' + MASK_TEXT, properties: MASK_PROPS, additionalProperties: false } as const
 
 /** A wire mask: `null` (remove) or `{ shape?, <field>?: number }`, each value
  *  a static track. Ranges and the starting shape are the mutation's. */
-export function parseEffectMask(v: unknown, field: string): EffectMaskPatch | null {
-  if (v === null) return null
+export function parseEffectMask(v: unknown, field: string, nullRemoves: boolean): EffectMaskPatch | null {
+  if (v === null && nullRemoves) return null
+  if (v === null) throw new McpArgError(`${field} cannot be null here; leave it out for an effect with no mask`, field)
   const o = parseObj(v, field)
+  if (Object.keys(o).length === 0) throw new McpArgError(`${field} names no field; send shape or ${MASK_FIELDS.join(', ')}${nullRemoves ? ', or null to remove the mask' : ''}`, field)
   const out: EffectMaskPatch = {}
   for (const [k, raw] of Object.entries(o)) {
     if (k === 'shape') {
@@ -1634,10 +1636,12 @@ const POSITION_SCHEMA = {
  *  (`UnknownKeyframeParam`), which names the layer's own set. */
 export const PARAM_KEYS = ['x', 'y', 'path_progress', 'scale_x', 'scale_y', 'rotation_deg', 'anchor_x', 'anchor_y', 'opacity', 'color', 'gain_db', 'pan'] as const
 export const EFFECT_PARAM_KEY_PATTERN = '^effects\\[[0-9a-fA-F-]{36}\\]\\.params\\[[A-Za-z0-9_]+\\]$'
+/** An effect mask field's path (ADR 0176): `effects[<id>].mask.<field>`. */
+export const EFFECT_MASK_KEY_PATTERN = `^effects\\[[0-9a-fA-F-]{36}\\]\\.mask\\.(${MASK_FIELDS.join('|')})$`
 const PARAM_KEY_SCHEMA = {
   type: 'string',
   description: 'Visual: x/y (XY), path_progress (Path), scale_x, scale_y, rotation_deg, anchor_x, anchor_y, opacity; Text/Color: color; Audio: gain_db, pan; effects[<effect_id>].params[<key>]; effects[<effect_id>].mask.<field>.',
-  anyOf: [{ enum: [...PARAM_KEYS] }, { pattern: EFFECT_PARAM_KEY_PATTERN }],
+  anyOf: [{ enum: [...PARAM_KEYS] }, { pattern: EFFECT_PARAM_KEY_PATTERN }, { pattern: EFFECT_MASK_KEY_PATTERN }],
 }
 
 /** `update_layer_params`'s patch, one variant per kind, generated from the
@@ -2086,7 +2090,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       const params = parseAddEffectParams(a.params, kind)
       const asset = parseEffectAsset(a.asset, 'asset')
       if (kind === 'lut' && !asset) throw new McpArgError('add_effect kind lut needs asset { media_id } naming a Lut item (import_media a .cube, or create_lut)', 'asset')
-      const mask = a.mask === undefined ? null : parseEffectMask(a.mask, 'mask')
+      const mask = a.mask === undefined ? null : parseEffectMask(a.mask, 'mask', false)
       if (mask && !mask.shape) throw new McpArgError('add_effect mask needs shape (rect or ellipse)', 'mask.shape')
       return { op: 'add_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), kind, ...(params ? { params } : {}), ...(asset ? { asset } : {}), ...(mask ? { mask } : {}) } }
     } },

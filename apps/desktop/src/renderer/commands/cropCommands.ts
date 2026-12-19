@@ -5,6 +5,7 @@ import { previewRenderTargetId, usePreviewRenderTargetId } from '../state/compos
 import { focusedPlayheadUs, seekLocalUs } from '../state/playheadProjection';
 import { transportPause } from '../state/playbackStore';
 import { beginCrop, endCrop, useCropEditingStore } from '../state/cropEditingStore';
+import { endMaskEdit } from '../state/maskEditingStore';
 import { setTool } from '../state/toolStore';
 import { usePathEditingStore } from '../state/pathEditingStore';
 import type { CompositionSummary } from '../ipc';
@@ -42,6 +43,7 @@ export function editCrop(): void {
     seekLocalUs(target.comp.id, target.layer.t_start_us);
   setTool('select');
   usePathEditingStore.setState({ layerId: null });
+  endMaskEdit();
   beginCrop(target.layer.id);
 }
 

@@ -9,7 +9,7 @@ import { EXPORT_TOOL_DEFS } from "../../mcp/exportTools";
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  MCP_TOOL_DEFS, LAYER_PARAMS_KEYS, LAYER_PARAM_KINDS, layerPatchKeys, PARAM_KEYS, EFFECT_PARAM_KEY_PATTERN,
+  MCP_TOOL_DEFS, LAYER_PARAMS_KEYS, LAYER_PARAM_KINDS, layerPatchKeys, PARAM_KEYS, EFFECT_PARAM_KEY_PATTERN, EFFECT_MASK_KEY_PATTERN,
   parseLayerParamsPatch, ADD_LAYER_KINDS,
 } from '../mcp-commands'
 import { MOTIF_TOOL_DEFS } from '../../mcp/motifToolDefs'
@@ -124,6 +124,10 @@ describe('param_key is an enum plus the effect-param pattern, on every tool that
     expect(re.test('effects[00000000-0000-7000-8000-000000000001].params[strength]')).toBe(true)
     expect(re.test('effects[nope].params[strength]')).toBe(false)
     expect(re.test('opacity')).toBe(false)
+    const mask = new RegExp(schema.anyOf[2].pattern as string)
+    expect(mask.source).toBe(new RegExp(EFFECT_MASK_KEY_PATTERN).source)
+    expect(mask.test('effects[00000000-0000-7000-8000-000000000001].mask.feather')).toBe(true)
+    expect(mask.test('effects[00000000-0000-7000-8000-000000000001].mask.radius')).toBe(false)
     expect(schema.description).toContain('path_progress')
   })
 })

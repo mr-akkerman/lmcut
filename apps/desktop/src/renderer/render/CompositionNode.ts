@@ -880,7 +880,12 @@ export class CompositionNode {
     if (effects) {
       const tEffects = stageNow();
       sprite.displayObject.filters = effectsFor(effects, layer, tInLayerUs, { ...effectOpts, fpsNum: this.host.fpsNum(), fpsDen: this.host.fpsDen() });
-      if (effects.hasMask) effects.setMaskTarget({ object: sprite.displayObject, frame: maskFrameOf(sprite.displayObject) });
+      if (effects.hasMask) {
+        // A Text node's own bounds are its glyphs; its frame is the box.
+        const box = this.texts.get(layer.id)?.sprite.maskFrame();
+        const frame = box ? new Rectangle(box.x, box.y, box.w, box.h) : maskFrameOf(sprite.displayObject);
+        effects.setMaskTarget({ object: sprite.displayObject, frame });
+      }
       stageAdd(STAGE.Effects, tEffects);
     }
     if (layer.params.kind === 'VideoClip') {

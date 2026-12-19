@@ -1,6 +1,7 @@
 import type { Animated, Effect, EffectMask, Project, Uuid } from '../model'
 import { MASK_DEFAULTS, MASK_FIELDS, MASK_SHAPES, maskValueProblem, type MaskField, type MaskShape } from '../../../shared/effects/mask'
 import { checkLayerEditable } from './helpers'
+import { numberTrackProblem } from '../schema6Shapes'
 import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
 import { quantizeEffectTrack } from '../quantize'
@@ -147,6 +148,13 @@ export function applyRemoveEffect(p: Project, layerId: Uuid, effectId: Uuid): vo
  *  every field sits in its range. */
 function mergedMask(e: Effect, patch: EffectMaskPatch): EffectMask {
   if (e.kind.startsWith('audio.')) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: 'an audio effect takes no mask' })
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: 'mask must be an object' })
+  // A patch sets values; keys go through the `effects[<id>].mask.<field>`
+  // track path, which normalizes them. Both edges send only static tracks.
+  for (const f of MASK_FIELDS) {
+    const t = patch[f]
+    if (t !== undefined && (numberTrackProblem(t) !== null || t.mode !== 'Static')) throw new CommandFailure({ error: 'InvalidArgument', field: `mask.${f}`, detail: `mask.${f} takes a static number value` })
+  }
   const shape = patch.shape ?? e.mask?.shape
   if (shape === undefined) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `starting a mask needs shape (${MASK_SHAPES.join(' or ')})` })
   if (!(MASK_SHAPES as readonly string[]).includes(shape)) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `mask shape must be ${MASK_SHAPES.join(' or ')}` })

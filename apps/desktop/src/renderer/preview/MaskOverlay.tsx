@@ -17,7 +17,7 @@ import { layerFrameAt } from './centerInFrame';
 import { compToClient, containFit, layerQuad, type Pt } from './gizmoGeometry';
 import { observeClientRect } from './layoutRectCache';
 import { cropDelta, cropPoint } from './cropGeometry';
-import { dragMask, maskHandlePoint, maskOutline, type FrameSize, type MaskBox, type MaskHandle } from './maskGeometry';
+import { dragMask, maskHandlePoint, maskOutline, pointerAngleDeg, shortestTurnDeg, type FrameSize, type MaskBox, type MaskHandle } from './maskGeometry';
 import { isInTransientWidget } from '../shortcuts/match';
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'rotate'] as const;
@@ -60,7 +60,7 @@ function MaskOverlay({ layer, effectId, composition }: { layer: LayerSummary; ef
   const draft = useRef<MaskBox | null>(null);
   const busy = useRef(false);
   const mounted = useRef(true);
-  const drag = useRef<{ pointer: number; start: Pt; box: MaskBox; handle: MaskHandle; q: Pt[]; size: FrameSize; tInLayerUs: number } | null>(null);
+  const drag = useRef<{ pointer: number; start: Pt; box: MaskBox; handle: MaskHandle; q: Pt[]; size: FrameSize; tInLayerUs: number; angle: number; turn: number } | null>(null);
   const cancel = () => { drag.current = null; draft.current = null; clearTransientOverrides(effectId); };
 
   useEffect(() => {
@@ -119,22 +119,27 @@ function MaskOverlay({ layer, effectId, composition }: { layer: LayerSummary; ef
     return () => { mounted.current = false; cancelAnimationFrame(raf); bounds.dispose(); window.removeEventListener('keydown', key, true); cancel(); };
   }, [layer.id, effectId, composition.width, composition.height]);
 
+  const framePoint = (q: Pt[], x: number, y: number) => cropDelta(q, x - q[0]!.x, y - q[0]!.y);
   const down = (e: React.PointerEvent<SVGElement>, handle: MaskHandle) => {
     const g = geometry.current;
     if (e.button !== 0 || !g || busy.current) return;
     e.preventDefault(); e.stopPropagation();
-    drag.current = { pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, box: g.box, handle, q: g.q, size: g.size, tInLayerUs: g.tInLayerUs };
+    const at = framePoint(g.q, e.clientX, e.clientY);
+    drag.current = { pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, box: g.box, handle, q: g.q, size: g.size, tInLayerUs: g.tInLayerUs,
+      angle: at ? pointerAngleDeg(g.box, g.size, at) : 0, turn: 0 };
     svg.current!.setPointerCapture(e.pointerId);
   };
-  const framePoint = (q: Pt[], x: number, y: number) => cropDelta(q, x - q[0]!.x, y - q[0]!.y);
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) return;
     const delta = cropDelta(d.q, e.clientX - d.start.x, e.clientY - d.start.y);
     if (!delta) return;
-    const from = framePoint(d.q, d.start.x, d.start.y) ?? undefined;
-    const to = framePoint(d.q, e.clientX, e.clientY) ?? undefined;
-    const next = dragMask(d.box, d.size, d.handle, delta, from, to, e.shiftKey ? 15 : undefined);
+    if (d.handle === 'rotate') {
+      // Summed step by step so the ±180° cut is crossed the short way.
+      const to = framePoint(d.q, e.clientX, e.clientY);
+      if (to) { const a = pointerAngleDeg(d.box, d.size, to); d.turn += shortestTurnDeg(d.angle, a); d.angle = a; }
+    }
+    const next = dragMask(d.box, d.size, d.handle, delta, d.turn, e.shiftKey ? 15 : undefined);
     draft.current = next;
     setTransientOverrides(effectId, Object.fromEntries(BOX_FIELDS.map(f => [`mask.${f}`, next[f]])));
   };

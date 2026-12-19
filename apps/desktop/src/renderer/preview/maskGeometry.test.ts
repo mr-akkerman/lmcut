@@ -2,7 +2,7 @@
 // own units, a resize pins the opposite edge, and a rotation drag turns about
 // the centre.
 import { describe, expect, it } from 'vitest';
-import { dragMask, maskBoxPoint, maskOutline } from './maskGeometry';
+import { dragMask, maskBoxPoint, maskHandlePoint, maskOutline, pointerAngleDeg, shortestTurnDeg } from './maskGeometry';
 
 const box = { x: 0.25, y: 0.25, w: 0.5, h: 0.5, rotation: 0 };
 const wide = { w: 200, h: 100 };
@@ -40,10 +40,26 @@ describe('mask box geometry', () => {
   });
 
   it('turns about the centre and snaps when asked', () => {
-    const r = dragMask(box, wide, 'rotate', { x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 1, y: 0.5 });
-    expect(r.rotation).toBeCloseTo(90);
-    const snapped = dragMask(box, wide, 'rotate', { x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 0.9, y: 0.2 }, 15);
-    expect(snapped.rotation % 15).toBe(0);
+    const turn = shortestTurnDeg(pointerAngleDeg(box, wide, { x: 0.5, y: 0 }), pointerAngleDeg(box, wide, { x: 1, y: 0.5 }));
+    expect(dragMask(box, wide, 'rotate', { x: 0, y: 0 }, turn).rotation).toBeCloseTo(90);
+    expect(dragMask(box, wide, 'rotate', { x: 0, y: 0 }, 37, 15).rotation).toBe(30);
+  });
+
+  it('crosses the ±180° cut the short way', () => {
+    // From just above the left horizontal to just below it is a small turn.
+    expect(shortestTurnDeg(179, -179)).toBeCloseTo(2);
+    expect(shortestTurnDeg(-179, 179)).toBeCloseTo(-2);
+  });
+
+  it('keeps the opposite edge pinned when a size runs into its limit', () => {
+    const r = dragMask(box, wide, 'e', { x: 5, y: 0 });
+    expect(r.w).toBe(2);
+    expect(r.x).toBeCloseTo(0.25);
+  });
+
+  it('keeps the rotation handle apart from a box of no height', () => {
+    const flat = { ...box, h: 0 };
+    expect(maskHandlePoint(flat, wide, 'rotate').y).toBeLessThan(maskHandlePoint(flat, wide, 'n').y);
   });
 
   it('never shrinks past zero', () => {

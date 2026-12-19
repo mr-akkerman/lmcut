@@ -79,6 +79,14 @@ describe('effect mask', () => {
     expect(read.ok).toBe(true)
   })
 
+  it('refuses a null mask on add_effect and an empty one anywhere', () => {
+    const { actor, layer } = mk()
+    expect(call(actor, 'add_effect', { layer_id: layer, kind: 'blur', mask: null }).ok).toBe(false)
+    expect(call(actor, 'add_effect', { layer_id: layer, kind: 'blur', mask: {} }).ok).toBe(false)
+    const id = (JSON.parse(textOf(call(actor, 'add_effect', { layer_id: layer, kind: 'blur', mask: { shape: 'rect' } }))) as { effect_id: string }).effect_id
+    expect(call(actor, 'update_effect', { layer_id: layer, effect_id: id, patch: { mask: {} } }).ok).toBe(false)
+  })
+
   it('refuses a mask on an audio effect', () => {
     const idGen = seededGen()
     const initial = blankProject(idGen, 'mask-audio')
