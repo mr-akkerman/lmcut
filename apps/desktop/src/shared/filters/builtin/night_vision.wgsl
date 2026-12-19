@@ -15,7 +15,7 @@ fn shade(color: vec4f, uv: vec2f) -> vec4f {
   v = v * (0.96 + 0.04 * sin(uv.y * res.y * 0.5 + ctx.time_s * 6.0));
   var rgb = vec3f(0.12, 1.0, 0.25) * v + vec3f(0.01, 0.06, 0.02);
   // The eyepiece: a soft circle on the frame's short side.
-  let d = length((uv - vec2f(0.5)) * vec2f(res.x / res.y, 1.0));
+  let d = length((uv - vec2f(0.5)) * res / min(res.x, res.y));
   rgb = rgb * mix(1.0, 1.0 - smoothstep(0.38, 0.52, d), p.vignette / 100.0);
   return vec4f(mix(color.rgb, clamp(rgb, vec3f(0.0), vec3f(1.0)), p.amount / 100.0), color.a);
 }

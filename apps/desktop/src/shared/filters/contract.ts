@@ -139,9 +139,11 @@ export function filterVersionKey(source: string, params: Readonly<Record<string,
  *  a float holds it exactly. The same in preview and export; two instances
  *  differ. */
 export function filterSeed(effectId: string): number {
+  // A received project's effect id may be anything: hash a bounded prefix.
+  const id = String(effectId ?? '').slice(0, 64)
   let h = 0x811c9dc5
-  for (let i = 0; i < effectId.length; i++) {
-    h ^= effectId.charCodeAt(i)
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i)
     h = Math.imul(h, 0x01000193) >>> 0
   }
   return h & 0xffffff

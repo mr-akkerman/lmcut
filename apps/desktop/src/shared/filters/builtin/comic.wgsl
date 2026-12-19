@@ -24,12 +24,13 @@ fn shade(color: vec4f, uv: vec2f) -> vec4f {
   // Flat colour: saturated, then cut to `levels` steps a channel.
   let l = comic_luma(color.rgb);
   var rgb = clamp(mix(vec3f(l), color.rgb, 1.5), vec3f(0.0), vec3f(1.0));
-  let levels = max(p.levels, 2.0);
-  rgb = floor(rgb * levels + vec3f(0.5)) / levels;
+  // `levels` steps a channel, whole even while keyframed between values.
+  let steps = max(floor(p.levels), 2.0) - 1.0;
+  rgb = floor(rgb * steps + vec3f(0.5)) / steps;
   // A dot screen darkens the shadows.
   let g = fract(uv * res / 6.0) - vec2f(0.5);
   let dots = step(length(g), (1.0 - l) * 0.45) * (1.0 - smoothstep(0.3, 0.6, l));
   rgb = rgb * (1.0 - dots * 0.35 * p.dots / 100.0);
   rgb = mix(rgb, vec3f(0.04), edge * p.ink / 100.0);
-  return vec4f(mix(color.rgb, rgb, p.amount / 100.0), color.a);
+  return vec4f(mix(color.rgb, clamp(rgb, vec3f(0.0), vec3f(1.0)), p.amount / 100.0), color.a);
 }

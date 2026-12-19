@@ -3,7 +3,7 @@
 // a project's filters, so each also stands as an example for agents. This
 // module is their definition: kind, source, params and meta (ADR 0177,
 // `written_by: 'app'`). `generated.ts` holds their compiled programs;
-// `builtin.test.ts` checks it against these sources.
+// `main/filters/builtinFilters.test.ts` checks it against these sources.
 import type { FilterParamDefLike, FilterParamKind } from '../contract'
 
 export interface BuiltinParamDef extends FilterParamDefLike {
@@ -103,8 +103,8 @@ export const BUILTIN_FILTERS: Readonly<Record<string, BuiltinFilter>> = {
     category: 'color',
     params: {
       amount,
-      shadows: { kind: 'color3', default: [0.12, 0.05, 0.32], range: [0, 1] },
-      highlights: { kind: 'color3', default: [1, 0.82, 0.42], range: [0, 1] },
+      shadows: { kind: 'color3', default: [0.12, 0.05, 0.32], range: [0, 1], step: 0.01 },
+      highlights: { kind: 'color3', default: [1, 0.82, 0.42], range: [0, 1], step: 0.01 },
       contrast: { kind: 'number', default: 0, range: [-100, 100], step: 1 },
     },
     meta: {
@@ -134,8 +134,8 @@ export const BUILTIN_FILTERS: Readonly<Record<string, BuiltinFilter>> = {
       amount,
       cell: { kind: 'number', default: 8, range: [2, 40], step: 0.5 },
       angle: { kind: 'number', default: 45, range: [0, 90], step: 1 },
-      paper: { kind: 'color3', default: [0.96, 0.94, 0.88], range: [0, 1] },
-      ink: { kind: 'color3', default: [0.1, 0.1, 0.12], range: [0, 1] },
+      paper: { kind: 'color3', default: [0.96, 0.94, 0.88], range: [0, 1], step: 0.01 },
+      ink: { kind: 'color3', default: [0.1, 0.1, 0.12], range: [0, 1], step: 0.01 },
       color: { kind: 'toggle', default: 0, range: [0, 1] },
     },
     meta: {

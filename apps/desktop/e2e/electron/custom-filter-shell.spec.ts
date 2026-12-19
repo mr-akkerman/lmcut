@@ -125,21 +125,32 @@ test('every built-in shader filter draws on WebGL2 and WebGPU, and amount 0 pass
     for (const [kind, def] of Object.entries(BUILTIN_FILTERS)) {
       const compiled = BUILTIN_PROGRAMS[def.source]!
       const specs = filterStoredSpecs(def.params)
-      const pack = (amount: number, t: number) => [...packFilterUniforms(filterParamDecls(def.params), (k) => (k === 'amount' ? amount : specs[k]!.default), { time_s: t, frame: Math.round(t * 30), seed: 777, width: 0, height: 0 })]
+      const pack = (amount: number, t: number, top = false) => [...packFilterUniforms(filterParamDecls(def.params), (k) => (k === 'amount' ? amount : top ? specs[k]!.range[1] : specs[k]!.default), { time_s: t, frame: Math.round(t * 30), seed: 777, width: 0, height: 0 })]
+      const firstLook: Partial<Record<'webgl' | 'webgpu', Probe>> = {}
       for (const backend of ['webgl', 'webgpu'] as const) {
         const off = await probe(page, compiled, backend, pack(0, 1.5), 32)
         if (off.backend !== backend) continue
+        firstLook[backend] = await probe(page, compiled, backend, pack(100, 0.5), 32)
         expect(off.glError ?? 0, `${kind} ${backend} GL error`).toBe(0)
         for (let i = 0; i < off.pixels.length; i += 4) expectNear(off.pixels.slice(i, i + 4), [128, 128, 128, 255])
         // Some looks (a glitch burst) come and go: the look shows within a
-        // few seconds of the clip, on a flat grey frame.
+        // few seconds of the clip, on a flat grey frame, at its defaults or
+        // with every param at its top (flat mid-grey is a comic's own level).
         let changed = false
         for (let t = 0.5; t < 8 && !changed; t += 0.5) {
-          const on = await probe(page, compiled, backend, pack(100, t), 32)
+          const on = await probe(page, compiled, backend, pack(100, t, t >= 4), 32)
           expect(on.glError ?? 0, `${kind} ${backend} GL error`).toBe(0)
           changed = on.pixels.some((v, i) => i % 4 !== 3 && Math.abs(v - 128) > 6)
         }
         expect(changed, `${kind} ${backend}: the look changes a grey frame`).toBe(true)
+      }
+      expect(firstLook.webgl, `${kind}: WebGL2 is the export backend and must run`).toBeDefined()
+      if (firstLook.webgl && firstLook.webgpu) {
+        // Preview (WebGPU) and export (WebGL2) draw the same look: on average
+        // within rounding, whatever a float noise lattice does per pixel.
+        const a = firstLook.webgl.pixels, b = firstLook.webgpu.pixels
+        const mean = a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length
+        expect(mean, `${kind}: WebGPU and WebGL2 differ`).toBeLessThanOrEqual(2)
       }
     }
   } finally {

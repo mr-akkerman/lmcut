@@ -18,7 +18,8 @@ fn shade(color: vec4f, uv: vec2f) -> vec4f {
   let tear = p.tracking / 100.0;
   let shift = (band * 0.012 + line * 0.002 + bar * 0.02 * (hash(vec3f(row, t, 3.0)) - 0.3)) * tear;
   let su = vec2f(uv.x + shift, uv.y);
-  let luma = vhs_luma(src(su).rgb);
+  let s = src(su);
+  let luma = vhs_luma(s.rgb);
   // Chroma has a fraction of the luma's bandwidth: average it over a run of
   // pixels to the left, so colour lags behind edges.
   var chroma = vec3f(0.0);
@@ -35,5 +36,7 @@ fn shade(color: vec4f, uv: vec2f) -> vec4f {
   rgb = rgb + vec3f(grain + drop * 0.7 * n + bar * 0.08 * tear);
   // Tape washes colour out and lifts the blacks a little.
   rgb = mix(vec3f(vhs_luma(rgb)), rgb, 0.8) * 0.94 + vec3f(0.03);
-  return vec4f(mix(color.rgb, clamp(rgb, vec3f(0.0), vec3f(1.0)), p.amount / 100.0), color.a);
+  // The tear moves the layer's outline with its picture.
+  let k = p.amount / 100.0;
+  return vec4f(mix(color.rgb, clamp(rgb, vec3f(0.0), vec3f(1.0)), k), mix(color.a, s.a, k));
 }

@@ -14,10 +14,11 @@ fn shade(color: vec4f, uv: vec2f) -> vec4f {
   let s = src(clamp(centre, vec2f(0.0), vec2f(1.0)));
   let l = dot(s.rgb, vec3f(0.299, 0.587, 0.114));
   // A dot's area follows the darkness; at full darkness dots touch.
-  let radius = sqrt(1.0 - l) * 0.72;
+  let radius = sqrt(max(1.0 - l, 0.0)) * 0.72;
   let d = length(fract(g) - vec2f(0.5));
   let aa = 1.0 / cell;
-  let dot_cover = 1.0 - smoothstep(radius - aa, radius + aa, d);
+  // A dot thinner than the antialiasing fades out, so white stays paper.
+  let dot_cover = (1.0 - smoothstep(radius - aa, radius + aa, d)) * smoothstep(0.0, aa, radius);
   let ink = select(p.ink, s.rgb * 0.85, p.color > 0.5);
   let rgb = mix(p.paper, ink, dot_cover);
   return vec4f(mix(color.rgb, rgb, p.amount / 100.0), color.a);

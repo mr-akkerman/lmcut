@@ -14,15 +14,20 @@ fn shade(color: vec4f, uv: vec2f) -> vec4f {
   let c = uv + wander * p.bleed * 1.5 / res;
   // Pooled colour: eight samples on a ring around the wandered point.
   let r = p.bleed * 0.6 / res;
-  var near = src(c).rgb;
+  let s0 = src(c);
+  var near = s0.rgb;
+  var alpha = s0.a;
   var far = vec3f(0.0);
   for (var i = 0; i < 8; i++) {
     let a = f32(i) * 0.7854;
     let d = vec2f(cos(a), sin(a));
-    near += src(c + d * r).rgb;
+    let s = src(c + d * r);
+    near += s.rgb;
+    alpha += s.a;
     far += src(c + d * r * 2.5).rgb;
   }
   near = near / 9.0;
+  alpha = alpha / 9.0;
   far = far / 8.0;
   // A lighter, softer wash in a few soft levels.
   let wash = p.wash / 100.0;
@@ -36,5 +41,7 @@ fn shade(color: vec4f, uv: vec2f) -> vec4f {
   // Paper: two scales of grain, fixed for this effect instance.
   let paper = noise(vec3f(px / 2.5, 3.0)) * 0.6 + noise(vec3f(px / 14.0, 4.0)) * 0.4;
   rgb = rgb * (1.0 - (paper - 0.5) * 0.2 * p.paper / 100.0);
-  return vec4f(mix(color.rgb, clamp(rgb, vec3f(0.0), vec3f(1.0)), p.amount / 100.0), color.a);
+  // The pigment bleeds past the layer's outline as it does inside it.
+  let k = p.amount / 100.0;
+  return vec4f(mix(color.rgb, clamp(rgb, vec3f(0.0), vec3f(1.0)), k), mix(color.a, alpha, k));
 }
