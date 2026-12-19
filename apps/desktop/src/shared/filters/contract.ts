@@ -11,6 +11,9 @@ export const FILTER_UNIFORM_FLOATS = (FILTER_PARAM_SLOTS + 2) * 4
 /** A param key: lower-case, a letter first, at most 32 characters. */
 export const FILTER_PARAM_KEY = /^[a-z][a-z0-9_]{0,31}$/
 
+/** The largest magnitude a packed value keeps. */
+export const UNIFORM_ABS_MAX = 1e6
+
 export type FilterParamKind = 'number' | 'color3' | 'toggle'
 
 /** What the compiler needs of one param, in declaration order. */
@@ -53,14 +56,16 @@ export function packFilterUniforms(
   out: Float32Array = new Float32Array(FILTER_UNIFORM_FLOATS),
 ): Float32Array {
   out.fill(0)
-  const num = (v: number) => (Number.isFinite(v) ? v : 0)
+  // Finite as a 32-bit float too: a value past ±3.4e38 would land as an
+  // infinity in the block. Bounded like the built-in shader ops' params.
+  const num = (v: number) => (Number.isFinite(v) ? Math.min(UNIFORM_ABS_MAX, Math.max(-UNIFORM_ABS_MAX, v)) : 0)
   decls.slice(0, FILTER_PARAM_SLOTS).forEach((d, i) => {
     storedParamKeys(d).forEach((k, c) => { out[i * 4 + c] = num(read(k)) })
   })
   const f = FILTER_PARAM_SLOTS * 4
   out[f] = num(ctx.time_s)
   out[f + 1] = num(ctx.frame)
-  out[f + 2] = num(ctx.seed)
+  out[f + 2] = Number.isFinite(ctx.seed) ? Math.trunc(Math.abs(ctx.seed)) & 0xffffff : 0
   out[f + 4] = num(ctx.width)
   out[f + 5] = num(ctx.height)
   return out

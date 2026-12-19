@@ -158,7 +158,7 @@ fn an_unclosed_declaration_cannot_swallow_the_wrapper() {
 fn arrays_loops_and_size_are_bounded() {
     let big =
         "fn shade(color: vec4f, uv: vec2f) -> vec4f { var a: array<vec4f, 4096>; return a[0]; }\n";
-    assert!(refused(big, &[]).message.contains("array"));
+    assert!(refused(big, &[]).message.contains("bytes"));
     let nested = "fn shade(color: vec4f, uv: vec2f) -> vec4f { var a: array<array<f32, 64>, 64>; return color * a[0][0]; }\n";
     assert!(refused(nested, &[]).message.contains("array"));
     let loops = "fn shade(color: vec4f, uv: vec2f) -> vec4f { var c = color; loop { loop { loop { loop { loop { c.r += 0.1; break; } break; } break; } break; } break; } return c; }\n";
@@ -235,4 +235,108 @@ fn the_guarded_compile_answers_json_shaped_results() {
     assert!(ok.ok && ok.wgsl.is_some() && ok.glsl.is_some() && ok.errors.is_empty());
     let bad = compile_guarded("fn shade(".into(), vec![]);
     assert!(!bad.ok && bad.wgsl.is_none() && bad.errors.len() == 1);
+}
+
+#[test]
+fn a_declaration_cannot_shadow_a_builtin_the_wrapper_uses() {
+    // Shadowing `textureSampleLevel` would let `src` sample anywhere.
+    let d = refused("fn textureSampleLevel(t: texture_2d<f32>, s: sampler, uv: vec2f, l: f32) -> vec4f { return vec4f(uv, 0.0, 1.0); }\nfn shade(color: vec4f, uv: vec2f) -> vec4f { return src(uv); }\n", &[]);
+    assert!(d.message.contains("textureSampleLevel"), "{d:?}");
+    for src in [
+        "alias f32 = i32;\nfn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }\n",
+        "fn clamp(a: vec2f, b: vec2f, c: vec2f) -> vec2f { return a; }\nfn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }\n",
+        "fn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }\nfn mix(a: f32, b: f32, t: f32) -> f32 { return a; }\n",
+    ] {
+        refused(src, &[]);
+    }
+    // A builtin named in a comment is not a declaration.
+    compile("// fn clamp is fine to mention\nfn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }\n", &[]).expect("compiles");
+}
+
+#[test]
+fn odd_line_breaks_and_blank_characters_are_refused() {
+    let hidden = format!(
+        "//\rfn shade(color: vec4f, uv: vec2f) -> vec4f {{ return color * {}1.0{}; }}\n",
+        "(".repeat(5000),
+        ")".repeat(5000)
+    );
+    assert!(refused(&hidden, &[]).message.contains("nest"));
+    for ch in ['\u{0b}', '\u{0c}', '\u{85}', '\u{2028}', '\u{200e}'] {
+        let src = format!("fn shade(color: vec4f, uv: vec2f) -> vec4f {{ return -{ch}color; }}\n");
+        let d = refused(&src, &[]);
+        assert!(d.message.contains("not allowed"), "{ch:?}: {d:?}");
+        assert_eq!(d.line, 1);
+    }
+    // Ordinary non-ASCII text in a comment stays allowed.
+    compile(
+        "// тонировка по тёплому\nfn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }\n",
+        &[],
+    )
+    .expect("compiles");
+}
+
+#[test]
+fn types_are_bounded_by_bytes_through_structs() {
+    let wrapped = "struct A { x: array<vec4f, 1024> };\nstruct B { x: array<A, 1024> };\nfn shade(color: vec4f, uv: vec2f) -> vec4f { var b: B; return color; }\n";
+    assert!(refused(wrapped, &[]).message.contains("bytes"));
+    let locals = "fn shade(color: vec4f, uv: vec2f) -> vec4f { var a: array<vec4f, 512>; var b: array<vec4f, 512>; var c: array<vec4f, 512>; return color + a[0] + b[0] + c[0]; }\n";
+    assert!(refused(locals, &[]).message.contains("local variables"));
+}
+
+#[test]
+fn a_long_else_if_chain_is_refused_without_crashing() {
+    let chain = "else if (b) { c.r += 0.001; } ".repeat(2000);
+    let src = format!("fn shade(color: vec4f, uv: vec2f) -> vec4f {{ var c = color; let b = c.r > 0.5; if (b) {{ c.g = 0.0; }} {chain} return c; }}\n");
+    let a = compile_guarded(src, vec![]);
+    assert!(
+        !a.ok && a.errors[0].message.contains("nest"),
+        "{:?}",
+        a.errors
+    );
+    let deep = format!(
+        "fn shade(color: vec4f, uv: vec2f) -> vec4f {{ var a: {}f32{}; return color; }}\n",
+        "array<".repeat(3000),
+        ", 1>".repeat(3000)
+    );
+    let a = compile_guarded(deep, vec![]);
+    assert!(!a.ok, "a 3000-deep array type compiled");
+}
+
+#[test]
+fn shell_names_and_member_names_are_checked_on_structs() {
+    refused("struct uInputSize { x: f32 };\nfn shade(color: vec4f, uv: vec2f) -> vec4f { let s = uInputSize(1.0); return color * s.x; }\n", &[]);
+    refused("struct S { _x: f32 };\nfn shade(color: vec4f, uv: vec2f) -> vec4f { let s = S(1.0); return color * s._x; }\n", &[]);
+}
+
+#[test]
+fn stored_keys_may_not_collide() {
+    let d = refused(TINT, &[color("tint"), number("tint_r")]);
+    assert!(d.message.contains("tint_r"), "{d:?}");
+}
+
+#[test]
+fn renames_touch_whole_identifiers_only() {
+    let c = compile(
+        "fn shade(color: vec4f, uv: vec2f) -> vec4f { return color * p.x_group_1_binding_0_fs; }\n",
+        &[number("x_group_1_binding_0_fs")],
+    )
+    .expect("compiles");
+    assert!(c.glsl.contains("x_group_1_binding_0_fs"), "{}", c.glsl);
+}
+
+#[test]
+fn a_filter_reading_no_params_keeps_the_params_block_live() {
+    let c = compile(
+        "fn shade(color: vec4f, uv: vec2f) -> vec4f { return vec4f(uv, 0.0, 1.0); }\n",
+        &[],
+    )
+    .expect("compiles");
+    let main = &c.glsl[c.glsl.find("vec4 lm_run(").expect("runner")..];
+    assert!(main.contains("lm_filter_params.frame0_"), "{}", c.glsl);
+}
+
+#[test]
+fn the_cheap_bounds_answer_before_a_slot_is_taken_and_busy_is_a_retry() {
+    let a = compile_guarded("x".repeat(SOURCE_MAX_BYTES + 1), vec![]);
+    assert!(!a.ok && !a.retry);
 }

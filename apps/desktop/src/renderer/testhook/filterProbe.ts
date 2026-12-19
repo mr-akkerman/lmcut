@@ -8,8 +8,10 @@ export interface FilterProbeArgs {
   compiled: { wgsl: string; glsl: string };
   preference: "webgl" | "webgpu";
   uniforms: number[];
-  /** Sprite colour, 0xRRGGBB, fully opaque. */
+  /** Sprite colour, 0xRRGGBB. */
   color: number;
+  /** Sprite opacity, 0..1; 1 when absent. */
+  alpha?: number;
   size: number;
   /** Draw the sprite without the filter: the probe's own baseline. */
   bare?: boolean;
@@ -36,6 +38,7 @@ export async function probeCustomFilter(a: FilterProbeArgs): Promise<FilterProbe
     sprite.width = a.size;
     sprite.height = a.size;
     sprite.tint = a.color;
+    sprite.alpha = a.alpha ?? 1;
     if (!a.bare) sprite.filters = [filter];
     root.addChild(sprite);
     filter.setUniforms(Float32Array.from(a.uniforms));

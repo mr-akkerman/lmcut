@@ -27,7 +27,7 @@ describe('createFilterCompiler', () => {
   it('caches a refusal of the source but not a busy compiler', async () => {
     let busy = true
     const { calls, compiler } = fake((src) => (src.includes('busy')
-      ? { ok: false, errors: [{ message: busy ? 'too many filters are compiling; try again shortly' : 'x', line: 0, column: 0 }] }
+      ? { ok: false, retry: busy, errors: [{ message: busy ? 'too many filters are compiling; try again shortly' : 'x', line: 0, column: 0 }] }
       : { ok: false, errors: [{ message: 'bad', line: 2, column: 3 }] }))
     expect(await compiler.compile('bad', [])).toMatchObject({ ok: false, errors: [{ line: 2, column: 3 }] })
     await compiler.compile('bad', [])
@@ -35,6 +35,24 @@ describe('createFilterCompiler', () => {
     busy = false
     expect(await compiler.compile('busy', [])).toMatchObject({ errors: [{ message: 'x' }] })
     expect(calls).toEqual(['bad', 'busy', 'busy'])
+  })
+
+  it('lets an evicted compile that fails leave a newer entry for its hash alone', async () => {
+    let release: (v: string) => void = () => {}
+    let first = true
+    const native: FilterCompilerNative = {
+      compileFilter: (src) => {
+        if (src === 'slow' && first) { first = false; return new Promise((r) => { release = r }) }
+        return Promise.resolve(JSON.stringify({ ok: true, wgsl: src, glsl: '', errors: [] }))
+      },
+    }
+    const compiler = createFilterCompiler(() => native)
+    const slow = compiler.compile('slow', [])
+    for (let i = 0; i < FILTER_CACHE_MAX; i++) await compiler.compile(`s${i}`, [])
+    const fresh = await compiler.compile('slow', [])
+    release(JSON.stringify({ ok: false, retry: true, errors: [{ message: 'busy', line: 0, column: 0 }] }))
+    expect(await slow).toMatchObject({ ok: false, retry: true })
+    expect(await compiler.compile('slow', [])).toBe(fresh)
   })
 
   it('lets the oldest entry go past the cap', async () => {

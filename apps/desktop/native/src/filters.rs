@@ -42,6 +42,20 @@ pub const ARRAY_ELEMENTS_MAX: u64 = 1024;
 pub const FUNCTIONS_MAX: usize = 64;
 /// Expressions in one author function: the back ends recurse on their trees.
 pub const EXPRESSIONS_MAX: usize = 8192;
+/// Bytes one author type may take (nested structs and arrays included).
+pub const TYPE_BYTES_MAX: u32 = 16 * 1024;
+/// Bytes of local variables one author function may hold.
+pub const LOCALS_BYTES_MAX: u32 = 16 * 1024;
+/// Statements nested inside one another (`if`, `else if`, loops, blocks).
+pub const STATEMENT_DEPTH_MAX: usize = 32;
+/// Types, constants and constant expressions in the whole module.
+pub const MODULE_TYPES_MAX: usize = 512;
+pub const MODULE_CONSTANTS_MAX: usize = 256;
+pub const MODULE_CONST_EXPRESSIONS_MAX: usize = 8192;
+/// Bytes of WGSL plus GLSL one filter may translate to.
+pub const OUTPUT_BYTES_MAX: usize = 1024 * 1024;
+/// Bytes of the params declaration the addon reads.
+pub const PARAMS_JSON_MAX: usize = 16 * 1024;
 /// Wall time for one compile.
 const TIME_BUDGET: Duration = Duration::from_secs(3);
 /// Compiles allowed at once: a timed-out one keeps its thread until it ends.
@@ -88,6 +102,10 @@ pub struct CompileAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glsl: Option<String>,
     pub errors: Vec<Diagnostic>,
+    /// The refusal is about this moment (the compiler is busy), not about the
+    /// source: the caller may try again and must not cache it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub retry: bool,
 }
 
 fn whole(message: impl Into<String>) -> Diagnostic {
@@ -123,8 +141,8 @@ var<private> lm_clamp: vec4<f32>;
 fn src(uv: vec2<f32>) -> vec4<f32> {
   let t = clamp(uv * lm_scale, lm_clamp.xy, lm_clamp.zw);
   let c = textureSampleLevel(uTexture, uSampler, t, 0.0);
-  if (c.a <= 0.0) { return vec4<f32>(0.0); }
-  return vec4<f32>(c.rgb / c.a, c.a);
+  if (!(c.a >= 0.0001)) { return vec4<f32>(0.0); }
+  return vec4<f32>(clamp(c.rgb / c.a, vec3<f32>(0.0), vec3<f32>(1.0)), min(c.a, 1.0));
 }
 fn lm_pcg(v: u32) -> u32 {
   let s = v * 747796405u + 2891336453u;
@@ -196,8 +214,12 @@ fn params_struct(params: &[ParamDecl]) -> (String, String) {
 fn wrapper(params: &[ParamDecl]) -> (String, String) {
     let (decl, load) = params_struct(params);
     let prelude = format!("{GLOBALS}{decl}{HELPERS}");
+    // `frame0.w` is always 0: adding it keeps `filterParams` live in a filter
+    // that reads neither `p` nor `ctx`. A driver may drop an unused uniform
+    // block from the program, and Pixi's WebGL2 sync then binds a block the
+    // program no longer has. A NaN or negative channel from `shade` reads 0.
     let runner = format!(
-        "fn lm_run(a: vec2<f32>) -> vec4<f32> {{\n  ctx = LmCtx(filterParams.frame0.x, filterParams.frame0.y, filterParams.frame1.xy, filterParams.frame0.z);\n{load}  let o = clamp(shade(src(a), a), vec4<f32>(0.0), vec4<f32>(1.0));\n  return vec4<f32>(o.rgb * o.a, o.a);\n}}\n"
+        "fn lm_run(a: vec2<f32>) -> vec4<f32> {{\n  ctx = LmCtx(filterParams.frame0.x, filterParams.frame0.y, filterParams.frame1.xy, filterParams.frame0.z);\n{load}  let s = shade(src(a), a);\n  let o = select(vec4<f32>(0.0), min(s, vec4<f32>(1.0)), s >= vec4<f32>(0.0));\n  return vec4<f32>(o.rgb * o.a, o.a + filterParams.frame0.w);\n}}\n"
     );
     (prelude, runner)
 }
@@ -273,8 +295,47 @@ fn pre_check(source: &str, params: &[ParamDecl]) -> Result<(), Diagnostic> {
             return Err(whole(format!("param key `{}` is declared twice", prm.key)));
         }
     }
-    if source.contains('\0') {
-        return Err(whole("the source contains a NUL character"));
+    // Only the line breaks and blank space this scan knows: WGSL also ends a
+    // line comment at `\x0b`, `\x0c`, U+0085, U+2028 and U+2029, and treats
+    // U+200E and U+200F as blank, so a source using them could hide brackets
+    // from the depth count below.
+    let (mut line, mut col) = (1u32, 0u32);
+    for ch in source.chars() {
+        col += 1;
+        if ch == '\n' {
+            line += 1;
+            col = 0;
+        }
+        let odd = (ch.is_control() && !matches!(ch, '\t' | '\n' | '\r'))
+            || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}');
+        if odd {
+            return Err(Diagnostic {
+                message: format!(
+                    "the character U+{:04X} is not allowed in a filter",
+                    ch as u32
+                ),
+                line,
+                column: col,
+            });
+        }
+    }
+    let mut stored = HashSet::new();
+    for prm in params {
+        let keys: Vec<String> = match prm.kind {
+            ParamKind::Color3 => ["_r", "_g", "_b"]
+                .iter()
+                .map(|s| format!("{}{s}", prm.key))
+                .collect(),
+            _ => vec![prm.key.clone()],
+        };
+        for k in keys {
+            if !stored.insert(k.clone()) {
+                return Err(whole(format!(
+                    "param `{}` stores as `{k}`, which another param already uses",
+                    prm.key
+                )));
+            }
+        }
     }
     // Bracket depth and prefix-operator runs, outside comments: each level is
     // a parser frame, and the parser is not depth-limited.
@@ -307,7 +368,7 @@ fn pre_check(source: &str, params: &[ParamDecl]) -> Result<(), Diagnostic> {
             continue;
         }
         if c == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            while i < bytes.len() && bytes[i] != b'\n' {
+            while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
                 i += 1;
             }
             continue;
@@ -388,14 +449,22 @@ fn lines(s: &str) -> u32 {
     s.bytes().filter(|b| *b == b'\n').count() as u32
 }
 
-fn parse_error(frame: &Frame, e: &naga::front::wgsl::ParseError) -> Diagnostic {
+/// `params_only`: the source is the prelude alone, so an error in it comes
+/// from a param key the language reserves; otherwise a prelude error means
+/// the author's text clashes with the wrapper.
+fn parse_error(frame: &Frame, e: &naga::front::wgsl::ParseError, params_only: bool) -> Diagnostic {
     let span = e.labels().next().map(|(s, _)| s);
     let mut message = e.message().to_string();
     if let Some(span) = span.filter(|s| s.is_defined()) {
-        // A prelude error comes from a param key the language reserves.
         if span.location(frame.source).line_number < frame.first_line {
-            let text = &frame.source[span.to_range().unwrap_or(0..0)];
-            message = format!("param key `{text}` cannot be used: {message}");
+            message = if params_only {
+                let text = &frame.source[span.to_range().unwrap_or(0..0)];
+                format!("param key `{text}` cannot be used: {message}")
+            } else {
+                format!(
+                    "the filter clashes with the wrapper (a name it declares or uses?): {message}"
+                )
+            };
         }
     }
     frame.diag(message, span)
@@ -444,6 +513,157 @@ fn loop_depth(block: &naga::Block) -> usize {
         .unwrap_or(0)
 }
 
+fn statement_depth(block: &naga::Block) -> usize {
+    block
+        .iter()
+        .map(|s| match s {
+            Statement::Loop {
+                body, continuing, ..
+            } => 1 + statement_depth(body).max(statement_depth(continuing)),
+            Statement::Block(b) => 1 + statement_depth(b),
+            Statement::If { accept, reject, .. } => {
+                1 + statement_depth(accept).max(statement_depth(reject))
+            }
+            Statement::Switch { cases, .. } => {
+                1 + cases
+                    .iter()
+                    .map(|c| statement_depth(&c.body))
+                    .max()
+                    .unwrap_or(0)
+            }
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Builtins the wrapper's own code names. An author declaration of one would
+/// shadow it inside the wrapper (WGSL lets a module declaration hide a
+/// predeclared name), so `src` could sample somewhere else.
+const WRAPPER_BUILTINS: [&str; 27] = [
+    "vec2",
+    "vec3",
+    "vec4",
+    "f32",
+    "i32",
+    "u32",
+    "bool",
+    "array",
+    "texture_2d",
+    "sampler",
+    "clamp",
+    "textureSampleLevel",
+    "min",
+    "select",
+    "bitcast",
+    "floor",
+    "fract",
+    "mix",
+    "private",
+    "uniform",
+    "position",
+    "location",
+    "builtin",
+    "group",
+    "binding",
+    "vertex",
+    "fragment",
+];
+
+/// The source with its comments blanked, line breaks kept.
+fn without_comments(source: &str) -> String {
+    let b = source.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let (mut i, mut block) = (0usize, 0usize);
+    while i < b.len() {
+        let two = (b[i], b.get(i + 1).copied());
+        if block > 0 {
+            match two {
+                (b'*', Some(b'/')) => {
+                    block -= 1;
+                    out.extend_from_slice(b"  ");
+                    i += 2;
+                }
+                (b'/', Some(b'*')) => {
+                    block += 1;
+                    out.extend_from_slice(b"  ");
+                    i += 2;
+                }
+                _ => {
+                    out.push(if b[i] == b'\n' { b'\n' } else { b' ' });
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        match two {
+            (b'/', Some(b'/')) => {
+                while i < b.len() && b[i] != b'\n' && b[i] != b'\r' {
+                    out.push(b' ');
+                    i += 1;
+                }
+            }
+            (b'/', Some(b'*')) => {
+                block = 1;
+                out.extend_from_slice(b"  ");
+                i += 2;
+            }
+            _ => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Refuses a declaration named after a builtin the wrapper uses. Lexical, as
+/// an `alias` leaves no trace in the IR.
+fn shadow_check(source: &str) -> Result<(), Diagnostic> {
+    let text = without_comments(source);
+    let mut prev: Option<&str> = None;
+    let (mut line, mut col) = (1u32, 1u32);
+    let mut i = 0usize;
+    let b = text.as_bytes();
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_alphabetic() || c == b'_' {
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                i += 1;
+            }
+            let word = &text[start..i];
+            if matches!(
+                prev,
+                Some("fn" | "struct" | "alias" | "const" | "var" | "override")
+            ) && WRAPPER_BUILTINS.contains(&word)
+            {
+                return Err(Diagnostic {
+                    message: format!(
+                        "`{word}` is a builtin the wrapper uses; give the declaration another name"
+                    ),
+                    line,
+                    column: col,
+                });
+            }
+            col += (i - start) as u32;
+            prev = Some(word);
+            continue;
+        }
+        if c == b'\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+        if !c.is_ascii_whitespace() && c != b'<' && c != b'>' {
+            prev = None;
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 fn array_elements(module: &Module, ty: naga::Handle<naga::Type>) -> Result<u64, String> {
     match module.types[ty].inner {
         TypeInner::Array { base, size, .. } => {
@@ -469,6 +689,15 @@ fn inspect(module: &Module, prelude: &Module, frame: &Frame) -> Result<(), Diagn
     if !module.overrides.is_empty() {
         return Err(whole("`override` declarations are not allowed"));
     }
+    if module.types.len() > MODULE_TYPES_MAX
+        || module.constants.len() > MODULE_CONSTANTS_MAX
+        || module.global_expressions.len() > MODULE_CONST_EXPRESSIONS_MAX
+    {
+        return Err(whole(format!(
+            "the filter declares too much: at most {MODULE_TYPES_MAX} types, {MODULE_CONSTANTS_MAX} constants and {MODULE_CONST_EXPRESSIONS_MAX} constant expressions"
+        )));
+    }
+    let gctx = module.to_ctx();
     if module.global_variables.len() != prelude.global_variables.len() {
         let extra = module
             .global_variables
@@ -491,6 +720,28 @@ fn inspect(module: &Module, prelude: &Module, frame: &Frame) -> Result<(), Diagn
                 .all(|(_, t)| t.name.as_deref() != Some(name))
             {
                 name_ok(name).map_err(|m| frame.diag(m, Some(span)))?;
+                if GL_SHELL_NAMES.contains(&name.as_str()) {
+                    return Err(frame.diag(
+                        format!("`{name}` is a name the shader shell uses"),
+                        Some(span),
+                    ));
+                }
+                if let TypeInner::Struct { members, .. } = &ty.inner {
+                    for m in members.iter().filter_map(|m| m.name.as_deref()) {
+                        name_ok(m).map_err(|e| frame.diag(e, Some(span)))?;
+                    }
+                }
+            }
+        }
+        if prelude.types.iter().all(|(_, t)| t != ty) {
+            let bytes = ty.inner.size(gctx);
+            if bytes > TYPE_BYTES_MAX {
+                return Err(frame.diag(
+                    format!(
+                        "a type of {bytes} bytes; a filter's types are limited to {TYPE_BYTES_MAX}"
+                    ),
+                    Some(span),
+                ));
             }
         }
         let n = array_elements(module, h).map_err(|m| frame.diag(m, Some(span)))?;
@@ -532,6 +783,24 @@ fn inspect(module: &Module, prelude: &Module, frame: &Frame) -> Result<(), Diagn
     for (h, f) in module.functions.iter() {
         let name = f.name.as_deref().unwrap_or("");
         if prelude_fns.contains(name) {
+            // A wrapper function calls only the wrapper's: a call to anything
+            // else means the author's text shadowed a builtin it uses.
+            let mut calls = Vec::new();
+            collect_calls(&f.body, &mut calls);
+            if let Some(t) = calls.iter().find(|t| {
+                !module.functions[**t]
+                    .name
+                    .as_deref()
+                    .is_some_and(|n| prelude_fns.contains(n))
+            }) {
+                let tname = module.functions[*t].name.clone().unwrap_or_default();
+                return Err(frame.diag(
+                    format!(
+                        "`{tname}` is a builtin the wrapper uses; give the function another name"
+                    ),
+                    Some(module.functions.get_span(*t)),
+                ));
+            }
             continue;
         }
         author += 1;
@@ -549,10 +818,33 @@ fn inspect(module: &Module, prelude: &Module, frame: &Frame) -> Result<(), Diagn
         if name == "shade" {
             shade = Some(h);
         }
+        if statement_depth(&f.body) > STATEMENT_DEPTH_MAX {
+            return Err(frame.diag(
+                format!("statements nest deeper than {STATEMENT_DEPTH_MAX} levels in `{name}` (an `else if` chain counts each link)"),
+                Some(span),
+            ));
+        }
         for a in &f.arguments {
             if let Some(n) = &a.name {
                 name_ok(n).map_err(|m| frame.diag(m, Some(span)))?;
             }
+            if matches!(
+                module.types[a.ty].inner,
+                TypeInner::Image { .. } | TypeInner::Sampler { .. }
+            ) {
+                return Err(frame.diag("a filter takes no texture or sampler arguments; read the frame through `src(uv)`".into(), Some(span)));
+            }
+        }
+        let locals: u32 = f
+            .local_variables
+            .iter()
+            .map(|(_, l)| module.types[l.ty].inner.size(gctx))
+            .fold(0u32, u32::saturating_add);
+        if locals > LOCALS_BYTES_MAX {
+            return Err(frame.diag(
+                format!("`{name}` holds {locals} bytes of local variables; a function is limited to {LOCALS_BYTES_MAX}"),
+                Some(span),
+            ));
         }
         for (_, l) in f.local_variables.iter() {
             if let Some(n) = &l.name {
@@ -569,6 +861,17 @@ fn inspect(module: &Module, prelude: &Module, frame: &Frame) -> Result<(), Diagn
             ));
         }
         for (eh, e) in f.expressions.iter() {
+            if matches!(
+                e,
+                Expression::ImageSample { .. }
+                    | Expression::ImageLoad { .. }
+                    | Expression::ImageQuery { .. }
+            ) {
+                return Err(frame.diag(
+                    "a filter reads the frame through `src(uv)`, not texture builtins".into(),
+                    Some(f.expressions.get_span(eh)),
+                ));
+            }
             if let Expression::GlobalVariable(g) = e {
                 if !readable.contains(g) {
                     let gname = module.global_variables[*g].name.clone().unwrap_or_default();
@@ -646,16 +949,44 @@ fn collect_calls(block: &naga::Block, out: &mut Vec<naga::Handle<naga::Function>
 
 // ---------------------------------------------------------------- compile
 
+fn parse(frame: &Frame, params_only: bool) -> Result<Module, Diagnostic> {
+    naga::front::wgsl::parse_str(frame.source).map_err(|e| parse_error(frame, &e, params_only))
+}
+
+fn validate(frame: &Frame, module: &Module) -> Result<naga::valid::ModuleInfo, Diagnostic> {
+    Validator::new(ValidationFlags::all(), Capabilities::empty())
+        .validate(module)
+        .map_err(|e| validation_error(frame, &e))
+}
+
 fn parse_validate(frame: &Frame) -> Result<(Module, naga::valid::ModuleInfo), Diagnostic> {
-    let module = naga::front::wgsl::parse_str(frame.source).map_err(|e| parse_error(frame, &e))?;
-    let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
-        .validate(&module)
-        .map_err(|e| validation_error(frame, &e))?;
+    let module = parse(frame, false)?;
+    let info = validate(frame, &module)?;
     Ok((module, info))
 }
 
 fn internal(what: &str, e: impl std::fmt::Display) -> Diagnostic {
     whole(format!("the filter could not be translated ({what}): {e}"))
+}
+
+/// Replaces whole identifiers only: `x_group_1_binding_0_fs` stays.
+fn replace_word(text: &str, from: &str, to: &str) -> String {
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for (at, _) in text.match_indices(from) {
+        let end = at + from.len();
+        let before = at.checked_sub(1).map(|i| b[i]);
+        if at < last || before.is_some_and(ident) || b.get(end).copied().is_some_and(ident) {
+            continue;
+        }
+        out.push_str(&text[last..at]);
+        out.push_str(to);
+        last = end;
+    }
+    out.push_str(&text[last..]);
+    out
 }
 
 fn emit_glsl(module: &Module, info: &naga::valid::ModuleInfo) -> Result<String, Diagnostic> {
@@ -710,7 +1041,7 @@ fn emit_glsl(module: &Module, info: &naga::valid::ModuleInfo) -> Result<String, 
         if !out.contains(from.as_str()) {
             return Err(internal("glsl", format!("missing {from}")));
         }
-        out = out.replace(from.as_str(), to);
+        out = replace_word(&out, from, to);
     }
     for name in ["lm_scale", "lm_clamp", "lm_run("] {
         if !out.contains(name) {
@@ -724,6 +1055,7 @@ fn emit_glsl(module: &Module, info: &naga::valid::ModuleInfo) -> Result<String, 
 /// Compiles on the calling thread. Use [`compile_guarded`] from the addon.
 pub fn compile(source: &str, params: &[ParamDecl]) -> Result<Compiled, Diagnostic> {
     pre_check(source, params)?;
+    shadow_check(source)?;
     let (prelude, runner) = wrapper(params);
     let author_lines = lines(source) + 1;
     // The prelude alone: what the wrapper declares.
@@ -732,7 +1064,8 @@ pub fn compile(source: &str, params: &[ParamDecl]) -> Result<Compiled, Diagnosti
         first_line: u32::MAX,
         author_lines: 0,
     };
-    let (prelude_module, _) = parse_validate(&base)
+    let prelude_module = parse(&base, true)?;
+    validate(&base, &prelude_module)
         .map_err(|d| whole(format!("the params cannot be declared: {}", d.message)))?;
     // The author's text after the prelude, and nothing after it, so its last
     // declaration cannot reach into the wrapper's entry points.
@@ -742,8 +1075,11 @@ pub fn compile(source: &str, params: &[ParamDecl]) -> Result<Compiled, Diagnosti
         first_line: lines(&prelude) + 1,
         author_lines,
     };
-    let (module, _) = parse_validate(&frame)?;
+    let module = parse(&frame, false)?;
+    // Inspected before validation: the bounds keep the validator's and the
+    // back ends' recursion shallow.
     inspect(&module, &prelude_module, &frame)?;
+    validate(&frame, &module)?;
 
     let gpu_src = format!("{author_src}{runner}{GPU_ENTRY}");
     let gpu = Frame {
@@ -767,6 +1103,12 @@ pub fn compile(source: &str, params: &[ParamDecl]) -> Result<Compiled, Diagnosti
     };
     let (gl_module, gl_info) = parse_validate(&gl)?;
     let glsl = emit_glsl(&gl_module, &gl_info)?;
+    if wgsl.len() + glsl.len() > OUTPUT_BYTES_MAX {
+        return Err(whole(format!(
+            "the filter translates to more than {} KB of shader code",
+            OUTPUT_BYTES_MAX / 1024
+        )));
+    }
     Ok(Compiled { wgsl, glsl })
 }
 
@@ -782,15 +1124,23 @@ impl Drop for Slot {
 /// [`compile`] on its own thread with a large stack, under `catch_unwind` and
 /// the time budget. Blocks the caller: run it from a blocking task.
 pub fn compile_guarded(source: String, params: Vec<ParamDecl>) -> CompileAnswer {
-    let fail = |d: Diagnostic| CompileAnswer {
+    let answer = |d: Diagnostic, retry: bool| CompileAnswer {
         ok: false,
         wgsl: None,
         glsl: None,
         errors: vec![d],
+        retry,
     };
+    // The cheap bounds first, before a slot or a thread is taken.
+    if let Err(d) = pre_check(&source, &params).and_then(|()| shadow_check(&source)) {
+        return answer(d, false);
+    }
     if RUNNING.fetch_add(1, Ordering::SeqCst) >= CONCURRENT_MAX {
         RUNNING.fetch_sub(1, Ordering::SeqCst);
-        return fail(whole("too many filters are compiling; try again shortly"));
+        return answer(
+            whole("too many filters are compiling; try again shortly"),
+            true,
+        );
     }
     let slot = Slot;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -803,7 +1153,7 @@ pub fn compile_guarded(source: String, params: Vec<ParamDecl>) -> CompileAnswer 
             let _ = tx.send(r);
         });
     if let Err(e) = spawned {
-        return fail(whole(format!("the compiler could not start: {e}")));
+        return answer(whole(format!("the compiler could not start: {e}")), true);
     }
     match rx.recv_timeout(TIME_BUDGET) {
         Ok(Ok(Ok(c))) => CompileAnswer {
@@ -811,13 +1161,18 @@ pub fn compile_guarded(source: String, params: Vec<ParamDecl>) -> CompileAnswer 
             wgsl: Some(c.wgsl),
             glsl: Some(c.glsl),
             errors: vec![],
+            retry: false,
         },
-        Ok(Ok(Err(d))) => fail(d),
-        Ok(Err(_)) => fail(whole("the compiler failed on this source")),
-        Err(_) => fail(whole(format!(
-            "the filter took longer than {}s to compile",
-            TIME_BUDGET.as_secs()
-        ))),
+        Ok(Ok(Err(d))) => answer(d, false),
+        Ok(Err(_)) => answer(whole("the compiler failed on this source"), false),
+        // The same source would take as long again: not a retry.
+        Err(_) => answer(
+            whole(format!(
+                "the filter took longer than {}s to compile",
+                TIME_BUDGET.as_secs()
+            )),
+            false,
+        ),
     }
 }
 
@@ -825,7 +1180,14 @@ pub fn compile_guarded(source: String, params: Vec<ParamDecl>) -> CompileAnswer 
 #[napi_derive::napi]
 #[cfg_attr(test, allow(dead_code))] // napi registration is absent in a Rust unit-test executable.
 pub async fn compile_filter(source: String, params_json: String) -> napi::Result<String> {
-    let params: Vec<ParamDecl> = match serde_json::from_str(&params_json) {
+    let parsed = if params_json.len() > PARAMS_JSON_MAX {
+        Err(format!(
+            "the params declaration is over {PARAMS_JSON_MAX} bytes"
+        ))
+    } else {
+        serde_json::from_str::<Vec<ParamDecl>>(&params_json).map_err(|e| e.to_string())
+    };
+    let params: Vec<ParamDecl> = match parsed {
         Ok(p) => p,
         Err(e) => {
             let a = CompileAnswer {
@@ -833,6 +1195,7 @@ pub async fn compile_filter(source: String, params_json: String) -> napi::Result
                 wgsl: None,
                 glsl: None,
                 errors: vec![whole(format!("params: {e}"))],
+                retry: false,
             };
             return serde_json::to_string(&a).map_err(|e| napi::Error::from_reason(e.to_string()));
         }

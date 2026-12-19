@@ -22,6 +22,14 @@ describe('custom filter contract', () => {
     expect([...out.slice(f, f + 8)]).toEqual([2, 48, 77, 0, 1920, 1080, 0, 0])
   })
 
+  it('keeps every packed value finite as a float and the seed a 24-bit integer', () => {
+    const decls = filterParamDecls({ big: { kind: 'number' } })
+    const out = packFilterUniforms(decls, () => 1e40, { time_s: 0, frame: 0, width: 1, height: 1, seed: -5.5 })
+    expect(out.every((v) => Number.isFinite(v))).toBe(true)
+    expect(out[0]).toBe(1e6)
+    expect(out[FILTER_PARAM_SLOTS * 4 + 2]).toBe(5)
+  })
+
   it('derives a stable 24-bit seed per effect id', () => {
     const a = filterSeed('00000000-0000-4000-8000-000000000001')
     expect(a).toBe(filterSeed('00000000-0000-4000-8000-000000000001'))

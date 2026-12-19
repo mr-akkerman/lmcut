@@ -75,26 +75,41 @@ a prompt, because nothing in it reaches script or the file system:
 - **Compiled in main, never evaluated.** `compileFilter` in the native core
   (`native/src/filters.rs`, `naga` pinned to one version) parses the author's
   text inside the app's own wrapper, validates it, and inspects the IR before
-  any output exists. A source over 64 KB, over 24 params, a param key outside
-  `^[a-z][a-z0-9_]{0,31}$` (or that WGSL reserves), brackets nested past 32
-  levels or more than 32 prefix operators in a row are refused before parsing.
-  The parse runs on its own thread with a 64 MB stack, under `catch_unwind` and
-  a 3-second budget, at most four at once, off the event loop: a pathological
-  source can neither hang nor crash main.
+  any output exists. Before parsing, and before a compile slot or thread is
+  taken, it refuses a source over 64 KB, over 24 params, a param key outside
+  `^[a-z][a-z0-9_]{0,31}$`, two params storing the same scalar key (`tint` as
+  a colour beside `tint_r`), a control character other than tab and line
+  breaks or a Unicode line separator or direction mark (WGSL ends comments and
+  separates tokens at those, so they could hide brackets from the count),
+  brackets nested past 32 levels and more than 32 prefix operators in a row;
+  a param key WGSL reserves is refused by the prelude's own parse. The parse
+  runs on its own thread with a 64 MB stack, under `catch_unwind` and a
+  3-second budget, at most four at once, off the event loop: a pathological
+  source can neither hang nor crash main. A timed-out source is refused, not
+  retried; only a busy compiler answers "try again".
 - **Only functions.** The author's part may declare functions, structs and
   constants. Entry points, bindings, module-scope `var`, `override`, runtime-
   or override-sized arrays and binding arrays are refused; an array type holds
-  at most 1024 elements (nested arrays multiplied), loops nest at most four
-  deep, a function has at most 8192 expressions, and there are at most 64
-  functions. Names starting with `_`, `lm_`, `Lm` or `gl_`, and the GLSL shell's
-  own names, are the wrapper's. The author's text is parsed with nothing after
+  at most 1024 elements (nested arrays multiplied), any type at most 16 KB
+  (structs included) and a function's locals at most 16 KB; statements nest at
+  most 32 deep (each `else if` counts) and loops at most four; a function has
+  at most 8192 expressions, and there are at most 64 functions, 512 types, 256
+  constants and 8192 constant expressions. The IR is inspected before it is
+  validated, and the two outputs together are at most 1 MB. Names starting
+  with `_`, `lm_`, `Lm` or `gl_`, the GLSL shell's own names (for functions,
+  constants and structs; struct members follow the prefix rule), and the
+  builtins the wrapper names (`textureSampleLevel`, `clamp`, `f32`… declared
+  as a function, struct, alias or constant would shadow them inside `src`) are
+  the wrapper's; a wrapper function that ends up calling anything but the
+  wrapper's own is refused as well. The author's text is parsed with nothing after
   it, so an unclosed declaration or comment cannot reach into the wrapper's
   entry points. An endless loop is not decidable statically: it is left to the
   GPU process's watchdog, and a lost device is handled as ADR 0174 describes.
 - **The frame through `src` only.** An author function may read the globals
   `p` and `ctx` and call `src`, `hash` and `noise`; any other wrapper global
   (the input texture, its sampler, the filter uniforms, the params block) or
-  wrapper function is refused. `src(uv)` clamps its read inside Pixi's input
+  wrapper function is refused, as are texture builtins and texture or sampler
+  arguments in the author's functions. `src(uv)` clamps its read inside Pixi's input
   clamp, so a filter never reads another pooled texture.
 - **No author text reaches Pixi.** WebGPU gets WGSL re-emitted from the
   checked IR, so comments and text `naga` ignores cannot steer Pixi's source

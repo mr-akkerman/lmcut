@@ -11,7 +11,7 @@ export interface FilterDiagnostic { message: string; line: number; column: numbe
 
 export type FilterCompileResult =
   | { ok: true; hash: string; wgsl: string; glsl: string }
-  | { ok: false; hash: string; errors: FilterDiagnostic[] }
+  | { ok: false; hash: string; errors: FilterDiagnostic[]; retry?: true }
 
 export interface FilterCompilerNative { compileFilter(source: string, paramsJson: string): Promise<string> }
 
@@ -23,19 +23,17 @@ export function filterSourceHash(source: string, decls: readonly FilterParamDecl
   return createHash('sha256').update(JSON.stringify([source, decls.map((d) => [d.key, d.kind])])).digest('hex')
 }
 
-/** Answers the compiler gives for a load, not for the source: never cached. */
-const TRANSIENT = [/too many filters are compiling/, /took longer than/, /could not start/]
-
 export function createFilterCompiler(load: () => FilterCompilerNative = () => createRequire(import.meta.url)('@lmcut/core') as FilterCompilerNative) {
   const cache = new Map<string, Promise<FilterCompileResult>>()
   let native: FilterCompilerNative | null = null
   const run = async (hash: string, source: string, decls: readonly FilterParamDecl[]): Promise<FilterCompileResult> => {
     native ??= load()
     const raw = JSON.parse(await native.compileFilter(source, JSON.stringify(decls))) as {
-      ok: boolean; wgsl?: string; glsl?: string; errors?: FilterDiagnostic[]
+      ok: boolean; wgsl?: string; glsl?: string; errors?: FilterDiagnostic[]; retry?: boolean
     }
     if (raw.ok && typeof raw.wgsl === 'string' && typeof raw.glsl === 'string') return { ok: true, hash, wgsl: raw.wgsl, glsl: raw.glsl }
-    return { ok: false, hash, errors: raw.errors?.length ? raw.errors : [{ message: 'the filter did not compile', line: 0, column: 0 }] }
+    const errors = raw.errors?.length ? raw.errors : [{ message: 'the filter did not compile', line: 0, column: 0 }]
+    return raw.retry ? { ok: false, hash, errors, retry: true } : { ok: false, hash, errors }
   }
   return {
     /** Compiles `source` with its param declarations; the same pair answers
@@ -49,11 +47,15 @@ export function createFilterCompiler(load: () => FilterCompilerNative = () => cr
         cache.set(hash, hit)
         return hit
       }
-      const pending = run(hash, source, decls).then((r) => {
-        if (!r.ok && r.errors.some((e) => TRANSIENT.some((t) => t.test(e.message)))) cache.delete(hash)
+      // Only this compile's own entry leaves: a newer one for the same hash
+      // may have taken its place after it was evicted.
+      const forget = () => { if (cache.get(hash) === pending) cache.delete(hash) }
+      const pending: Promise<FilterCompileResult> = run(hash, source, decls).then((r) => {
+        // A busy compiler is about this moment, not the source.
+        if (!r.ok && r.retry) forget()
         return r
       }, (e: unknown) => {
-        cache.delete(hash)
+        forget()
         throw e
       })
       cache.set(hash, pending)
