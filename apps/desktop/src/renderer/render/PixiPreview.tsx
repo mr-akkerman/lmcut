@@ -191,6 +191,9 @@ function sameHostBox(a: HostBox, b: HostBox): boolean {
   );
 }
 
+/** Renderer rebuilds after device losses no custom filter explains. */
+const MAX_UNEXPLAINED_REBUILDS = 3;
+
 export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPreview(
   { previewDecodableOf, visible = true, exportSuspended = false },
   ref,
@@ -243,6 +246,7 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
   // the custom filters that frame drew, and says which (ADR 0174).
   const [rendererEpoch, setRendererEpoch] = useState(0);
   const [lostFilters, setLostFilters] = useState<string[]>([]);
+  const unexplainedLossesRef = useRef(0);
   // On-screen media the Compositor can't decode with any engine — fed ONLY
   // by `Compositor.onUnsupported` (membership-change snapshots, never
   // per-frame; see that field's contract). This component must NEVER clear
@@ -347,6 +351,12 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
         const off = disableDrawnCustomFilters();
         console.warn(`[preview] GPU device lost (${why}); rebuilding the renderer${off.length ? ` without filters ${off.map((f) => f.name).join(", ")}` : ""}`);
         if (off.length) setLostFilters((cur) => [...new Set([...cur, ...off.map((f) => f.name)])]);
+        // A loss no custom filter explains is rebuilt a few times, never in
+        // an endless loop: a driver failing on its own stays failed.
+        if (!off.length && ++unexplainedLossesRef.current > MAX_UNEXPLAINED_REBUILDS) {
+          console.warn("[preview] GPU device lost again with no custom filter drawn; not rebuilding the renderer");
+          return;
+        }
         setRendererEpoch((n) => n + 1);
       };
       device?.lost.then((info) => { if (info.reason !== "destroyed") onLost(info.message || "device lost"); }, () => { });

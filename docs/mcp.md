@@ -801,16 +801,22 @@ revision: 1, params, stored_params, meta, written_by }`. `update_filter
 fields sent as a new `revision` (a new source or params compiles first, the
 stored half of the pair filling the other); every layer using it redraws, and
 effect values under keys the new params no longer declare stay but are
-ignored. `delete_filter { filter_id, force? }` refuses while an effect or a
-look step uses it, naming them; `force` removes those too. Each is one undo
+ignored; an update whose stored half changed while it compiled is refused,
+to be sent again. `delete_filter { filter_id, force? }` refuses while an effect
+or a look step uses it, naming them; `force` removes those too and answers
+`removed_effects: [{ layer_id, effect_id }]` and `removed_from_looks`. A
+project holds at most 64 filters, and a received project's filters are held
+to the same bounds when it opens. Each is one undo
 step. `add_effect { kind: "custom.<filter_id>" }` refuses a filter the project
 does not hold, and its params are the filter's stored keys.
 `preview_filter { source_wgsl, params?, values?, layer_id, filter_id?, t_us?,
 compare?, width?, sheet? }` draws a draft on a visual layer through the export
 path, as `render_frames` does, writing nothing: with `filter_id` the draft
-stands in for that filter (on the layer's own effect of it when there is one),
-else it is appended to the layer's chain with `values`; without `t_us` it
-samples a root layer's span; `compare` pairs each time without and with it.
+stands in for that filter, drawn as the layer's own effect of it when there
+is one (an enabled one first, switched on for the try), else it is appended to
+the layer's chain; `values` are set over that effect's own; `t_us` takes at
+most 12 times, and without it a root layer's span is sampled; `compare` pairs
+each time without and with it.
 Refused while an export runs. Export refuses a filter that is missing or does
 not compile (`filter-invalid` in the audit), never drawing a frame without it.
 

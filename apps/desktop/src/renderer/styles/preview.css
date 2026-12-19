@@ -170,6 +170,29 @@
   backdrop-filter: blur(4px);
 }
 
+.preview-lost-filters {
+  position: absolute;
+  left: calc(12 * var(--ui-px));
+  right: calc(12 * var(--ui-px));
+  bottom: calc(12 * var(--ui-px));
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(8 * var(--ui-px)) calc(12 * var(--ui-px));
+  border-radius: var(--radius-card);
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid color-mix(in srgb, var(--destructive) 40%, transparent);
+  color: var(--foreground);
+  font-size: var(--font-size-caption);
+  backdrop-filter: blur(4px);
+}
+
+.preview-lost-filters > span {
+  flex: 1;
+  min-width: 0;
+}
+
 .preview-loading {
   display: flex;
   flex-direction: column;

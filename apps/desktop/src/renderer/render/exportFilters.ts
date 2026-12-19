@@ -35,7 +35,7 @@ export async function compiledExportFilters(
 ): Promise<Record<string, CompiledFilterView>> {
   const out: Record<string, CompiledFilterView> = {};
   for (const id of collectCustomFilterIds(summary)) {
-    const view = summary.filters?.[id];
+    const view = summary.filters && Object.hasOwn(summary.filters, id) ? summary.filters[id] : undefined;
     if (!view) throw new Error(filterUnavailableMessage(id, "the project holds no such filter"));
     const answer = Object.hasOwn(overrides, id) ? overrides[id]! : await fetch(id);
     if (!answer) throw new Error(filterUnavailableMessage(view.name, "the project holds no such filter"));
@@ -57,23 +57,26 @@ export interface DraftFilter {
   /// The effect the draft is drawn as; appended to the layer when the layer
   /// has none by this id (a filter tried for the first time).
   effect_id: string;
-  /// The appended effect's static values by stored key; unset keys default.
+  /// Static values by stored key: an appended effect's (unset keys default),
+  /// or set over the layer's own effect's for the try.
   values?: Record<string, number>;
 }
 
 /// The summary with the draft in it: its filter view replaces (or adds)
-/// `filters[filter_id]`, and its effect is appended to the layer unless the
-/// layer already has it.
+/// `filters[filter_id]`, and its effect is appended to the layer, or the
+/// layer's own effect by that id is switched on with the values over it.
 export function withDraftFilter(summary: ProjectSummary, draft: DraftFilter): ProjectSummary {
   const view: FilterView = { name: draft.name, revision: 0, key: draft.compiled.key, params: draft.params };
   const effect: EffectView = {
     id: draft.effect_id, kind: CUSTOM_KIND_PREFIX + draft.filter_id, enabled: true,
     params: Object.fromEntries(Object.entries(draft.values ?? {}).map(([k, v]) => [k, { mode: "Static", value: v }])),
   } as EffectView;
-  const addTo = (layer: LayerSummary): LayerSummary =>
-    layer.id !== draft.layer_id || (layer.effects ?? []).some((e) => e.id === draft.effect_id)
-      ? layer
-      : { ...layer, effects: [...(layer.effects ?? []), effect] };
+  const addTo = (layer: LayerSummary): LayerSummary => {
+    if (layer.id !== draft.layer_id) return layer;
+    const effects = layer.effects ?? [];
+    if (!effects.some((e) => e.id === draft.effect_id)) return { ...layer, effects: [...effects, effect] };
+    return { ...layer, effects: effects.map((e) => (e.id === draft.effect_id ? { ...e, enabled: true, params: { ...e.params, ...effect.params } } : e)) };
+  };
   const compositions = Object.fromEntries(Object.entries(summary.compositions).map(([id, c]) => [id, {
     ...c, tracks: c.tracks.map((t) => ({ ...t, layers: t.layers.map(addTo) })),
   }]));

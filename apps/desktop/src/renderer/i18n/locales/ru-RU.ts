@@ -2389,6 +2389,7 @@ const ruRU: RussianResources<Resources> = {
       desc: "Затемняет или осветляет края кадра",
       params: { amount: "Величина", midpoint: "Середина", roundness: "Округлость", feather: "Растушёвка" },
     },
+    custom: { name: "Свой фильтр" },
     film_grain: {
       name: "Плёночное зерно",
       desc: "Живое фотографическое зерно, одинаковое при каждом экспорте",

@@ -11,20 +11,23 @@ import {
 } from "../../../../shared/filters/contract";
 import type { EffectDescriptor, EffectFrameContext } from "../effectRegistry";
 import { CustomFilter } from "./CustomFilter";
+import { frameIndexRound } from "../../../frames";
 
 /** A loader's answer: the programs, or why there are none. */
 export type CompiledFilterAnswer = CompiledFilterView | { key: string; errors: Array<{ message: string }> } | null;
 
 type Entry =
   | { key: string; view: FilterView; state: "loading" }
-  | { key: string; view: FilterView; state: "ready"; descriptor: EffectDescriptor }
+  | { key: string; view: FilterView; state: "ready"; descriptor: EffectDescriptor; compiled: CompiledFilterView }
   | { key: string; view: FilterView; state: "failed"; reason: string };
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<(filterId: string) => void>();
 let loader: ((filterId: string) => Promise<CompiledFilterAnswer>) | null = defaultLoader();
-/** Filters the preview stopped drawing after a lost device, for this session. */
-const lost = new Set<string>();
+/** Filters the preview stopped drawing after a lost device, by the version
+ *  key they were drawn at: a new version of the filter draws again. */
+const lost = new Map<string, string>();
+const isLost = (id: string) => { const k = lost.get(id); return k !== undefined && entries.get(id)?.key === k; };
 /** Filters drawn by the frame being composited and the one before it. */
 let drawnNow = new Set<string>();
 let drawnBefore = new Set<string>();
@@ -66,7 +69,7 @@ function load(id: string, view: FilterView): Promise<void> {
     if (!answer) settle({ key: view.key, view, state: "failed", reason: "the project holds no such filter" });
     else if (answer.key !== view.key) settle({ key: view.key, view, state: "failed", reason: "the filter changed while it compiled" });
     else if ("errors" in answer) settle({ key: view.key, view, state: "failed", reason: answer.errors[0]?.message ?? "it does not compile" });
-    else settle({ key: view.key, view, state: "ready", descriptor: describe(id, view, answer) });
+    else settle({ key: view.key, view, state: "ready", descriptor: describe(id, view, answer), compiled: answer });
   }, (e: unknown) => settle({ key: view.key, view, state: "failed", reason: e instanceof Error ? e.message : String(e) }));
 }
 
@@ -77,6 +80,15 @@ export function syncCustomFilters(filters: Readonly<Record<string, FilterView>> 
   for (const id of [...entries.keys()]) if (!Object.hasOwn(next, id)) entries.delete(id);
   for (const [id, view] of Object.entries(next)) {
     const cur = entries.get(id);
+    // The same programs with other params or name (a new default, a range):
+    // the descriptor is rebuilt from the programs already here.
+    if (cur?.state === "ready" && cur.key === view.key) {
+      if (JSON.stringify([cur.view.name, cur.view.params]) !== JSON.stringify([view.name, view.params])) {
+        entries.set(id, { ...cur, view, descriptor: describe(id, view, cur.compiled) });
+        notify(id);
+      }
+      continue;
+    }
     if (cur && cur.key === view.key && !(cur.state === "failed" && cur.reason === "the filter changed while it compiled")) continue;
     void load(id, view);
   }
@@ -87,7 +99,7 @@ export function syncCustomFilters(filters: Readonly<Record<string, FilterView>> 
 export async function ensureCustomFilters(filters: Readonly<Record<string, FilterView>>, ids: readonly string[]): Promise<Array<{ id: string; reason: string }>> {
   const pending: Promise<void>[] = [];
   for (const id of ids) {
-    const view = filters[id];
+    const view = Object.hasOwn(filters, id) ? filters[id] : undefined;
     if (!view) continue;
     const cur = entries.get(id);
     if (!cur || cur.key !== view.key) pending.push(load(id, view));
@@ -96,7 +108,7 @@ export async function ensureCustomFilters(filters: Readonly<Record<string, Filte
   const out: Array<{ id: string; reason: string }> = [];
   for (const id of ids) {
     const e = entries.get(id);
-    if (!filters[id]) out.push({ id, reason: "the project holds no such filter" });
+    if (!Object.hasOwn(filters, id)) out.push({ id, reason: "the project holds no such filter" });
     else if (!e || e.state === "loading") out.push({ id, reason: "it did not load" });
     else if (e.state === "failed") out.push({ id, reason: e.reason });
   }
@@ -107,7 +119,7 @@ export async function ensureCustomFilters(filters: Readonly<Record<string, Filte
  *  programs load, when they failed, or after a lost device disabled it. */
 export function customDescriptor(kind: string): EffectDescriptor | null {
   const id = customFilterId(kind);
-  if (id === null || lost.has(id)) return null;
+  if (id === null || isLost(id)) return null;
   const e = entries.get(id);
   return e?.state === "ready" ? e.descriptor : null;
 }
@@ -117,13 +129,16 @@ export function customDescriptor(kind: string): EffectDescriptor | null {
 export function customFilterProblem(kind: string): string | null {
   const id = customFilterId(kind);
   if (id === null) return null;
-  if (lost.has(id)) return "disabled after the GPU device was lost";
+  if (isLost(id)) return "disabled after the GPU device was lost";
   const e = entries.get(id);
   return e?.state === "failed" ? e.reason : null;
 }
 
-/** Marks the start of a composited frame (`Compositor.compositeFrame`). */
+/** Marks the start of a composited frame (`Compositor.compositeFrame`).
+ *  A frame that drew no custom filter (a held scene, an early return) keeps
+ *  the last ones, which the ticker may still be drawing. */
 export function beginCustomFilterFrame(): void {
+  if (drawnNow.size === 0) return;
   drawnBefore = drawnNow;
   drawnNow = new Set();
 }
@@ -132,7 +147,7 @@ export function beginCustomFilterFrame(): void {
  *  for the rest of the session, and answers them with their names. */
 export function disableDrawnCustomFilters(): Array<{ id: string; name: string }> {
   const ids = [...new Set([...drawnBefore, ...drawnNow])];
-  for (const id of ids) lost.add(id);
+  for (const id of ids) { const k = entries.get(id)?.key; if (k !== undefined) lost.set(id, k); }
   drawnNow = new Set();
   drawnBefore = new Set();
   for (const id of ids) notify(id);
@@ -173,7 +188,7 @@ function describe(id: string, view: FilterView, compiled: CompiledFilterView): E
       const clock = ctx.clock;
       const tUs = clock ? clock.tUs : ctx.tInLayerUs;
       // The composition clock, so preview and export draw the same frame.
-      const frame = clock ? Math.floor((clock.tUs * clock.fpsNum) / (clock.fpsDen * 1_000_000) + 1e-6) : 0;
+      const frame = clock ? frameIndexRound(clock.tUs, clock.fpsNum, clock.fpsDen) : 0;
       packFilterUniforms(decls, (k) => own?.get(k) ?? specs[k]?.default ?? 0, {
         time_s: tUs / 1_000_000, frame, seed: filterSeed(ctx.effectId), width: 0, height: 0,
       }, packed);

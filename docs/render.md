@@ -394,9 +394,12 @@ conformance pass. Only 4K export could justify it; measure
 `worker/exportWorker.ts` receives a `start` request (`worker/protocol.ts`):
 an `OffscreenCanvas`, an `ExportProjectSnapshot`, `[startUs, endUs)`, the
 encoder config or native sink `pixFmt`, bit depth, the native-decode media
-set, `allowHwExportDecode`, the font bytes and the parsed LUT tables. It
+set, `allowHwExportDecode`, the font bytes, the parsed LUT tables and the
+compiled programs of the project filters it draws (`customFilters`, read on
+the main thread first, `exportFilters.ts`). It
 mounts a `Compositor` in export mode on the **root** composition, installs the
-fonts, makes every LUT a texture, awaits `preloadImages()`, and walks the output grid with the exact rational fps
+fonts, makes every LUT a texture, refuses if a filter's programs are missing,
+awaits `preloadImages()`, and walks the output grid with the exact rational fps
 (`worker/frameGrid.ts`) so trims and 29.97-style rates neither drift nor
 over-count. Motif frames arrive as bounded
 `motif:frame` packets from the renderer and are credited back after use.
@@ -541,6 +544,26 @@ one whose item is unavailable fails the export before audio is mixed, one
 that cannot be read fails it before the Worker starts, and the Worker makes all of them textures
 before its first frame. The pool card of a LUT is a swatch graded through the
 table on the CPU (`lutSwatch`).
+
+### Custom filters
+
+A `custom.<filter_id>` effect (ADR 0174) draws with the compiled programs of
+that project filter, from `effects/filters/customFilters.ts`. The summary
+names each filter's version (`FilterView.key`, a hash of its source and param
+declarations); in preview the loader is main's compile of the open project's
+filter (`filter:compiled`), checked against that key, and the Compositor
+repaints when it lands. Until then, or when it does not compile, the effect
+passes through. A new version reloads; new defaults or a new name on the
+same programs rebuild the descriptor without a compile. `ctx.time_s` and
+`ctx.frame` come from the root composition's clock (`frameIndexRound` on its
+fps), `ctx.seed` from the effect id, `ctx.resolution` is the filter's input
+frame, written by `CustomFilter.apply`. A GPU device or WebGL context lost
+while drawing disables the versions of the filters the last drawn frames
+held, names them in a notice and rebuilds the renderer (a loss no filter
+explains is rebuilt at most three times). Export reads the programs on the
+main thread before any wait (`compiledExportFilters`) and hands them to the
+Worker; a missing, changed or failing filter stops it there, and the Worker
+checks the device before and after each frame and before finishing.
 
 ## Preview canvas
 

@@ -72,7 +72,7 @@ function richProject(): Project {
   }
   root.tracks.push({ ...structuredClone(root.tracks.at(-1)!), id: '00000000-0000-0000-0000-0000000000a7', label: null, layers: [adjustment] })
   const meta = { summary: 'Warm teal', use_for: ['dusk'], avoid_for: ['skin close-ups'], tags: ['warm'], mood: ['calm'], content: ['exterior'], pairs_with: [], strength_hint: 'mix 60–80', created_at: '2026-01-01T00:00:00Z' }
-  p.filters['warm-split'] = {
+  p.filters[WARM] = {
     name: 'Warm split', category: 'color', source_wgsl: 'fn shade(c: vec4f, uv: vec2f) -> vec4f { return c; }',
     params: { amount: { kind: 'number', default: 50, range: [0, 100] }, tint: { kind: 'color3', default: [1, 0.8, 0.6], range: [0, 1] } },
     meta, revision: 1,
@@ -80,6 +80,9 @@ function richProject(): Project {
   p.looks['dusk'] = { name: 'Dusk', effects: [{ kind: 'exposure', enabled: true, params: { stops: k(-0.3) } }], meta: { ...meta, source_request: 'make it feel like dusk' } }
   return p
 }
+
+/** The warm split filter's id: filters are keyed by uuid. */
+const WARM = '00000000-0000-4000-8000-0000000000f1'
 
 describe('schema 6 shapes', () => {
   it('validate, save and reopen byte-identically', () => {
@@ -139,8 +142,8 @@ describe('schema 6 shapes', () => {
     const root = deep
     for (let i = 0; i < 200; i++) { const next = {}; deep.n = next; deep = next }
     const deepFilter = richProject()
-    ;(deepFilter.filters['warm-split']!.meta as unknown as Record<string, unknown>).extra = root
-    expect(() => parseProjectJson(serializeProjectToJson(deepFilter))).toThrow(/filters\[warm-split\] nests too deep/)
+    ;(deepFilter.filters[WARM]!.meta as unknown as Record<string, unknown>).extra = root
+    expect(() => parseProjectJson(serializeProjectToJson(deepFilter))).toThrow(`filters[${WARM}] nests too deep`)
     const nameless = richProject()
     delete (nameless.looks.dusk as unknown as Record<string, unknown>).name
     expect(() => parseProjectJson(serializeProjectToJson(nameless))).toThrow(/looks\[dusk\]\.name/)
@@ -148,7 +151,7 @@ describe('schema 6 shapes', () => {
     ;(badTrack.looks.dusk!.effects[0]!.params as Record<string, unknown>).stops = { mode: 'Static', value: 'NaN' }
     expect(() => parseProjectJson(serializeProjectToJson(badTrack))).toThrow(/params\.stops needs a finite number/)
     const bigSource = richProject()
-    bigSource.filters['warm-split']!.source_wgsl = 'x'.repeat(64 * 1024 + 1)
+    bigSource.filters[WARM]!.source_wgsl = 'x'.repeat(64 * 1024 + 1)
     expect(() => parseProjectJson(serializeProjectToJson(bigSource))).toThrow(/at most 64 KB/)
   })
 
@@ -249,5 +252,24 @@ describe('schema 6 shapes', () => {
     expect(effects.find((e) => e.kind === 'exposure')!.mask).toEqual({ shape: 'ellipse' })
     const adj = comp.tracks.flatMap((t) => t.layers).find((l) => l.params.kind === 'Adjustment')!
     expect(Object.keys((layerEnvelope(adj, comp).effects as Array<Record<string, unknown>>)[0]!)).toEqual(['effect_id', 'kind'])
+  })
+})
+
+describe('a received filter is held to the MCP bounds', () => {
+  const withFilter = (patch: (f: Record<string, unknown>) => void, id = WARM) => {
+    const p = richProject()
+    const f = structuredClone(p.filters[WARM]!) as unknown as Record<string, unknown>
+    delete p.filters[WARM]
+    patch(f)
+    ;(p.filters as Record<string, unknown>)[id] = f
+    return () => parseProjectJson(serializeProjectToJson(p))
+  }
+  it('refuses a non-uuid id, a param without a range, a NaN range, a bidi mark in the name and an unbounded meta', () => {
+    expect(withFilter(() => {}, 'warm-split')).toThrow(/uuid/)
+    expect(withFilter((f) => { (f.params as Record<string, unknown>).amount = { kind: 'number', default: 1 } })).toThrow(/range/)
+    expect(withFilter((f) => { (f.params as Record<string, unknown>).amount = null })).toThrow(/params\.amount/)
+    expect(withFilter((f) => { f.name = 'a‮b' })).toThrow(/direction mark/)
+    expect(withFilter((f) => { (f.meta as Record<string, unknown>).summary = 'x'.repeat(301) })).toThrow(/at most 300/)
+    expect(withFilter((f) => { (f.meta as Record<string, unknown>).owner = 'app' })).toThrow(/unknown field 'owner'/)
   })
 })

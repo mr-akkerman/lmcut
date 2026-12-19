@@ -2660,6 +2660,7 @@ const enUS = {
       desc: "Darken or lighten the frame's edges",
       params: { amount: "Amount", midpoint: "Midpoint", roundness: "Roundness", feather: "Feather" },
     },
+    custom: { name: "Custom filter" },
     film_grain: {
       name: "Film grain",
       desc: "Animated photographic grain, the same on every export",

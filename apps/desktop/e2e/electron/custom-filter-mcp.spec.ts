@@ -39,7 +39,7 @@ test('a custom filter is checked, previewed, created, applied and exported over 
       return [d[0]!, d[1]!, d[2]!]
     })), b64s)
 
-    await call('create_project', { parent_folder: tmpDir('lmcut-custom-filter-'), name: 'Custom filter', width: 640, height: 360, fps_num: 30, fps_den: 1 })
+    await call('create_project', { parent_folder: tmpDir('lmcut-custom-filter-'), name: 'Custom filter', width: 640, height: 360, fps: { num: 30, den: 1 } })
     await waitForHook(page, 'exportTimeline')
     const trackResource = await client.readResource({ uri: 'project://tracks' })
     const trackId = JSON.parse((trackResource.contents[0] as { text: string }).text)[0].track_id as string

@@ -49,6 +49,7 @@ import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/
 import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectPatch } from './mutations/effects'
 import { applyCreateFilter, applyDeleteFilter, applyUpdateFilter, filterUses } from './mutations/filters'
 import { customFilterId } from '../../shared/filters/contract'
+import { FILTERS_MAX } from './schema6Shapes'
 import { applyAddTransition, applyRemoveTransition, applyUpdateTransition, type TransitionBounce } from './mutations/transitions'
 import { videoClipParams, audioParams, imageOverlayParams, mediaExtent, applySeparateAudio, mediaItemTemplate,
   applySetMediaDerivatives, applySetMediaWorkspacePaths, applySetMediaHash, applySetMediaRotation, referencingLayers, assetReferences,
@@ -2128,6 +2129,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         // before this call (create_filter / update_filter route hybrid).
         case 'create_filter': {
           const p = mcpDef('create_filter').parseDedicated!(a) as Omit<CustomFilter, 'revision'>
+          if (Object.keys(current().filters).length >= FILTERS_MAX) throw new McpArgError(`a project holds at most ${FILTERS_MAX} filters — delete_filter one it no longer uses`, 'source_wgsl')
           const id = idGen()
           commit(HISTORY_SUMMARY.filterCreate, [], { kind: 'Coarse' }, (d) => applyCreateFilter(d, id, { ...p, meta: { ...p.meta, created_at: clock() } }))
           return { ok: true, result: toolRecord(filterRecord(current(), id)!) }
@@ -2149,11 +2151,15 @@ export function createActor(opts: ActorOptions): ActorHandle {
           const used = uses.effects.length + uses.looks.length > 0
           if (used && !p.force) {
             const layers = [...new Set(uses.effects.map((u) => u.layer))]
-            throw new McpArgError(`filter '${p.filter_id}' is in use: ${uses.effects.length} effect(s) on layer(s) ${layers.join(', ')}${uses.looks.length ? `, look(s) ${uses.looks.join(', ')}` : ''} — remove them, or delete_filter { force: true } to remove them with it`, 'filter_id')
+            const where = [
+              ...(uses.effects.length ? [`${uses.effects.length} effect(s) on layer(s) ${layers.join(', ')}`] : []),
+              ...(uses.looks.length ? [`look(s) ${uses.looks.join(', ')}`] : []),
+            ].join(' and ')
+            throw new McpArgError(`filter '${p.filter_id}' is in use by ${where} — remove them, or delete_filter { force: true } to remove them with it`, 'filter_id')
           }
           const hosts = [...new Set(uses.effects.map((u) => u.layer))]
           commit(HISTORY_SUMMARY.filterDelete, hosts.map((l) => ({ kind: 'Layer' as const, id: l })), { kind: 'Coarse' }, (d) => applyDeleteFilter(d, p.filter_id, used))
-          return { ok: true, result: toolRecord({ filter_id: p.filter_id, deleted: true, removed_effects: uses.effects, removed_from_looks: uses.looks }) }
+          return { ok: true, result: toolRecord({ filter_id: p.filter_id, deleted: true, removed_effects: uses.effects.map((u) => ({ layer_id: u.layer, effect_id: u.effect })), removed_from_looks: uses.looks }) }
         }
         case 'add_layers': {
           const p = mcpDef('add_layers').parseDedicated!(a) as { composition_id: Uuid | null; layers: AddLayerSpec[] }

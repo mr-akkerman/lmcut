@@ -51,7 +51,7 @@ import type { ActorHandle, ChangeEvent } from '../state/actor.js'
 import { mergeMcpCatalog, mergeMcpResources } from './mcpCatalog.js'
 import { MCP_TOOL_DEFS, MCP_TOOLS, McpArgError, mcpDef, type McpErrorCode, type McpToolErrorJson, type ToolAnnotations } from '../state/mcp-commands.js'
 import { NO_PROJECT_OPEN_MESSAGE, noProjectOpenResult, toolErrorResult, thrownToToolError, UnknownToolError } from './toolResult.js'
-import { sharedFilterCompiler } from '../filters/compileFilter.js'
+import { sharedFilterCompiler, type FilterCompileResult } from '../filters/compileFilter.js'
 import { parseFilterParams, parseFilterSource } from '../filters/filterDefinition.js'
 import { filterParamDecls, filterStoredSpecs, filterVersionKey, type FilterParamDecl } from '../../shared/filters/contract.js'
 import type { FilterParamDef } from '../state/model.js'
@@ -720,10 +720,25 @@ async function dispatchTool(
       if (name === 'create_filter' || name === 'update_filter') {
         const a = mcpDef(name).parseDedicated!(args) as { filter_id?: string; source_wgsl?: string; params?: Record<string, FilterParamDef> }
         if (a.source_wgsl !== undefined || a.params !== undefined) {
-          const stored = a.filter_id !== undefined ? tsHost.actor.snapshot().filters[a.filter_id] : undefined
+          const filters = tsHost.actor.snapshot().filters
+          const stored = a.filter_id !== undefined && Object.hasOwn(filters, a.filter_id) ? filters[a.filter_id] : undefined
           if (a.filter_id !== undefined && !stored) throw new McpArgError(`unknown filter '${a.filter_id}' — effects://catalog lists the project's filters`, 'filter_id')
+          // What the compile is checked against: this project, and for an
+          // update the stored half of the pair. A write after the compile
+          // lands only if both are still as they were.
+          const stillCurrent = captureImportSession(tsHost.hybridDeps)
+          const version = stored ? filterVersionKey(stored.source_wgsl, stored.params) : null
           const refused = await filterCompileRefusal(a.source_wgsl ?? stored!.source_wgsl, a.params ?? stored!.params)
           if (refused) return refused
+          const changed = () => new ExportJobError('project_changed', `${name}: the project was closed or replaced while the source compiled; nothing was written`)
+          try { stillCurrent() } catch { throw changed() }
+          if (tsHost.openedProject?.() === null || tsHost.projectOperationPending?.()) throw changed()
+          tsHost.exportJobs?.assertWritable()
+          if (a.filter_id !== undefined) {
+            const now = tsHost.actor.snapshot().filters
+            const cur = Object.hasOwn(now, a.filter_id) ? now[a.filter_id]! : null
+            if (!cur || filterVersionKey(cur.source_wgsl, cur.params) !== version) throw new McpArgError(`filter '${a.filter_id}' changed while this revision compiled — read effects://catalog and send it again`, 'filter_id')
+          }
         }
         const r = tsHost.actor.mcpCall(name, JSON.stringify(args), client)
         if (!r.ok) return toolErrorResult(historyLockedRefusal(r.error, tsHost))
@@ -1114,7 +1129,11 @@ function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: st
  *  line and column; null when it compiles. */
 async function filterCompileRefusal(source: string, params: Record<string, { kind: FilterParamDecl['kind'] }>): Promise<ServerResult | null> {
   const r = await sharedFilterCompiler().compile(source, filterParamDecls(params))
-  if (r.ok) return null
+  return r.ok ? null : compileRefusal(r)
+}
+
+/** The tool error for a compile that failed. */
+function compileRefusal(r: Extract<FilterCompileResult, { ok: false }>): ServerResult {
   const where = (e: { line: number; column: number }) => (e.line > 0 ? `line ${e.line}:${e.column}: ` : '')
   const message = `source_wgsl does not compile: ${r.errors.slice(0, 5).map((e) => where(e) + e.message).join('; ')}${r.retry ? ' (the compiler was busy: try again)' : ''}`
   return toolErrorResult({ code: 'invalid_params', message, data: { error: r.retry ? 'FilterCompilerBusy' : 'FilterCompileError', errors: r.errors } })
@@ -1164,20 +1183,23 @@ async function previewFilter(backend: Backend, getTsHost: () => TsActorHost | nu
   if (args.t_us === undefined && hit.comp.id !== snap.root_id) throw new ExportJobError('invalid_params', `layer ${hit.layer.id} is inside a Group: pass t_us (root timeline times)`)
   const decls = filterParamDecls(params)
   const compiled = await sharedFilterCompiler().compile(source, decls)
-  if (!compiled.ok) return (await filterCompileRefusal(source, params))!
+  if (!compiled.ok) return compileRefusal(compiled)
   // With filter_id the draft stands in for that filter, drawn as the layer's
   // own effect of it when there is one; else it is appended to the chain.
   const kind = filterId !== null ? `custom.${filterId}` : null
-  const own = kind !== null ? hit.layer.effects.find((e) => e.kind === kind) : undefined
+  // The layer's own effect of that filter, an enabled one first: the draft
+  // draws as it (switched on for the try), with `values` over its own.
+  const owned = kind !== null ? hit.layer.effects.filter((e) => e.kind === kind) : []
+  const own = owned.find((e) => e.enabled) ?? owned[0]
   const effectId = own?.id ?? DRAFT_EFFECT_ID
-  const samples = await timelineSamples(backend, getTsHost, tsHost, args.t_us, args.t_us === undefined ? [hit.layer.id] : undefined, compare ? 12 : 24)
+  const samples = await timelineSamples(backend, getTsHost, tsHost, args.t_us, args.t_us === undefined ? [hit.layer.id] : undefined, 12)
   const r = await jobs.renderStills({
     times_us: samples.map((s) => s.t_us), width: width as number, sheet,
     ...(compare ? { compare_effect_ids: [effectId] } : {}),
     draft_filter: {
       filter_id: filterId ?? DRAFT_FILTER_ID, name: filterId !== null ? snap.filters[filterId]!.name : 'draft', params,
       compiled: { key: filterVersionKey(source, params), wgsl: compiled.wgsl, glsl: compiled.glsl },
-      layer_id: hit.layer.id, effect_id: effectId, ...(own ? {} : { values }),
+      layer_id: hit.layer.id, effect_id: effectId, values,
     },
   })
   const near = (t: number) => samples.reduce((best, s) => (Math.abs(s.t_us - t) < Math.abs(best.t_us - t) ? s : best), samples[0]!)
@@ -1186,7 +1208,7 @@ async function previewFilter(backend: Backend, getTsHost: () => TsActorHost | nu
   const images = r.sheet ? [{ type: 'image', data: b64(r.sheet.jpeg), mimeType: 'image/jpeg' }] : r.frames.map((f) => ({ type: 'image', data: b64(f.jpeg!), mimeType: 'image/jpeg' }))
   const record = {
     compiled: true, layer_id: hit.layer.id, ...(filterId !== null ? { filter_id: filterId } : {}),
-    ...(own ? { values: 'the layer\'s own effect values' } : { values }), frames,
+    values, ...(own ? { effect_id: own.id } : {}), frames,
     ...(r.sheet ? { sheet: { width: r.sheet.width, height: r.sheet.height, columns: Math.min(compare ? 2 : 4, frames.length) } } : {}),
   }
   return { content: [...images, { type: 'text', text: JSON.stringify(record) }] } as unknown as ServerResult

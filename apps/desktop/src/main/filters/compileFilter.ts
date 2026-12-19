@@ -16,7 +16,11 @@ export type FilterCompileResult =
 export interface FilterCompilerNative { compileFilter(source: string, paramsJson: string): Promise<string> }
 
 /** Compiled filters kept: a project's filters and an agent's recent drafts. */
-export const FILTER_CACHE_MAX = 64
+export const FILTER_CACHE_MAX = 80
+/** Compiles one compiler runs at once: the native core's own bound
+ *  (`native/src/filters.rs`), so callers wait for a slot instead of being
+ *  told it is busy. */
+export const FILTER_COMPILE_SLOTS = 4
 
 /** The cache key of a source and its declarations. */
 export function filterSourceHash(source: string, decls: readonly FilterParamDecl[]): string {
@@ -28,9 +32,19 @@ export function createFilterCompiler(load: () => FilterCompilerNative = () => cr
   // The settled answers of the cached compiles, for a synchronous reader.
   const settled = new Map<string, FilterCompileResult>()
   let native: FilterCompilerNative | null = null
+  let running = 0
+  const waiting: Array<() => void> = []
+  const slot = async (): Promise<() => void> => {
+    if (running >= FILTER_COMPILE_SLOTS) await new Promise<void>((resolve) => waiting.push(resolve))
+    running++
+    return () => { running--; waiting.shift()?.() }
+  }
   const run = async (hash: string, source: string, decls: readonly FilterParamDecl[]): Promise<FilterCompileResult> => {
     native ??= load()
-    const raw = JSON.parse(await native.compileFilter(source, JSON.stringify(decls))) as {
+    const release = await slot()
+    let text: string
+    try { text = await native.compileFilter(source, JSON.stringify(decls)) } finally { release() }
+    const raw = JSON.parse(text) as {
       ok: boolean; wgsl?: string; glsl?: string; errors?: FilterDiagnostic[]; retry?: boolean
     }
     if (raw.ok && typeof raw.wgsl === 'string' && typeof raw.glsl === 'string') return { ok: true, hash, wgsl: raw.wgsl, glsl: raw.glsl }
@@ -100,6 +114,12 @@ export async function compiledProjectFilter(
   const f = p && Object.hasOwn(p.filters, id) ? p.filters[id]! : null
   if (!f) return null
   const key = filterVersionKey(f.source_wgsl, f.params)
-  const r = await compiler.compile(f.source_wgsl, filterParamDecls(f.params))
+  // Busy is about the moment (another compiler in the process holds the
+  // native slots), not the source: asked again a few times.
+  let r = await compiler.compile(f.source_wgsl, filterParamDecls(f.params))
+  for (let i = 0; i < 5 && !r.ok && r.retry; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 200 * (i + 1)))
+    r = await compiler.compile(f.source_wgsl, filterParamDecls(f.params))
+  }
   return r.ok ? { key, wgsl: r.wgsl, glsl: r.glsl } : { key, errors: r.errors }
 }

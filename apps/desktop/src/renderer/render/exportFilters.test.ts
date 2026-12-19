@@ -52,6 +52,16 @@ describe("exportFilters", () => {
     expect(out.draft).toEqual(draft.compiled);
   });
 
+  it("switches the layer's own effect on for the try, with the values over its own", () => {
+    const p = project();
+    const clip = p.compositions.inner!.tracks[0]!.layers[0]!;
+    (clip.effects![0] as { enabled: boolean }).enabled = false;
+    const draft: DraftFilter = { filter_id: A, name: "Warm", params: {}, compiled: programs("knew"), layer_id: "clip", effect_id: `fx-${A}`, values: { amount: 0.25 } };
+    const e = withDraftFilter(p, draft).compositions.inner!.tracks[0]!.layers[0]!.effects![0]!;
+    expect(e.enabled).toBe(true);
+    expect(e.params.amount).toEqual({ mode: "Static", value: 0.25 });
+  });
+
   it("lets a draft stand in for a project filter on its own effect", async () => {
     const draft: DraftFilter = { filter_id: A, name: "Warm", params: {}, compiled: programs("knew"), layer_id: "clip", effect_id: `fx-${A}` };
     const withDraft = withDraftFilter(project(), draft);

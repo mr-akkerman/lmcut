@@ -181,7 +181,14 @@ effect reads that cannot be read (file missing, changed or no longer a valid
 `.cube`) stops the export before any audio is mixed or frame drawn, naming
 the LUT and saying to relink it or remove the effect (a still render with
 effects off reads no table); `check_composition` reports the same case as
-`lut-unavailable`. Anything else gets the generic hint.
+`lut-unavailable`. A project filter an enabled `custom.<filter_id>` effect
+draws that is missing, changed while the export started, or does not compile
+stops it at the same point, naming the filter and saying to fix it with
+`update_filter` or remove the effect (`filter-invalid` in the audit). A GPU
+device or WebGL context lost while drawing fails the export ("the GPU device
+was lost"), checked before and after each frame and before finishing, so no
+file is written without the frames it held (ADR 0174). Anything else gets the
+generic hint.
 
 ## Export jobs (UI and MCP)
 

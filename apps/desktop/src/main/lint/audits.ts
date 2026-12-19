@@ -7,7 +7,7 @@
 // cleared when another project opens.
 
 import { filterParamDecls, filterVersionKey } from '../../shared/filters/contract'
-import type { FilterCompiler } from '../filters/compileFilter'
+import type { FilterCompileResult, FilterCompiler } from '../filters/compileFilter'
 import type { Project } from '../state/model'
 import type { MotifLookup, TasteView } from '../taste/view'
 import { checkComposition, compositionRevision, type CheckResult, type Finding } from './checkComposition'
@@ -52,17 +52,26 @@ export class AuditStore {
   async prepare(p: Project): Promise<void> {
     const compiler = this.filters
     if (!compiler) return
-    await Promise.all(Object.values(p.filters ?? {}).map((f) => compiler.compile(f.source_wgsl, filterParamDecls(f.params)).catch(() => undefined)))
+    // Kept here, not read back from the compiler's cache, which may evict.
+    const answers = new Map<string, FilterCompileResult>()
+    await Promise.all(Object.values(p.filters ?? {}).map(async (f) => {
+      const key = filterVersionKey(f.source_wgsl, f.params)
+      const r = await compiler.compile(f.source_wgsl, filterParamDecls(f.params)).catch(() => undefined)
+      if (r && !(!r.ok && r.retry)) answers.set(key, r)
+    }))
+    this.compiled = answers
   }
+
+  private compiled = new Map<string, FilterCompileResult>()
 
   private filterProblem(p: Project): ((id: string) => string | null | undefined) | undefined {
     const compiler = this.filters
     if (!compiler) return undefined
     return (id) => {
-      const f = p.filters[id]
+      const f = Object.hasOwn(p.filters, id) ? p.filters[id]! : null
       if (!f) return undefined
-      const r = compiler.peek(f.source_wgsl, filterParamDecls(f.params))
-      if (!r) return undefined
+      const r = this.compiled.get(filterVersionKey(f.source_wgsl, f.params)) ?? compiler.peek(f.source_wgsl, filterParamDecls(f.params))
+      if (!r || (!r.ok && r.retry)) return undefined
       return r.ok ? null : `it does not compile (${r.errors[0]?.line ? `line ${r.errors[0].line}:${r.errors[0].column}: ` : ''}${r.errors[0]?.message ?? 'unknown error'})`
     }
   }

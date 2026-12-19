@@ -3,7 +3,7 @@
 // addon compiling a filter and refusing a sandbox escape with its line.
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
-import { createFilterCompiler, FILTER_CACHE_MAX, type FilterCompilerNative } from './compileFilter'
+import { compiledProjectFilter, createFilterCompiler, FILTER_CACHE_MAX, FILTER_COMPILE_SLOTS, type FilterCompilerNative } from './compileFilter'
 
 const TINT = 'fn shade(color: vec4f, uv: vec2f) -> vec4f {\n  return vec4f(mix(color.rgb, p.tint, p.amount), color.a);\n}\n'
 const decls = [{ key: 'amount', kind: 'number' as const }, { key: 'tint', kind: 'color3' as const }]
@@ -15,6 +15,27 @@ function fake(answer: (src: string) => object) {
 }
 
 describe('createFilterCompiler', () => {
+  it('runs at most its slots at once and queues the rest instead of answering busy', async () => {
+    let running = 0, peak = 0
+    const native: FilterCompilerNative = { compileFilter: async () => {
+      running++; peak = Math.max(peak, running)
+      await new Promise((r) => setTimeout(r, 5))
+      running--
+      return JSON.stringify({ ok: true, wgsl: 'W', glsl: 'G' })
+    } }
+    const compiler = createFilterCompiler(() => native)
+    const all = await Promise.all(Array.from({ length: 10 }, (_, i) => compiler.compile(`fn f${i}() {}`, [])))
+    expect(all.every((r) => r.ok)).toBe(true)
+    expect(peak).toBe(FILTER_COMPILE_SLOTS)
+  })
+
+  it('asks again when another compiler holds the native slots', async () => {
+    let busy = 2
+    const { compiler } = fake(() => (busy-- > 0 ? { ok: false, retry: true, errors: [{ message: 'busy', line: 0, column: 0 }] } : { ok: true, wgsl: 'W', glsl: 'G' }))
+    const r = await compiledProjectFilter({ filters: { a: { source_wgsl: TINT, params: {} } } }, 'a', compiler)
+    expect(r).toMatchObject({ wgsl: 'W', glsl: 'G' })
+  })
+
   it('compiles a source once and answers repeats from the cache', async () => {
     const { calls, compiler } = fake(() => ({ ok: true, wgsl: 'W', glsl: 'G', errors: [] }))
     const [a, b] = await Promise.all([compiler.compile(TINT, decls), compiler.compile(TINT, decls)])

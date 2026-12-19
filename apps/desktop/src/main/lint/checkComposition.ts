@@ -372,7 +372,7 @@ export function checkComposition(project: Project, compositionId: string, taste:
   }
 
   for (const [id, bad] of filtersBad) {
-    const name = project.filters[id]?.name ?? id
+    const name = Object.hasOwn(project.filters, id) ? project.filters[id]!.name : id
     add('filter-invalid', bad.xs, `filter "${name}" cannot be drawn: ${bad.why}, so export refuses`,
       Object.hasOwn(project.filters, id) ? `fix its source with update_filter (preview_filter shows the errors), or delete its effect` : 'delete the effect, or create_filter again and point a new effect at it')
   }

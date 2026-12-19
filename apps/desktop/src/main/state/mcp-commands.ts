@@ -625,7 +625,7 @@ export const CUSTOM_KIND_PATTERN = /^custom\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}
  *  tool writes the param. A kind or key no catalog knows passes untouched. */
 export function checkEffectParamValues(kind: string, key: string, values: readonly unknown[], field: string, filters?: FilterSpecSource): void {
   const specs = effectParamSpecs(kind, filters)
-  if (specs === null || !(key in specs)) return
+  if (specs === null || !Object.hasOwn(specs, key)) return
   const [lo, hi] = specs[key].range
   for (const value of values) {
     if (typeof value === 'number' && (value < lo || value > hi)) throw new McpArgError(`${field} ${value} is outside '${kind}'.${key}'s range [${lo}, ${hi}] — effects://catalog lists every param's range`, field)
@@ -641,7 +641,7 @@ export function checkEffectPatchAgainst(kind: string, patch: EffectPatch, field 
   const specs = effectParamSpecs(kind, filters)
   if (specs === null) return
   for (const [k, track] of Object.entries(patch.params)) {
-    if (!(k in specs)) throw new McpArgError(`invalid ${field}: '${k}' is not a param of effect kind '${kind}' — its params are ${Object.keys(specs).join(', ')}`, field)
+    if (!Object.hasOwn(specs, k)) throw new McpArgError(`invalid ${field}: '${k}' is not a param of effect kind '${kind}' — its params are ${Object.keys(specs).join(', ')}`, field)
     if (track === null) continue
     const [lo, hi] = specs[k].range
     const values = track.mode === 'Static' ? [track.value] : track.value.map((kf) => kf.value)

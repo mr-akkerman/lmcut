@@ -38,10 +38,11 @@ function list(v: unknown, field: string, required: boolean): string[] {
 }
 
 /** `meta` as an agent writes it: `summary` and `use_for` required, every
- *  string bounded. `created_at` is the app's, kept from `keep` on an update. */
-export function parseFilterMeta(v: unknown, now: () => Date, keep?: FilterMeta): FilterMeta {
+ *  string bounded. `created_at` is the app's, kept from `keep` on an update;
+ *  `stored` reads a project file's meta, whose `created_at` is its own. */
+export function parseFilterMeta(v: unknown, now: () => Date, keep?: FilterMeta, stored = false): FilterMeta {
   if (!isObj(v)) throw new McpArgError('meta must be an object { summary, use_for, avoid_for?, tags?, mood?, content?, pairs_with?, strength_hint?, source_request? }', 'meta')
-  const allowed = new Set<string>(['summary', 'strength_hint', 'source_request', ...META_LISTS])
+  const allowed = new Set<string>(['summary', 'strength_hint', 'source_request', ...META_LISTS, ...(stored ? ['created_at'] : [])])
   for (const k of Object.keys(v)) if (!allowed.has(k)) throw new McpArgError(`meta: unknown field '${k}'${k === 'created_at' ? ' — the app sets it' : ''}`, `meta.${k}`)
   const out: FilterMeta = {
     summary: text(v.summary, 'meta.summary', META_SUMMARY_MAX, true)!,
@@ -52,7 +53,7 @@ export function parseFilterMeta(v: unknown, now: () => Date, keep?: FilterMeta):
     content: list(v.content, 'meta.content', false),
     pairs_with: list(v.pairs_with, 'meta.pairs_with', false),
     strength_hint: text(v.strength_hint, 'meta.strength_hint', META_ITEM_MAX, false) ?? '',
-    created_at: keep?.created_at ?? now().toISOString(),
+    created_at: stored ? text(v.created_at, 'meta.created_at', META_ITEM_MAX, true)! : keep?.created_at ?? now().toISOString(),
   }
   const request = text(v.source_request, 'meta.source_request', META_TEXT_MAX, false)
   if (request !== undefined) out.source_request = request

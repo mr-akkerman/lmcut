@@ -1,5 +1,5 @@
 import { listen } from "@/bridge/events";
-import { withDraftFilter, type DraftFilter } from "../render/exportFilters";
+import { compiledExportFilters, withDraftFilter, type DraftFilter } from "../render/exportFilters";
 import { remove, writeFile } from "@/bridge/fs";
 import { convertFileSrc } from "@/bridge/ipc";
 import { getAudioEffect } from "../../shared/audioEffects/catalog";
@@ -78,6 +78,7 @@ import { rootCompositionOf, useProjectStore } from "../state/projectStore";
 
 import type { TFunction } from 'i18next';
 import { unavailableExportLut } from "../render/exportLuts";
+import type { CompiledFilterView } from "../../shared/filters/contract";
 import { EXPORT_AUDIO_MIX_MIB, type ExportResourceBlock } from "../../shared/export-resources";
 import type { ExportRun } from '../../shared/exportJob';
 /// The status-bar detail for an exception out of a readiness gate. A proxy or
@@ -399,6 +400,9 @@ export function createExportRunner(deps: {
     // Idle preview decoders retain leases. Yield before preparation/encoder
     // admission, and stay suspended through finish, cancellation and mux.
     let restorePreview: (() => void) | undefined;
+    // The programs of the project filters the picture draws, read before any
+    // wait, mix or sink (ADR 0174) and handed to the export as they were read.
+    let preparedFilters: Record<string, CompiledFilterView> | undefined;
     try {
       restorePreview = previewRef.current?.suspendForExport("export");
       const cap = await capability();
@@ -438,6 +442,13 @@ export function createExportRunner(deps: {
           const goneLut = unavailableExportLut(drawn);
           if (goneLut !== null) {
             setExportState({ kind: "error", detail: t("export_dialog.lut_unavailable", { name: goneLut }) });
+            return;
+          }
+          // So does a project filter that is missing or does not compile.
+          try {
+            preparedFilters = await compiledExportFilters(drawn);
+          } catch (e) {
+            setExportState({ kind: "error", detail: e instanceof Error ? e.message : String(e) });
             return;
           }
         }
@@ -876,6 +887,7 @@ export function createExportRunner(deps: {
           ...(nativeSink && sinkTarget ? { nativeSinkPixFmt: sinkTarget.pixFmt } : {}),
           ...(decodeRouting ? { decodeRouting } : {}),
           burnCaptions: settings.burnCaptions,
+          ...(preparedFilters ? { customFilters: preparedFilters } : {}),
         });
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

@@ -4,6 +4,8 @@
 // malformed file before a walker trips on it, and bound the nesting of the
 // maps the native side re-parses (serde_json stops at 128 levels).
 import { MASK_TRACKS } from './mutations/animated'
+import { canonicalString } from './canonical'
+import { parseFilterCategory, parseFilterMeta, parseFilterName, parseFilterParams } from '../filters/filterDefinition'
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -14,6 +16,8 @@ export const LIBRARY_RECORD_MAX_DEPTH = 24
 export const FILTER_SOURCE_MAX_BYTES = 64 * 1024
 /** A custom filter's parameter cap (ADR 0174). */
 export const FILTER_PARAMS_MAX = 24
+/** The most filters a project holds: each compiles when the project opens. */
+export const FILTERS_MAX = 64
 
 /** Why `track` is not an `Animated<number>`, or null. Keyframe records are
  *  `refuseRetiredKeyframeShape`'s; this checks the envelope and the values. */
@@ -69,16 +73,28 @@ const metaProblem = (meta: unknown): string | null => (isObj(meta) ? null : 'met
  *  with a name, a source within its cap, at most 24 params and a meta. The
  *  source itself is the compiler's to judge. */
 export function filtersProblem(filters: Record<string, unknown>): string | null {
+  if (Object.keys(filters).length > FILTERS_MAX) return `a project holds at most ${FILTERS_MAX} filters`
   for (const [id, f] of Object.entries(filters)) {
     const at = `filters[${id}]`
+    if (!UUID.test(id)) return `${at}: a filter id is a uuid`
     if (!isObj(f)) return `${at} must be an object`
     if (nestsDeeperThan(f, LIBRARY_RECORD_MAX_DEPTH)) return `${at} nests too deep`
-    if (typeof f.name !== 'string') return `${at}.name must be a string`
     if (typeof f.source_wgsl !== 'string' || Buffer.byteLength(f.source_wgsl, 'utf8') > FILTER_SOURCE_MAX_BYTES) return `${at}.source_wgsl must be a string of at most 64 KB`
     if (!isObj(f.params) || Object.keys(f.params).length > FILTER_PARAMS_MAX) return `${at}.params must be an object of at most ${FILTER_PARAMS_MAX} entries`
-    if (!Number.isInteger(f.revision)) return `${at}.revision must be an integer`
-    const m = metaProblem(f.meta)
-    if (m) return `${at}.${m}`
+    if (!Number.isInteger(f.revision) || (f.revision as number) < 1) return `${at}.revision must be a positive integer`
+    // The same bounds MCP holds a definition to (filterDefinition.ts): a
+    // received file is no more trusted than an agent.
+    try {
+      parseFilterName(f.name)
+      if (typeof f.category !== 'string') return `${at}.category must be a string`
+      parseFilterCategory(f.category)
+      // Parsed in place: the stored record is what the parser would answer.
+      const params = parseFilterParams(f.params)
+      if (canonicalString(params) !== canonicalString(f.params)) return `${at}.params holds a field or value its kind does not take`
+      parseFilterMeta(f.meta, () => new Date(0), undefined, true)
+    } catch (e) {
+      return `${at}: ${e instanceof Error ? e.message : String(e)}`
+    }
   }
   return null
 }
