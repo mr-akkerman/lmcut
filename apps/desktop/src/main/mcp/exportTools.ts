@@ -74,7 +74,7 @@ export const EXPORT_TOOL_DEFS = [
     compare: { ...schema({ layer_id: { type: 'string', minLength: 1, description: 'Layer to compare.' }, without: { oneOf: [{ type: 'string', enum: ['effects'] }, { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 }], description: 'Off in "before": "effects" or effect ids.' } }, ['layer_id', 'without']), description: 'Before | after; alone samples a root layer; ≤ 12 times.' },
     rect: RECT,
   }), true, true),
-  definition('analyze_look', 'Measure a look (luma, clipping, zone RGB, white_balance fix, saturation, contrast, palette, noise, sharpness) from one of: t_us or layer_ids (frames as render_frames draws them, refused as it refuses), or media_id (a source frame or still). Several add summary. Pictures: render_frames; cuts, audio: analyze_clip.', schema({
+  definition('analyze_look', 'Measure a look (luma, clipping, zone RGB, white_balance fix, saturation, contrast, palette, noise, sharpness) from one of: t_us or layer_ids (frames as render_frames draws them, refused as it refuses), or media_id (a source frame or still). Several add summary. Pictures: render_frames; cuts: analyze_clip.', schema({
     t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: 24, description: 'Timeline times in µs.' },
     layer_ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 12, description: 'Root layers to sample.' },
     media_id: { type: 'string', minLength: 1, description: 'Pool item.' },

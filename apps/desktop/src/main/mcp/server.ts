@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, unknownExportArguments } from "./exportTools";
 import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { describeFault } from "./faultText";
@@ -1099,7 +1100,11 @@ export type JpegDecoder = (bytes: Uint8Array | { path: string }) => Promise<Rgba
 const ANALYZE_MAX_PIXELS = 1920 * 1920
 const decodeJpeg: JpegDecoder = async (input) => {
   const { nativeImage } = await import('electron')
-  let img = 'path' in input ? nativeImage.createFromPath(input.path) : nativeImage.createFromBuffer(Buffer.from(input.buffer, input.byteOffset, input.byteLength))
+  // Bytes, never `createFromPath`: that one reads `name@2x.png` as a HiDPI
+  // representation (DIP size, a bitmap twice as wide) and loads a `@2x`
+  // sibling no pool check covered.
+  const bytes = 'path' in input ? await readFile(input.path) : Buffer.from(input.buffer, input.byteOffset, input.byteLength)
+  let img = nativeImage.createFromBuffer(bytes)
   if (img.isEmpty()) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
   let { width, height } = img.getSize()
   if (!(width > 0 && height > 0)) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
@@ -1109,7 +1114,7 @@ const decodeJpeg: JpegDecoder = async (input) => {
     ;({ width, height } = img.getSize())
   }
   const bgra = img.toBitmap()
-  if (bgra.length < width * height * 4) throw new ExportJobError('render_failed', 'a frame decoded short for analysis')
+  if (bgra.length !== width * height * 4) throw new ExportJobError('render_failed', 'a frame decoded to an unexpected size for analysis')
   const data = new Uint8Array(width * height * 4)
   for (let i = 0; i < data.length; i += 4) { data[i] = bgra[i + 2]!; data[i + 1] = bgra[i + 1]!; data[i + 2] = bgra[i]!; data[i + 3] = bgra[i + 3]! }
   return { width, height, data }

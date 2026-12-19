@@ -220,8 +220,10 @@ export function createExportRunner(deps: {
     signal: AbortSignal, onWaiting: (labels: string[]) => void,
   ): Promise<{ ok: true; decodeRouting: ExportDecodeRouting } | { ok: false; detail: string | null }> {
     const store = useProjectStore.getState();
+    // The media `proj` names: a stills request draws a snapshot the store may trail.
+    const projMedia = new Map(proj.media.map((m) => [m.id, m]));
     const referencedMedia = [...referencedVideoMediaIds(proj, startUs, endUs)]
-      .map((id) => store.mediaById.get(id))
+      .map((id) => projMedia.get(id) ?? store.mediaById.get(id))
       .filter((m): m is MediaSummary => !!m);
     // Native decode converts relay frames in GL ingest passes: without WebGL
     // it is as unusable as a missing component, so `auto` keeps every source
@@ -316,6 +318,7 @@ export function createExportRunner(deps: {
       if (!gate.ok) throw new Error(gate.detail ?? "render cancelled");
       const out: Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[]; variant?: "before" | "after" }> = [];
       const compared = request.compare_effect_ids ? new Set(request.compare_effect_ids) : null;
+      const summaryMedia = new Map(summary.media.map((m) => [m.id, m]));
       const passes: Array<{ variant?: "before" | "after"; disabled?: ReadonlySet<string> }> = compared
         ? [{ variant: "before", disabled: compared }, { variant: "after" }]
         : [{}];
@@ -323,7 +326,7 @@ export function createExportRunner(deps: {
         if (signal.aborted) throw new Error("render cancelled");
         const range = { startUs: t, endUs: t + frameUs };
         const plans = await prepareExportResourcePlans({
-          summary, media: useProjectStore.getState().mediaById, routing: gate.decodeRouting, ...range,
+          summary, media: summaryMedia, routing: gate.decodeRouting, ...range,
           bitDepth: 8, nativeEncoder: false, outputWidth: comp.width, outputHeight: comp.height, signal,
         });
         const reservation = await admitExportResources(plans, false, signal, () => { });

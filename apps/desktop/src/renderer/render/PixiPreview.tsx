@@ -1054,7 +1054,9 @@ async function handlePixiExport(
   }
   const result = await runExport({
     summary: withEffectsDisabled(opts.burnCaptions === false ? withoutCaptionTracks(summary) : summary, opts.disabledEffectIds ?? new Set()),
-    mediaById: store.mediaById,
+    // The media of the snapshot the caller read, so both match (a clip
+    // imported just before the call is in the summary but not yet the store).
+    mediaById: opts.summary ? new Map(opts.summary.media.map((m) => [m.id, m])) : store.mediaById,
     writeChunk: opts.writeChunk,
     finalizationToken: opts.finalizationToken,
     resourcePlan: opts.resourcePlan,
