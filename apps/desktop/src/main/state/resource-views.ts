@@ -1,3 +1,4 @@
+import { forEachEffectTrack } from './mutations/animated'
 import type { ServerResult } from '@modelcontextprotocol/sdk/types.js'
 import { pauseDbFromAmp } from '../../shared/pauseLevel'
 import type { ActorHandle } from './actor'
@@ -71,7 +72,7 @@ export function keyframedParams(layer: Layer): string[] {
     note('scale_x', t.scale_x); note('scale_y', t.scale_y); note('rotation_deg', t.rotation_deg); note('anchor_x', t.anchor_x); note('anchor_y', t.anchor_y)
   }
   note('opacity', p.opacity); note('color', p.color); note('gain_db', p.gain_db); note('pan', p.pan)
-  for (const e of layer.effects) for (const [k, track] of Object.entries(e.params)) note(`effects[${e.id}].params[${k}]`, track)
+  for (const e of layer.effects) forEachEffectTrack(e, (track, key) => note(`effects[${e.id}].${key}`, track))
   return out
 }
 
@@ -113,7 +114,9 @@ export function layerEnvelope(layer: Layer, c: Composition): Record<string, unkn
     enabled: layer.enabled, locked: layer.locked,
     link_id: c.links.find((g) => g.members.includes(layer.id))?.id ?? null,
     stitch_id: stitchIdOf(c, layer.id),
-    effects: layer.effects.map((e) => ({ effect_id: e.id, kind: e.kind })),
+    // `asset` and `mask` (schema 6) only when set, so the common envelope
+    // stays two keys per effect.
+    effects: layer.effects.map((e) => ({ effect_id: e.id, kind: e.kind, ...(e.asset ? { asset: e.asset } : {}), ...(e.mask ? { mask: e.mask } : {}) })),
     keyframed: keyframedParams(layer),
   }
 }
@@ -211,6 +214,7 @@ const MEDIA_SUBRESOURCES: Record<MediaItem['kind'], readonly string[]> = {
   Image: ['thumbnail'],
   Subtitle: [],
   Font: [],
+  Lut: [],
 }
 
 /** One pool item as `media://{id}` answers it: what it is, where it lies,

@@ -7,7 +7,7 @@ import { gridForLayerKind, snapOnGrid } from '../snap'
 import { CommandFailure } from '../errors'
 import { cloneLayer, hasSourceWindow, locateLayerIn, requireLayer } from './helpers'
 import { linkSiblingsExcluding, checkLinkLock } from './links'
-import { forEachAnimatedF64, forEachAnimatedRgba, retainKeyframes, shiftKeyframes, firstKeyframeValue, lastKeyframeValue, collapseToStatic } from './animated'
+import { forEachAnimatedF64, forEachAnimatedRgba, forEachEffectTrack, retainKeyframes, shiftKeyframes, firstKeyframeValue, lastKeyframeValue, collapseToStatic } from './animated'
 
 /** Partition one Animated<T> track for a split at the
  *  clip-local `splitOffset`. LEFT keeps t<=offset; RIGHT keeps t>offset, rebased
@@ -45,7 +45,7 @@ function splitSingleLayer(p: Project, idGen: IdGen, id: Uuid, atTUsRaw: number):
   const rightProgress='transform' in right.params && right.params.transform.position.mode==='Path'?right.params.transform.position.progress:null
   forEachAnimatedF64(right.params, (a) => { if(a===rightProgress || 'time_map' in original.params) shiftKeyframes(a,-splitOffset); else splitTrackHalf(a, splitOffset, true) })
   forEachAnimatedRgba(right.params, (a) => 'time_map' in original.params ? shiftKeyframes(a, -splitOffset) : splitTrackHalf(a, splitOffset, true))
-  for (const effect of right.effects) for (const track of Object.values(effect.params)) shiftKeyframes(track, -splitOffset)
+  for (const effect of right.effects) forEachEffectTrack(effect, (track) => shiftKeyframes(track, -splitOffset))
 
   // LEFT half — reuses original id, [original.t_start, atTUs].
   const left = cloneLayer(original)

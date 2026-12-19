@@ -426,7 +426,7 @@ export function applyParamsPatch(layer: Layer, patch: LayerParamsPatch): void {
  *  arithmetic only for absurd timestamps far beyond realistic use. */
 export function applyUpdateLayerParams(p: Project, id: Uuid, patch: LayerParamsPatch, catalog: MotifCatalog): void {
   const { comp: c, layer } = checkLayerEditable(p, id) // LayerNotFound / TrackLocked
-  if (layer.params.kind !== 'Color' && layer.params.kind !== 'Text') {
+  if (layer.params.kind !== 'Color' && layer.params.kind !== 'Text' && layer.params.kind !== 'Adjustment') {
     const pa = layer.params;
     if (pa.source_phase && 'src_in_us' in patch && patch.src_in_us !== undefined) pa.source_phase.in = { num: 0, den: 1 };
     if (pa.source_phase && 'src_out_us' in patch && patch.src_out_us !== undefined) pa.source_phase.out = { num: 0, den: 1 };
@@ -525,6 +525,8 @@ function f64Lens(layer: Layer, key: string): { set(v: Animated<number>): void } 
   }
   const p = layer.params
   if (p.kind === 'Color') return null
+  // An Adjustment layer animates its opacity and nothing else.
+  if (p.kind === 'Adjustment') return key === 'opacity' ? { set: (v) => { p.opacity = v } } : null
   if (p.kind === 'Audio') {
     if (key === 'gain_db') return { set: (v) => { p.gain_db = v } }
     if (key === 'pan') return { set: (v) => { p.pan = v } }
@@ -551,6 +553,7 @@ export function resolveAnimatedF64(layer: Layer, key: string): Animated<number> 
   }
   const p = layer.params
   if (p.kind === 'Color') return null
+  if (p.kind === 'Adjustment') return key === 'opacity' ? p.opacity : null
   if (p.kind === 'Audio') {
     if (key === 'gain_db') return p.gain_db
     if (key === 'pan') return p.pan

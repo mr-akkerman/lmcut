@@ -662,6 +662,8 @@ mod tests {
             media_pool: media.into_iter().map(|m| (m.id, m)).collect(),
             audio_roles: imbl::HashMap::new(),
             settings: ProjectSettings::default(),
+            filters: Default::default(),
+            looks: Default::default(),
         }
     }
 

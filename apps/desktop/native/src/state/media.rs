@@ -42,6 +42,9 @@ pub enum MediaKind {
     /// A `.ttf` / `.otf` font file a Text layer may name by family. Carries no
     /// picture or sound; its `metadata.font` is read from the file at import.
     Font,
+    /// A 3D colour lookup table (`.cube`) an effect reads through its `asset`
+    /// (schema 6, ADR 0175). No picture or sound of its own.
+    Lut,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

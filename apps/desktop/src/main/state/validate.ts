@@ -1,7 +1,7 @@
 import { enterClock, ROOT_CLOCK, type CompositionClock } from '../../renderer/render/compositionClock'
 import { layerRate, sourceIn, sourceOut, validateTimeFraction, keyTimeExact } from '../../renderer/layerTiming'
 import { approximateTime, exactTime, compareTime, ZERO_TIME } from '../../renderer/timeMapping'
-import { forEachAnimatedF64, forEachAnimatedRgba } from './mutations/animated'
+import { forEachAnimatedF64, forEachAnimatedRgba, forEachEffectTrack } from './mutations/animated'
 import { TimeMappingError } from '../../shared/timeMapping'
 import { cropProblem } from '../../shared/crop'
 import { graphicRoleProblem } from '../../shared/graphicRole'
@@ -407,7 +407,7 @@ function validateLayerParams(p: Project, layer: Layer): void {
   // leaving it is a ≤ half-frame offset on an interpolated value.
   const pa = layer.params
   try {
-    if (pa.kind !== 'Color' && pa.kind !== 'Text') {
+    if (pa.kind !== 'Color' && pa.kind !== 'Text' && pa.kind !== 'Adjustment') {
       layerRate(pa);
       if (pa.source_phase) { validateTimeFraction(pa.source_phase.in); validateTimeFraction(pa.source_phase.out); }
       if (pa.fade_phase) { validateTimeFraction(pa.fade_phase.in); validateTimeFraction(pa.fade_phase.out); }
@@ -429,7 +429,7 @@ function validateLayerParams(p: Project, layer: Layer): void {
       }
     };
     forEachAnimatedF64(pa, check); forEachAnimatedRgba(pa, check);
-    for (const effect of layer.effects) for (const track of Object.values(effect.params)) check(track);
+    for (const effect of layer.effects) forEachEffectTrack(effect, check);
   } catch (error) {
     if (error instanceof TimeMappingError) throw new CommandFailure({ error: 'InvalidArgument', field: 'timing', detail: error.code });
     throw error;
@@ -448,6 +448,13 @@ function validateLayerParams(p: Project, layer: Layer): void {
   }
   if ((pa.kind === 'VideoClip' || pa.kind === 'Audio' || pa.kind === 'ImageOverlay') && !(pa.media in p.media_pool))
     fail({ rule: 'MissingMedia', layer: layer.id, media: pa.media })
+  for (const effect of layer.effects) {
+    // An effect's file (a LUT) is a pool reference like a clip's media.
+    if (effect.asset != null && !Object.hasOwn(p.media_pool, effect.asset.media_id))
+      fail({ rule: 'MissingMedia', layer: layer.id, media: effect.asset.media_id })
+    if (effect.mask != null && effect.mask.shape !== 'rect' && effect.mask.shape !== 'ellipse')
+      throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `effect ${effect.id}: mask shape must be rect or ellipse` })
+  }
   // A CompositionRef's window has only the lower checks above and NO upper bound:
   // `src_out_us` past the referenced composition's `duration_us` is tolerated in
   // state and clamped at the gesture (ADR 0052 §6), or deleting a layer INSIDE a

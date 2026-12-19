@@ -57,6 +57,8 @@ export interface TextView {
   spoken_words: KaraokeWord[] | null
 }
 export interface ColorView { kind: 'Color'; color: Animated<Rgba>; width: number; height: number }
+/** An Adjustment layer (schema 6): its chain is its content. */
+export interface AdjustmentView { kind: 'Adjustment'; opacity: Animated<number> }
 export interface AudioView extends TimingFields {
   kind: 'Audio'; media_id: string; media_label: string; src_in_us: number; src_out_us: number
   gain_db: Animated<number>; pan: Animated<number>; fade_in_us: number; fade_out_us: number; mute: boolean; role: string
@@ -81,7 +83,7 @@ export interface CompositionRefView extends TimingFields {
   position?: PositionAnimation; path_progress?: Animated<number>; x: Animated<number>; y: Animated<number>; scale_x: Animated<number>; scale_y: Animated<number>; scale_linked: boolean; rotation_deg: Animated<number>; opacity: Animated<number>
   anchor_x: Animated<number>; anchor_y: Animated<number>
 }
-export type LayerParamsView = VideoClipView | ImageOverlayView | TextView | ColorView | AudioView | MotifView | CompositionRefView
+export type LayerParamsView = VideoClipView | ImageOverlayView | TextView | ColorView | AudioView | MotifView | CompositionRefView | AdjustmentView
 
 export function layerKind(params: LayerParams): string { return params.kind }
 
@@ -315,6 +317,8 @@ export function layerParamsView(params: LayerParams, pool: Record<Uuid, MediaIte
     }
     case 'Color':
       return { kind: 'Color', color: params.color, width: params.width, height: params.height }
+    case 'Adjustment':
+      return { kind: 'Adjustment', opacity: params.opacity }
     case 'Audio':
       return { ...timingView(params), kind: 'Audio', media_id: params.media, media_label: mediaLabelFor(params.media, pool),
         src_in_us: params.src_in_us, src_out_us: params.src_out_us, gain_db: params.gain_db, pan: params.pan,

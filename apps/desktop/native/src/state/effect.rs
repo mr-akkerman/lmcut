@@ -19,6 +19,13 @@ pub struct Effect {
     pub enabled: bool,
     #[serde(default)]
     pub params: BTreeMap<String, Animated<f64>>,
+    /// The file the effect reads (schema 6, ADR 0175). TS owns and checks it;
+    /// Rust round-trips it, written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<serde_json::Value>,
+    /// Where the effect applies (schema 6, ADR 0176). Opaque here like `asset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<serde_json::Value>,
 }
 
 fn default_true() -> bool {
@@ -45,6 +52,8 @@ mod tests {
             kind: "blur".into(),
             enabled: true,
             params,
+            asset: None,
+            mask: None,
         };
         let json = serde_json::to_string(&e).unwrap();
         let back: Effect = serde_json::from_str(&json).unwrap();

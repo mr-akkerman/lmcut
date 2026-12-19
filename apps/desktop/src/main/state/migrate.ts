@@ -296,6 +296,16 @@ export const STEPS: readonly MigrationStep[] = [{
       }
     }
   },
+}, {
+  from: 5,
+  apply(wire) {
+    // v6 is the filters generation (ADR 0174): the project gains empty
+    // `filters` and `looks` maps, appended after `settings`. Effect `asset`
+    // and `mask` and the Adjustment layer kind are new shapes no v5 file
+    // holds, so nothing else changes.
+    wire.filters = {}
+    wire.looks = {}
+  },
 }]
 
 export interface UpgradeOutcome {

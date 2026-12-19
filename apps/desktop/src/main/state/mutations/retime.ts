@@ -7,7 +7,7 @@ import { keyTimeExact, layerContentTiming, splitExact, writeKeyTime, writeLayerT
 import { gridForLayerKind, layerOverlapClass } from '../snap';
 import { eachLayer } from '../model';
 import { applyDurationAutofit, requireLayer, checkLayerEditable } from './helpers';
-import { forEachAnimatedF64, forEachAnimatedRgba } from './animated';
+import { forEachAnimatedF64, forEachAnimatedRgba, forEachEffectTrack } from './animated';
 import { CommandFailure } from '../errors';
 import { validate } from '../validate';
 
@@ -41,7 +41,7 @@ export function applyRetimeLayers(p: Project, ids: readonly string[], target: Re
       };
       forEachAnimatedF64(layer.params, scale);
       forEachAnimatedRgba(layer.params, scale);
-      for (const effect of layer.effects) for (const track of Object.values(effect.params)) scale(track);
+      for (const effect of layer.effects) forEachEffectTrack(effect, scale);
       if ('fade_in_us' in layer.params) {
         const pa = layer.params;
         const a = splitExact(multiplyTime(addTime(exactTime(pa.fade_in_us), pa.fade_phase?.in ?? ZERO_TIME), edit.animation_scale));

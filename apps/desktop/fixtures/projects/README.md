@@ -17,9 +17,14 @@ inputs and nested compositions are exercised by `migrate.clipMute.test.ts`.
 
 `v3.json` freezes the affine time-map generation. `v4.json` freezes the
 anchor-position generation: media Position is (320,180), the Group Position is
-(960,540), and Text is unchanged. `v5.json` is the current graphic-role
+(960,540), and Text is unchanged. `v5.json` freezes the graphic-role
 generation: v4 plus `graphic_role: null` at the end of the Text layer's params
-(the step appends it there on Text, Motif and ImageOverlay layers alike). The old synthetic media has no video metadata;
+(the step appends it there on Text, Motif and ImageOverlay layers alike).
+`v6.json` is the current filters generation: v5 plus empty `filters` and
+`looks` maps after `settings`. The schema-6 shapes no v5 file holds (effect
+`asset` and `mask`, the Adjustment layer, `Lut` media, filled maps) are built
+on top of it in `migrate.filters.test.ts` and in Rust's
+`schema_6_shapes_round_trip`. The old synthetic media has no video metadata;
 chain tests explicitly supply its 640×360 source extent as migration context.
 Production reads original metadata and refuses unknown source dimensions.
 Existing v1–v3 files remain byte-for-byte unchanged. Animated migration cases,

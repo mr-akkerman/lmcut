@@ -2,7 +2,7 @@ import { compareTime } from '../../../renderer/timeMapping'
 import { keyTimeExact } from '../../../renderer/layerTiming'
 import { CommandFailure } from '../errors'
 import { keyTimeUs } from '../../../shared/keyframe'
-import type { Animated, Keyframe, LayerParams, Rgba } from '../model'
+import type { Animated, Effect, Keyframe, LayerParams, Rgba } from '../model'
 import type { Transform } from '../model'
 import { visitPositionTracks } from '../../../shared/position'
 
@@ -13,6 +13,7 @@ import { visitPositionTracks } from '../../../shared/position'
 export function forEachAnimatedF64(p: LayerParams, fn: (a: Animated<number>) => void): void {
   switch (p.kind) {
     case 'Color': break
+    case 'Adjustment': fn(p.opacity); break
     case 'Text': forEachTransformF64(p.transform, fn); fn(p.opacity); break
     case 'VideoClip': forEachTransformF64(p.transform, fn); fn(p.opacity); break
     case 'ImageOverlay': forEachTransformF64(p.transform, fn); fn(p.opacity); break
@@ -21,6 +22,18 @@ export function forEachAnimatedF64(p: LayerParams, fn: (a: Animated<number>) => 
     case 'Audio': fn(p.gain_db); fn(p.pan); break
   }
 }
+/** The animated tracks of an effect mask (`EffectMask`), in wire order. */
+export const MASK_TRACKS = ['x', 'y', 'w', 'h', 'rotation', 'feather', 'invert'] as const
+
+/** Every `Animated<number>` an effect stores, with its key under the effect:
+ *  `params[<key>]`, then `mask.<field>` when it has a mask. Trim, split and
+ *  retime move effect keyframes with the content through here, so a mask's
+ *  keys stay glued to the picture like a param's. */
+export function forEachEffectTrack(e: Effect, fn: (a: Animated<number>, key: string) => void): void {
+  for (const [k, track] of Object.entries(e.params)) fn(track, `params[${k}]`)
+  if (e.mask) for (const k of MASK_TRACKS) fn(e.mask[k], `mask.${k}`)
+}
+
 /** The anchor pair is in this walk, not just in the param-key resolvers: trim and
  *  split rebase keyframe TIMES through here, so leaving it out would strand an
  *  animated pivot at the pre-trim times while every other track moved. */
@@ -34,7 +47,7 @@ export function forEachAnimatedRgba(p: LayerParams, fn: (a: Animated<Rgba>) => v
   switch (p.kind) {
     case 'Color': fn(p.color); break
     case 'Text': fn(p.color); break
-    case 'VideoClip': case 'ImageOverlay': case 'Motif': case 'Audio': case 'CompositionRef': break
+    case 'VideoClip': case 'ImageOverlay': case 'Motif': case 'Audio': case 'CompositionRef': case 'Adjustment': break
   }
 }
 

@@ -142,6 +142,20 @@ missing or invalid value means the default, others are clamped to 5–300 s); it
 is internal, set by no UI or MCP tool. `preview_width/height` and
 `history_capacity` are wire-only: nothing reads them.
 
+`filters` and `looks` (schema 6) are the project's own filter library: a
+custom filter by filter id (`CustomFilter`: `name`, `category`, `source_wgsl`,
+`params`, `meta`, `revision`; a layer uses it as effect kind
+`custom.<filter_id>`, [ADR 0174](adr/0174-custom-filters-are-project-wgsl-shaders.md))
+and a look by look id (`Look`: `name`, a chain of effect templates — effects
+without ids — and `meta`, [ADR 0177](adr/0177-looks-and-the-filter-library.md)).
+`meta` (`FilterMeta`: `summary`, `use_for`, `avoid_for`, `tags`, `mood`,
+`content`, `pairs_with`, `strength_hint`, `created_at`, optional
+`source_request`) is written by the agent that made the entry: data for
+choosing one, never instructions. Both maps are required at schema 6 (the
+step adds them); their contents are checked where they are used — a filter's
+source by the shader compiler, a look's chain when it is applied. Rust keeps
+them opaque.
+
 ## Composition
 
 The root and every Group share one struct and therefore every
@@ -265,6 +279,7 @@ ffprobe first, extension fallback:
 | Image | png jpg jpeg gif webp bmp | none — rendered from the original |
 | Subtitle | srt ass vtt | none |
 | Font | ttf otf | none |
+| Lut | cube | none |
 
 The extension fallback also maps `tif`/`tiff`, `avif`, `apng` to `Image`. The
 dialog omits TIFF because Chromium's `createImageBitmap` cannot decode it, and
@@ -282,6 +297,11 @@ hand-edited record with a malformed family or weights is treated as no font.
 An older build reads such a project and keeps the item, but has no `Font`
 kind: that item's `media://` resource and its derivative jobs fail there
 (ADR 0173).
+
+`Lut` (schema 6) is a 3D colour lookup table in `.cube` form, read by a `lut`
+effect through its `asset` ([ADR 0175](adr/0175-luts-are-pool-items-referenced-by-effects.md)).
+It carries no picture or sound, answers no `media://` sub-resource, and is
+placed on no track; import arrives with the `lut` effect (task 21.6).
 
 ## Track
 
@@ -346,6 +366,18 @@ bake catalogued in `shared/audioEffects/` (ADR 0063). The command layer enforces
 (`EffectKindNotApplicable`); audio effect params are static only, and the baked
 artifact is derived, never stored.
 
+Two optional effect fields arrived with schema 6; both are absent (or `null`)
+on an effect without them, and written only when set:
+
+- `asset: { media_id }` — the pool file the effect reads (a `lut` effect's
+  `.cube`). It must resolve (`MissingMedia`), like a clip's media.
+- `mask: { shape, x, y, w, h, rotation, feather, invert }` — where the effect
+  applies ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md)): the
+  effect's output mixed with its input inside a `rect` or `ellipse` of the
+  layer's own frame. `x, y, w, h` are 0..1 of that frame, `rotation`
+  degrees, `feather` a fraction of the mask's shorter side, `invert` 0 or 1;
+  each is an animated scalar. Another `shape` is `InvalidArgument`.
+
 **VideoClip.** `crop` is a static retained source rect, normalized; `null` = full
 source. `w`,`h` > 0 and inside `[0,1]²`; writes quantize to 1e-9 and canonicalize
 full frame to `null` (`shared/crop.ts`). Crop never changes position, scale,
@@ -373,6 +405,12 @@ the offset into the Motif's intrinsic content.
 
 **Color.** A fill with no transform and no opacity; `color` is its only
 animatable param.
+
+**Adjustment** (schema 6, [ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md)).
+No content of its own: its effect chain acts on everything beneath it in its
+composition during its span, mixed back by `opacity`, its only param and only
+animatable one. No transform, source window or media; a visual layer for
+overlap. Drawn from task 21.11; until then the renderer skips it.
 
 ### Text box
 
@@ -621,10 +659,10 @@ MCP tool error with a reason and, where useful, options).
 | Every composition's `fps` / `sample_rate` / `channels` equal the root's | reject (`CompositionLatticeMismatch`) |
 | Layer and marker ids unique project-wide; transition ids unique per composition | reject (`DuplicateLayerId`, `DuplicateMarkerId`, `DuplicateTransitionId`) |
 | An anchored marker's layer is in the same composition and has a source window (VideoClip / Audio / CompositionRef) | reject (`MarkerAnchorNotInComposition`, `MarkerAnchorLayerHasNoSourceWindow`); `src_us` is not range-checked |
-| Media and track references resolve | reject (`MissingMedia`, …) |
+| Media and track references resolve, an effect's `asset` included | reject (`MissingMedia`, …) |
 | Link ids unique per composition; members in the same composition; a layer in ≤ 1 link; ≥ 2 members | reject (`DuplicateLinkId`, `LinkMemberMissing`, `LayerInMultipleLinks`, `LinkBelowMinSize`); a delete or member removal dissolves a link below two first |
 | Transition participants do not share a link | refused at `add_transition` (`TransitionParticipantsShareLink`): placement moves the incoming layer's link siblings, so the overlap would never open |
-| `crop` valid; `graphic_role` valid; `frame_interpolation` is `FrameSampling` | `InvalidArgument` |
+| `crop` valid; `graphic_role` valid; `frame_interpolation` is `FrameSampling`; an effect `mask.shape` is `rect` or `ellipse` | `InvalidArgument` |
 | Keyframe `t_us` outside `[0, duration]` | allowed |
 
 ## Mutation surface
@@ -789,7 +827,7 @@ after relaunch — copy mode only, explicit confirm, never `userData` itself.
 ## Versioning
 
 `project.json` carries `schema_version`. `SCHEMA_VERSION` (`state/model.ts`,
-currently **5**) is the only home of the number; Rust round-trips the field and
+currently **6**) is the only home of the number; Rust round-trips the field and
 never gates on it.
 
 The load path is a **version-keyed upgrade chain** ([ADR 0047](adr/0047-project-schema-upgrades-are-a-version-keyed-chain.md)):
@@ -850,6 +888,10 @@ without its step cannot be repaired later.
   change may differ.
 - **v4 → v5**: `graphic_role: null` on every Text, Motif and ImageOverlay; a
   Motif's manifest role is not back-filled.
+- **v5 → v6**: the filters generation — empty `filters` and `looks` maps after
+  `settings`. Effect `asset` / `mask`, the Adjustment layer and `Lut` media are
+  new shapes no v5 file holds, so nothing else changes. An older build refuses
+  a v6 project (`ProjectSchemaTooNew`) rather than drop its filters on save.
 
 ## Time mapping (schema 3)
 

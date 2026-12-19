@@ -49,6 +49,14 @@ pub struct Project {
     #[serde(default)]
     pub audio_roles: imbl::HashMap<AudioRole, RoleMixSettings>,
     pub settings: ProjectSettings,
+    /// Custom filters and looks (schema 6, ADR 0174, 0177). **TS owns them**;
+    /// Rust round-trips them opaquely. Declared because serde drops what no
+    /// field names, and both sit outside the `compositions` subtree the
+    /// fixture round-trip compares.
+    #[serde(default)]
+    pub filters: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    pub looks: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Project {
@@ -76,6 +84,8 @@ impl Project {
             media_pool: imbl::HashMap::new(),
             audio_roles: imbl::HashMap::new(),
             settings: ProjectSettings::default(),
+            filters: Default::default(),
+            looks: Default::default(),
         }
     }
 

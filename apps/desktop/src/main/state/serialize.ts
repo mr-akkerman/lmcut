@@ -501,6 +501,12 @@ export function parseProject(json: unknown, opts: ParseProjectOptions = {}): Pro
   requireObject('media_pool')
   requireObject('audio_roles')
   requireObject('settings')
+  // Schema 6 (ADR 0174, 0177): the migration step adds both maps, so a file at
+  // this version without them is malformed, not old. Their contents are checked
+  // where they are used: a filter's source by the compiler, a look's chain when
+  // it is applied.
+  requireObject('filters')
+  requireObject('looks')
   // The composition container. REQUIRED, no default: a file without it is the
   // flat pre-container shape and must fail here, loudly, rather than open as an
   // empty project (spec § Cut-over). `id === key`, fps and the lattice are

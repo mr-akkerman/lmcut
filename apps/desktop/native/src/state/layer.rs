@@ -66,6 +66,15 @@ pub enum LayerParams {
     Audio(AudioParams),
     Color(ColorParams),
     CompositionRef(CompositionRefParams),
+    /// Schema 6 (ADR 0176): its effect chain acts on the layers beneath it.
+    Adjustment(AdjustmentParams),
+}
+
+/// An Adjustment layer: no content of its own, only `opacity` (the mix of its
+/// chain's output back over what is beneath it). TS draws it; Rust stores it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AdjustmentParams {
+    pub opacity: Animated<f64>,
 }
 
 /// A Group layer: a media-bearing layer whose source is a composition
@@ -312,6 +321,7 @@ pub(crate) fn for_each_animated_f64(
             visit_transform_f64(&mut p.transform, &mut f);
             f(&mut p.opacity);
         }
+        LayerParams::Adjustment(p) => f(&mut p.opacity),
     }
 }
 
@@ -344,7 +354,8 @@ pub(crate) fn for_each_animated_rgba(
         | LayerParams::ImageOverlay(_)
         | LayerParams::Motif(_)
         | LayerParams::Audio(_)
-        | LayerParams::CompositionRef(_) => {}
+        | LayerParams::CompositionRef(_)
+        | LayerParams::Adjustment(_) => {}
     }
 }
 
@@ -366,6 +377,7 @@ pub(crate) fn resolve_animated_f64<'a>(
         },
         LayerParams::Color(_) => None,
         LayerParams::CompositionRef(p) => transform_or_opacity_ref(&p.transform, &p.opacity, key),
+        LayerParams::Adjustment(p) => (key == "opacity").then_some(&p.opacity),
     }
 }
 
@@ -406,6 +418,7 @@ pub(crate) fn resolve_animated_f64_mut<'a>(
         LayerParams::CompositionRef(p) => {
             transform_or_opacity(&mut p.transform, &mut p.opacity, key)
         }
+        LayerParams::Adjustment(p) => (key == "opacity").then_some(&mut p.opacity),
     }
 }
 
