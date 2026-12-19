@@ -81,4 +81,12 @@ describe('the font-unavailable audit', () => {
     expect(fontRevision(p, new Set(), () => false)).not.toBe(fontRevision(p, new Set(), () => true))
     expect(fontRevision(p, null, () => true)).not.toBe(fontRevision(p, new Set(), () => true))
   })
+
+  it('passes a chain ending in a CSS generic family: the engine always maps it to a face', () => {
+    const p = withFont().snapshot()
+    const available = fontAvailability(p, new Set())
+    expect(available('Nowhere Grotesk, sans-serif')).toBe(true)
+    expect(available('"Nowhere Grotesk", Monospace')).toBe(true)
+    expect(available('Nowhere Grotesk')).toBe(false)
+  })
 })

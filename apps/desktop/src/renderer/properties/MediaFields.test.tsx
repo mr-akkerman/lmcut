@@ -197,6 +197,27 @@ describe("the media branch of the Attribute panel", () => {
     expect(await screen.findByText("Not used on any timeline.")).toBeTruthy();
   });
 
+  it("shows a font's Text layers as its usage, and no decode rows", async () => {
+    const font: MediaSummary = { ...MEDIA, id: "f-1", label: "Brand.ttf", path: "/media/Brand.ttf", kind: "Font",
+      codec: null, pix_fmt: null, font: { family: "Brand Sans", weight: [400, 700], italic: false } } as MediaSummary;
+    const text = (id: string, label: string, family: string) => ({
+      ...audioLayer(id, label, 1_000_000), kind: "Text",
+      params: { kind: "Text", font_family: family, content: "x" },
+    }) as unknown as LayerSummary;
+    useProjectStore.getState().apply(summaryFixture({
+      media: [font],
+      root: { tracks: [trackWith("track-1", "Titles", [text("t-1", "Title", '"brand sans", Liberation Sans'), text("t-2", "Other", "Inter")])] },
+    }));
+    setMediaSelection("f-1");
+    renderPanel();
+
+    expect(await screen.findByText("Title")).toBeTruthy();
+    expect(screen.queryByText("Other")).toBeNull();
+    expect(screen.queryByText("Not used on any timeline.")).toBeNull();
+    expect(screen.queryByText("hevc")).toBeNull();
+    expect(screen.queryByText(/proxy/)).toBeNull();
+  });
+
   it("falls back to the empty placeholder when the media leaves the pool", () => {
     seed();
     setMediaSelection("m-1");

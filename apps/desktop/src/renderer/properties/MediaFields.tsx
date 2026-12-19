@@ -61,8 +61,8 @@ export function MediaFields({
   const summary = useProjectSummary();
   const ordinals = useGroupOrdinals();
   const references = useMemo(
-    () => mediaReferencesFor(media.id, summary, ordinals, t),
-    [media.id, summary, ordinals, t],
+    () => mediaReferencesFor(media.font ? { fontFamily: media.font.family } : media.id, summary, ordinals, t),
+    [media.id, media.font, summary, ordinals, t],
   );
 
   const kindLabel = t(`kinds.${media.kind.toLowerCase()}`, {
@@ -165,7 +165,8 @@ export function MediaFields({
           </span>
         </Field>
       </PropSection>
-      <PropSection
+      {/* A font is never decoded: no route, codec or pixel format to show. */}
+      {media.kind !== "Font" && <PropSection
         layerKind={SECTION_KIND}
         sectionId="decode"
         title={t("property_panel.media_decode")}
@@ -196,7 +197,7 @@ export function MediaFields({
             </span>
           </Field>
         )}
-      </PropSection>
+      </PropSection>}
       <PropSection
         layerKind={SECTION_KIND}
         sectionId="usage"

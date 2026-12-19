@@ -7,7 +7,7 @@ import { FONT_CATEGORIES, FONT_LIBRARY, familyLeaves, type FontCategory } from "
 import { AppIcon } from "./AppIcon";
 import { AppComboboxPositioner } from "./PopupPositioner";
 import { getSystemFontFamilies } from "./fontFamilies";
-import { loadLibraryFontsIntoDocument } from "../render/fonts/registry";
+import { loadLibraryFamilyIntoDocument, loadLibraryFontsIntoDocument } from "../render/fonts/registry";
 import { useProjectStore } from "../state/projectStore";
 
 // Core is looked up first: a project font of a core name never draws.
@@ -75,11 +75,21 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
 
   const label = (v: string) => (v === defaultValue ? t("fonts.app_default") : v);
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   // The library's faces load when the list first opens, so its rows can show
   // themselves; until then a row falls back like any missing face.
   useEffect(() => {
     if (open) void loadLibraryFontsIntoDocument().catch((err: unknown) => console.warn("[fonts] library samples failed", err));
   }, [open]);
+  // The closed field shows the current value in its own face, where no Text
+  // layer has made the preview load it (Settings).
+  useEffect(() => {
+    if (value) void loadLibraryFamilyIntoDocument(value).catch((err: unknown) => console.warn("[fonts] current face failed", err));
+  }, [value]);
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setQuery("");
+  };
 
   return <div className="font-select">
     <Combobox.Root<string>
@@ -87,10 +97,20 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
       value={value}
       onValueChange={(v) => { if (typeof v === "string") onValueChange(v); }}
       itemToStringLabel={label}
-      onOpenChange={setOpen}
+      open={open}
+      onOpenChange={changeOpen}
+      inputValue={query}
+      onInputValueChange={setQuery}
       disabled={disabled}
     >
-      <Combobox.Trigger className="app-select" aria-label={ariaLabel}>
+      <Combobox.Trigger className="app-select" aria-label={ariaLabel} onKeyDown={(e) => {
+        // Typing on the closed field starts a search with that letter, as a
+        // native select jumps to it.
+        if (open || e.key.length !== 1 || e.key === " " || e.metaKey || e.ctrlKey || e.altKey) return;
+        e.preventDefault();
+        setQuery(e.key);
+        setOpen(true);
+      }}>
         <span style={{ fontFamily: cssFamily(value || DEFAULT_CAPTION_FONT_FAMILY) }}>{label(value)}</span>
         <span className="menu-chevron" aria-hidden="true">
           <AppIcon icon={ChevronDownIcon} size="caption" />

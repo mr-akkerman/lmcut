@@ -16,7 +16,7 @@ vi.mock("../ipc", async (importActual) => {
 });
 
 vi.mock("../components/fontFamilies", () => ({ getSystemFontFamilies: vi.fn().mockResolvedValue([]) }));
-vi.mock("../render/fonts/registry", () => ({ loadLibraryFontsIntoDocument: vi.fn(async () => {}) }));
+vi.mock("../render/fonts/registry", () => ({ loadLibraryFontsIntoDocument: vi.fn(async () => {}), loadLibraryFamilyIntoDocument: vi.fn(async () => {}) }));
 
 import { updateLayerParams, restyleCaptions, cancelComputeJob, type ComputeJob, type ComputePhase } from "../ipc";
 import { receiveComputeJobs } from "../compute/computeJobsStore";

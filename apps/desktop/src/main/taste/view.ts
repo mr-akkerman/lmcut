@@ -176,7 +176,7 @@ function mergeMotifs(style: MotifsByRole, taste: MotifsByRole, lookup: MotifLook
  *  default style alone). Throws only when the default style itself is
  *  missing — a broken install, not an authoring mistake. `motif` looks ids
  *  up in the Motif catalog; without it, role Motifs are listed unchecked. */
-export function tasteView(dirs: StyleDirs, projectDir: string | null, opts: { motif?: MotifLookup; fonts?: ReadonlySet<string> | null } = {}): TasteView {
+export function tasteView(dirs: StyleDirs, projectDir: string | null, opts: { motif?: MotifLookup; fonts?: ReadonlySet<string> | null; drawable?: (family: string) => boolean } = {}): TasteView {
   const diagnostics: TasteDiagnostic[] = []
   const file = readTasteFile(projectDir)
   const tasteData = file && 'frontmatter' in file ? file.frontmatter : null
@@ -216,7 +216,9 @@ export function tasteView(dirs: StyleDirs, projectDir: string | null, opts: { mo
   const tokens = unflatten(flat)
   const installed = opts.fonts
   const fonts = installed && tokens.fonts ? Object.fromEntries(Object.entries(tokens.fonts).map(([slot, wanted]) => {
-    const has = (f: string) => installed.has(f.toLowerCase())
+    // Every source the renderer draws from (core, project, library) when the
+    // host knows them; else this machine's installed fonts alone.
+    const has = opts.drawable ?? ((f: string) => installed.has(f.toLowerCase()))
     return [slot, { wanted, resolved: wanted.find(has) ?? null, missing: wanted.filter((f) => !has(f)) }]
   })) : undefined
   const revision = createHash('sha256').update(pkg.hash).update('\0').update(file && 'text' in file ? file.text : '').digest('hex')

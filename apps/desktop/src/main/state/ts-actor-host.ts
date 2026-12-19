@@ -35,6 +35,7 @@ import type { UserMotifStore } from '../motif/store'
 import { runMotifTool, type MotifToolDeps } from '../motif/motifTools'
 import type { BuiltinMotif, MotifLayerRef } from '../motif/authoring'
 import type { MediaItem, MotifParams, MotifRebindEntry } from './model'
+import { fontAvailability } from '../fonts/listFonts'
 import type { AppSettingsStore } from '../app-settings'
 import type { AppSettingsPatch } from '../../shared/app-settings'
 import type { ViewStateStore } from '../view-state'
@@ -1119,7 +1120,15 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         throw error
       }
     },
-    ...(deps.styleDirs ? { taste: () => tasteView(deps.styleDirs!, opened?.dir ?? null, { motif: (id) => motifCatalog.get(id) ?? null, fonts: deps.installedFonts?.() ?? null }) } : {}),
+    ...(deps.styleDirs ? { taste: () => {
+      const installed = deps.installedFonts?.() ?? null
+      const present = (item: MediaItem) => poolFiles.read({ [item.id]: item })(item).source === 'present'
+      return tasteView(deps.styleDirs!, opened?.dir ?? null, {
+        motif: (id) => motifCatalog.get(id) ?? null,
+        fonts: installed,
+        drawable: installed === null ? undefined : fontAvailability(actor.snapshot(), installed, present),
+      })
+    } } : {}),
     audits: new AuditStore((id) => motifCatalog.get(id) ?? null, {
       installed: () => deps.installedFonts?.() ?? null,
       present: (item) => poolFiles.read({ [item.id]: item })(item).source === 'present',

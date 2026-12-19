@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Fonts are a shipped library, and a project's own fonts are pool items

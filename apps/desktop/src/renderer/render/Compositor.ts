@@ -45,6 +45,7 @@ import { TenBitIngest } from "./tenbit/TenBitIngest";
 import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, settleShadowedLibraryFaces, syncPooledFontsIntoDocument } from "./fonts/registry";
 import { fontGeneration, loadFontsIntoFaceSet, type FontSource } from "./fonts/loadFontsIntoFaceSet";
 import { installCjkLineBreaking } from "./fonts/lineBreak";
+import { familyLeaves, libraryFamily } from "../../shared/fontLibrary";
 import type { TextFit } from "./textBox";
 import { STAGE, stageAdd, stageRecord } from "./perf/stageTimers";
 import {
@@ -66,6 +67,8 @@ export type { ActiveClipProbe, ResolvedRendererSource } from "./CompositionNode"
 /// (`FrameRing.DEFAULT_LOOKAHEAD_US`). We only use this to warm the next clip
 /// boundary; video preparation never gates the session's audio clock.
 const UPCOMING_CLIP_PREWARM_US = 1_000_000;
+/// How long the preview waits before asking again for library fonts whose load failed.
+const PREVIEW_FONT_RETRY_MS = 30_000;
 
 /// Plain-numbers diagnostic snapshot for the dev `PerfHUD`. All fields
 /// are safe to ship to a React state hook every 500ms; no live decoder
@@ -399,11 +402,15 @@ export class Compositor {
     }
   }
 
-  /// Library families the preview has asked for, so a new snapshot of the
-  /// same project does not fetch them again; asked afresh whenever the
-  /// project's own fonts change which families they shadow.
+  /// Library families the preview has asked for, by their catalog name, so a
+  /// new snapshot of the same project does not fetch them again; asked afresh
+  /// whenever the project's own fonts change which families they shadow.
   private previewFamilies = new Set<string>();
   private previewShadowKey = "";
+  /// After a failed library load, snapshots before this time do not ask
+  /// again: every edit makes a snapshot, and a missing build asset would
+  /// otherwise be refetched on each one.
+  private previewRetryAfterMs = 0;
 
   /// Preview only: keep the project's own fonts in the document (every one,
   /// so the font picker can show them) and register the library faces
@@ -423,20 +430,24 @@ export class Compositor {
     }).catch((err: unknown) => {
       console.warn("[fonts] project font sync failed", err);
     });
+    if (Date.now() < this.previewRetryAfterMs) return;
     const fresh: string[] = [];
     for (const comp of Object.values(summary.compositions)) {
       for (const track of comp.tracks) for (const layer of track.layers) {
         if (layer.params.kind !== "Text" || !layer.params.font_family) continue;
-        if (!this.previewFamilies.has(layer.params.font_family)) {
-          this.previewFamilies.add(layer.params.font_family);
-          fresh.push(layer.params.font_family);
+        for (const leaf of familyLeaves(layer.params.font_family)) {
+          const family = libraryFamily(leaf)?.family;
+          if (!family || pooled.has(family.toLowerCase()) || this.previewFamilies.has(family)) continue;
+          this.previewFamilies.add(family);
+          fresh.push(family);
         }
       }
     }
     if (fresh.length === 0) return;
     void libraryFontSources(fresh, pooled).then((faces) => this.adoptPreviewFonts(faces)).catch((err: unknown) => {
-      // Forget them, so the next snapshot retries; the text keeps its fallback.
+      // Forget them, so a later snapshot retries; the text keeps its fallback.
       for (const f of fresh) this.previewFamilies.delete(f);
+      this.previewRetryAfterMs = Date.now() + PREVIEW_FONT_RETRY_MS;
       console.warn("[fonts] library font load failed", err);
     });
   }

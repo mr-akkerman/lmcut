@@ -93,6 +93,15 @@ export function loadLibraryFontsIntoDocument(): Promise<void> {
   return documentLibraryLoad;
 }
 
+/// Register the library faces one `font.family` value names into the
+/// document, without the rest of the library. Main thread only.
+export async function loadLibraryFamilyIntoDocument(value: string): Promise<void> {
+  const faces = await libraryFontSources([value], documentShadowed);
+  if (faces.length === 0) return;
+  await loadFontsIntoFaceSet(document.fonts, faces);
+  evictShadowedInDocument();
+}
+
 /// Fetch every bundled font's bytes. Used to FontFace-register them into a
 /// face set (document.fonts for preview, self.fonts for the export Worker).
 /// LANDMINE: always returns fresh copies of the cached buffers — the export

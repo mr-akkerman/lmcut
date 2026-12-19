@@ -9,6 +9,7 @@ import { formatTimecode } from "../frames";
 import type { CompositionSummary, LayerSummary, ProjectSummary } from "../ipc";
 import { groupDisplayName } from "../lib/layerName";
 import { trackDisplayName } from "../lib/trackName";
+import { familyLeaves } from "../../shared/fontLibrary";
 
 type Translate = (key: string, values: Record<string, unknown>) => string;
 
@@ -41,6 +42,13 @@ function layerMediaId(layer: LayerSummary): string | null {
   }
 }
 
+/// Whether a Text layer's font chain names `family`: how a project font (a
+/// Font item, which no layer points at by id) is used.
+function namesFamily(layer: LayerSummary, family: string): boolean {
+  if (layer.params.kind !== "Text" || !layer.params.font_family) return false;
+  return familyLeaves(layer.params.font_family).some((leaf) => leaf.toLowerCase() === family);
+}
+
 /// Root first, then every Group in the summary's own key order.
 function compositionsInOrder(summary: ProjectSummary): CompositionSummary[] {
   const root = summary.compositions[summary.root_id];
@@ -60,15 +68,17 @@ function compositionsInOrder(summary: ProjectSummary): CompositionSummary[] {
 ///
 /// With no `onlyLayerIds`, this derives the live references from the snapshot.
 /// With ids, it presents the authoritative `MediaInUse.referenced_by` result
-/// returned by the guarded remove call.
+/// returned by the guarded remove call. A `fontFamily` target lists the Text
+/// layers whose font chain names it, for a Font item.
 export function mediaReferencesFor(
-  mediaId: string,
+  target: string | { fontFamily: string },
   summary: ProjectSummary | null,
   ordinals: ReadonlyMap<string, number>,
   t: Translate,
   onlyLayerIds?: readonly string[],
 ): MediaReference[] {
   const requested = onlyLayerIds ? new Set(onlyLayerIds) : null;
+  const family = typeof target === "string" ? null : target.fontFamily.toLowerCase();
   const found = new Set<string>();
   const references: MediaReference[] = [];
 
@@ -81,7 +91,7 @@ export function mediaReferencesFor(
       for (const layer of track.layers) {
         const matches = requested
           ? requested.has(layer.id)
-          : layerMediaId(layer) === mediaId;
+          : family !== null ? namesFamily(layer, family) : layerMediaId(layer) === target;
         if (!matches || found.has(layer.id)) continue;
         found.add(layer.id);
         references.push({

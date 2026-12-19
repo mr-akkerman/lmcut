@@ -34,9 +34,15 @@ export function listFonts(project: Pick<Project, 'media_pool'>, installed: reado
   }
 }
 
+/** CSS generic families: the engine always maps them to some face, so a chain
+ *  ending in one never draws nothing (it is not portable, which the core
+ *  faces are). */
+const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui',
+  'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong'])
+
 /** Whether some family a `font.family` chain names can be drawn here: core,
  *  the project's own fonts (with `present`, those whose file is there), the
- *  library, or (when the scan is known) a font installed on this machine. An
+ *  library, a CSS generic family, or (when the scan is known) a font installed on this machine. An
  *  unknown installed set counts as available. */
 export function fontAvailability(project: Pick<Project, 'media_pool'>, installed: ReadonlySet<string> | null, present?: FilePresent): (value: string) => boolean {
   const core = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()))
@@ -46,7 +52,7 @@ export function fontAvailability(project: Pick<Project, 'media_pool'>, installed
   const lost = new Set(projectFonts(project).map((f) => f.family.toLowerCase()).filter((f) => !own.has(f) && !core.has(f)))
   return (value) => !familyLeaves(value).some((leaf) => lost.has(leaf.toLowerCase())) && familyLeaves(value).some((leaf) => {
     const key = leaf.toLowerCase()
-    return core.has(key) || own.has(key) || libraryFamily(leaf) !== undefined || installed === null || installed.has(key)
+    return core.has(key) || own.has(key) || GENERIC_FAMILIES.has(key) || libraryFamily(leaf) !== undefined || installed === null || installed.has(key)
   })
 }
 

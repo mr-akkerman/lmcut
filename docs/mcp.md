@@ -274,7 +274,7 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `project://links` | a composition's links as link records `{ link_id, composition_id, members }` |
 | `project://transitions` | a composition's transitions as transition records (`transition_id`, `from_layer_id`, `to_layer_id`) |
 | `project://settings` | editing preferences, `audio_roles` (role gain / mute / solo) and `metadata`; `modified_at` moves on every recorded edit and is restored by undo/redo/restore — compare for change, not order |
-| `project://taste` | the merged style (`extends` in `TASTE.md`, else `lmcut-default`) + overrides: roles, tokens, example `motifs` per role, `fonts` resolved against installed families, provenance, diagnostics, revision. Pixel tokens are for a 1080-px frame. Read fresh every call; the app never writes `TASTE.md` |
+| `project://taste` | the merged style (`extends` in `TASTE.md`, else `lmcut-default`) + overrides: roles, tokens, example `motifs` per role, `fonts` per slot (`wanted`, `resolved`, `missing`) resolved against what renders here — core, project fonts, the library and installed families; absent until this machine's fonts are scanned, provenance, diagnostics, revision. Pixel tokens are for a 1080-px frame. Read fresh every call; the app never writes `TASTE.md` |
 | `project://session` | active work session (or null; `brief_id` names the brief it serves), recent sessions, history lock, `project_id` (the open project's id, which a pointer names; null on the start screen), `project`, `recent_projects`, `default_parent_folder` |
 | `project://tacks` | the opening's tacks, oldest first (see *Tacks*) |
 | `project://briefs` | the user's briefs, oldest first; `?status=` and `?composition=` filter; subscribable (see *Briefs*) |
@@ -1187,8 +1187,8 @@ confirm. Only rules with a right answer: `undeclared-role`, `text-offscreen`
 `motif-off-frame`, `captions-covered`, `caption-line-length`, `caption-lines`,
 `caption-cue-min`, `caption-cue-max`, `short-clip`, `font-unavailable`,
 `role-inconsistency` (warning); `token-drift` (review). `font-unavailable` is
-one finding per family that no source draws — not core, a project font, the
-library or (once this machine is scanned) installed — listing every layer
+one finding per family chain that no source draws — not core, a project font, the
+library, a CSS generic family (`sans-serif`) or (once this machine is scanned) installed — listing every layer
 naming it; importing a project font makes the audit stale. `motif-off-frame` is a Motif canvas
 reaching past the frame edge at its start or a transform key (a full-frame
 canvas is exempt). `captions-covered` is an opaque layer — footage, a colour,

@@ -8,11 +8,35 @@ const { getFamilies } = vi.hoisted(() => ({ getFamilies: vi.fn() }));
 (window as unknown as { PointerEvent: unknown }).PointerEvent = window.MouseEvent;
 vi.mock("./fontFamilies", () => ({ getSystemFontFamilies: getFamilies }));
 const { loadLibrary } = vi.hoisted(() => ({ loadLibrary: vi.fn(async () => {}) }));
-vi.mock("../render/fonts/registry", () => ({ loadLibraryFontsIntoDocument: loadLibrary }));
+const { loadedFamilies } = vi.hoisted(() => ({ loadedFamilies: [] as string[] }));
+vi.mock("../render/fonts/registry", () => ({
+  loadLibraryFontsIntoDocument: loadLibrary,
+  loadLibraryFamilyIntoDocument: (value: string) => { loadedFamilies.push(value); return Promise.resolve(); },
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); loadedFamilies.length = 0; });
 
 describe("FontSelect", () => {
+  it("starts a search with a letter typed on the closed field", async () => {
+    getFamilies.mockResolvedValue([]);
+    loadLibrary.mockResolvedValue(undefined);
+    render(<FontSelect value={DEFAULT_CAPTION_FONT_FAMILY} onValueChange={vi.fn()} ariaLabel="Font" />);
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    screen.getByRole("combobox").focus();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "L" });
+    const search = await screen.findByPlaceholderText("fonts.search");
+    expect((search as HTMLInputElement).value).toBe("L");
+    expect(await screen.findByRole("option", { name: "Lobster" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Montserrat" })).toBeNull();
+  });
+
+  it("loads the current value's face for the closed field, before the list is opened", async () => {
+    getFamilies.mockResolvedValue([]);
+    render(<FontSelect value="Lobster" onValueChange={vi.fn()} ariaLabel="Font" />);
+    await waitFor(() => expect(loadedFamilies).toEqual(["Lobster"]));
+    expect(loadLibrary).not.toHaveBeenCalled();
+  });
+
   it("preserves an unavailable current family while installed names load", async () => {
     let resolve!: (names: string[]) => void;
     getFamilies.mockReturnValue(new Promise<string[]>((done) => { resolve = done; }));
