@@ -596,7 +596,11 @@ async function dispatchTool(
   // Moment search reads the cached descriptions beside the project text, so
   // the host answers it; a bare actor searches the text alone.
   if (tsHost && name === 'search_moments') {
-    return runSearchMoments(tsHost.actor.snapshot(), (mediaId, purpose) => readMediaDescription(backend, getTsHost, mediaId, getVlm, purpose), args)
+    // One view of the describe settings for the whole search: reading the keys
+    // once, and no answer mixing two views if a setting changes mid-search.
+    let view: ReturnType<VlmProvider> | undefined
+    const fixed: VlmProvider = () => (view ??= getVlm())
+    return runSearchMoments(tsHost.actor.snapshot(), (mediaId, purpose) => readMediaDescription(backend, getTsHost, mediaId, fixed, purpose), args)
   }
   if (tsHost?.audits && name === 'check_composition') {
     try {

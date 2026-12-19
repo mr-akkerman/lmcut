@@ -486,8 +486,8 @@ function SubActionRow({
 }
 
 /// Where `query` lands in a Text layer's content, on its composition's clock:
-/// the matched word's start, from the words the summary timed for a karaoke
-/// highlight or else estimated by word length. Null when the live layer is
+/// the matched word's start, from the transcript's word timing while it is
+/// current or else estimated by word length — what `search_moments` answers. Null when the live layer is
 /// gone or no longer matches (the index may be older than the text).
 function captionWordAt(layerId: string, query: string): number | null {
   const layer = useProjectStore.getState().layerById.get(layerId);
@@ -495,6 +495,6 @@ function captionWordAt(layerId: string, query: string): number | null {
   return textMomentAt({
     kind: "caption", composition_id: "", layer_id: layer.id,
     t_start_us: layer.t_start_us, t_end_us: layer.t_end_us,
-    content: layer.params.content, timing: null, words: layer.params.karaoke_words ?? null,
+    content: layer.params.content, timing: null, words: layer.params.spoken_words ?? null,
   }, query)?.t_us ?? null;
 }

@@ -1078,8 +1078,10 @@ Code: `renderer/search/`; commands from `renderer/commands/registry.ts` +
 Finding where something is said or shown, for an agent and for the palette
 alike (`shared/momentSearch.ts`). Text layers are searched by content —
 caption tracks as `caption`, others as `text` — and land on the matched word:
-the caption's transcript word timing while it is current, else the cue's span
-shared by word length (the words a karaoke highlight lights). Cached clip and
+the caption's transcript word timing while it is current (the summary's
+`spoken_words`), else the cue's span shared by word length (the words a karaoke
+highlight lights). A match starts at a word, never inside one; unspaced CJK
+text has a word edge at every character. Cached clip and
 shot descriptions are searched by prose and tags and land on the described
 span as each placement plays it. Case, accents and runs of space are ignored;
 the exact phrase ranks above all its words in any order. Nothing is computed:

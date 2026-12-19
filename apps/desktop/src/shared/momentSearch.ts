@@ -6,6 +6,10 @@
 // an agent and a person land on the same instant. docs/features.md § Moment search.
 import { karaokeWords, type KaraokeWord } from './karaoke'
 
+export const SEARCH_QUERY_MAX = 200
+export const SEARCH_LIMIT_DEFAULT = 20
+export const SEARCH_LIMIT_MAX = 100
+
 export type MomentKind = 'caption' | 'text' | 'description' | 'shot'
 export const MOMENT_KINDS: readonly MomentKind[] = ['caption', 'text', 'description', 'shot']
 
@@ -39,22 +43,33 @@ export interface Moment {
   t_end_us: number
   /** The whole text or prose the match is in. */
   text: string
-  /** 1 for the exact phrase, lower when only every word is present. */
+  /** 1 for the phrase in whole words, lower for a partial last word or for
+   *  every word in any order (`matchText`). */
   score: number
 }
 
-/** Lower case, accents off, runs of space folded. Returns the folded string
- *  and, per folded character, the offset in `s` it came from, so a match in
- *  the folded text names a place in the original. */
+/** Letters folded beyond case and accents, so a query typed either way finds
+ *  the other. */
+const SPECIAL: Readonly<Record<string, string>> = { 'ß': 'ss', 'ς': 'σ' }
+
+/** How much of one text is searched. A caption or a description is a few
+ *  hundred characters; this bounds what a pathological layer costs per call. */
+export const SEARCH_TEXT_MAX = 20_000
+
+/** Lower case, accents off, punctuation and runs of space folded into one
+ *  space. Returns the folded string and, per folded character, the offset in
+ *  `s` it came from, so a match in the folded text names a place in the
+ *  original. */
 function fold(s: string): { text: string; from: number[] } {
   let text = ''
   const from: number[] = []
   let i = 0
   let space = false
-  for (const ch of s) {
-    const base = ch.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    if (/^\s+$/u.test(base) || base === '') {
-      if (/\s/u.test(ch) && !space && text !== '') { text += ' '; from.push(i); space = true }
+  for (const ch of s.length > SEARCH_TEXT_MAX ? s.slice(0, SEARCH_TEXT_MAX) : s) {
+    const lower = ch.toLowerCase()
+    const base = (SPECIAL[lower] ?? lower).normalize('NFKD').replace(/\p{M}/gu, '')
+    if (base === '' || /^[\s\p{P}]+$/u.test(base)) {
+      if (base !== '' && !space && text !== '') { text += ' '; from.push(i); space = true }
     } else {
       for (const c of base) { text += c; from.push(i) }
       space = false
@@ -64,20 +79,43 @@ function fold(s: string): { text: string; from: number[] } {
   return { text: text.trimEnd(), from }
 }
 
+const WORD_RE = /[\p{L}\p{N}]/u
+/** Scripts written without spaces: every character is a word edge. */
+const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
+
+/** Whether a word may start or end between `text[p - 1]` and `text[p]`. */
+function edge(text: string, p: number): boolean {
+  const a = text[p - 1], b = text[p]
+  if (a === undefined || b === undefined) return true
+  return !WORD_RE.test(a) || !WORD_RE.test(b) || UNSPACED_RE.test(a) || UNSPACED_RE.test(b)
+}
+
+/** The first place `needle` sits in `text` starting a word (and, when
+ *  `whole`, ending one), or -1. */
+function findAtEdge(text: string, needle: string, whole: boolean): number {
+  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+    if (edge(text, at) && (!whole || edge(text, at + needle.length))) return at
+  }
+  return -1
+}
+
 /** Where `query` matches `haystack`: the offset in `haystack` of the match and
- *  its score, or null. The exact phrase scores 1; every query word present,
- *  in any order, scores 0.6 and points at the first word found. */
+ *  its score, or null. Matches start at a word: the phrase in whole words
+ *  scores 1, the phrase ending inside a word (a word still being typed) 0.8,
+ *  every query word present in any order 0.6, pointing at the first found. */
 export function matchText(haystack: string, query: string): { at: number; score: number } | null {
   const q = fold(query).text.trim()
   if (q === '') return null
   const h = fold(haystack)
-  const phrase = h.text.indexOf(q)
-  if (phrase >= 0) return { at: h.from[phrase] ?? 0, score: 1 }
+  const whole = findAtEdge(h.text, q, true)
+  if (whole >= 0) return { at: h.from[whole] ?? 0, score: 1 }
+  const prefix = findAtEdge(h.text, q, false)
+  if (prefix >= 0) return { at: h.from[prefix] ?? 0, score: 0.8 }
   const words = q.split(' ')
   if (words.length < 2) return null
   let first = Infinity
   for (const w of words) {
-    const at = h.text.indexOf(w)
+    const at = findAtEdge(h.text, w, false)
     if (at < 0) return null
     first = Math.min(first, at)
   }
@@ -110,10 +148,10 @@ export function searchMoments(query: string, texts: readonly TextSource[], descr
   return opts.limit === undefined ? out : out.slice(0, opts.limit)
 }
 
-/** A tag hit counts as an every-word match: tags are keywords, not prose. */
+/** A hit in the tags, taken together so a query naming two of them finds
+ *  both. It counts as an every-word match: tags are keywords, not prose. */
 function bestTag(tags: readonly string[], query: string): { at: number; score: number } | null {
-  for (const tag of tags) if (matchText(tag, query)) return { at: 0, score: 0.6 }
-  return null
+  return tags.length > 0 && matchText(tags.join(' '), query) ? { at: 0, score: 0.6 } : null
 }
 
 /** Where `query` lands in one text: the matched word's timeline span, or

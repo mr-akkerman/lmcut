@@ -538,6 +538,9 @@ export interface TextView {
   /// sends the words only while the highlight is on.
   karaoke?: KaraokeStyle | null;
   karaoke_words?: KaraokeWord[] | null;
+  /// The transcript's word timing while it is current, highlight or not:
+  /// where the search palette seeks a matched word, as `search_moments` does.
+  spoken_words?: KaraokeWord[] | null;
 }
 
 export interface ColorView {

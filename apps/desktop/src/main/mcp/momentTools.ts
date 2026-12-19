@@ -24,6 +24,6 @@ export async function runSearchMoments(project: Project, read: DescriptionReader
   // Only text asked for: no description reads, which can touch every source.
   const descriptions = !parsed.kinds || parsed.kinds.some((k) => k === 'description' || k === 'shot')
   const found = await projectMoments(project, read, { ...(parsed.composition_id ? { compositionId: parsed.composition_id } : {}), descriptions })
-  const coverage = descriptions ? { video_sources: found.video_sources, described_sources: found.described_sources } : null
+  const coverage = descriptions ? { video_sources: found.video_sources, described_sources: found.described_sources, unreadable_sources: found.unreadable_sources } : null
   return toolRecord(momentsRecord(parsed, found.texts, found.descriptions, coverage)) as unknown as ServerResult
 }

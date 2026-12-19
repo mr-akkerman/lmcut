@@ -69,7 +69,7 @@ describe('search_moments, served by the host', () => {
     const h = host()
     const r = (await h.search({ query: 'drone' })).structuredContent!
     expect(r.moments).toEqual([{ kind: 'shot', composition_id: h.actor.snapshot().root_id, layer_id: h.video, t_us: 4_000_000, t_end_us: 6_000_000, text: 'Aerial view over a harbour', score: 0.6, written_by: 'model' }])
-    expect(r).toMatchObject({ descriptions: 'searched', video_sources: 2, described_sources: 1, hint: expect.stringContaining('describe_clip') })
+    expect(r).toMatchObject({ descriptions: 'searched', video_sources: 2, described_sources: 1, unreadable_sources: 0, hint: expect.stringContaining('describe_clip') })
   })
 
   it('reads no description cache when only text is asked for', async () => {

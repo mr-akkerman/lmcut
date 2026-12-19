@@ -103,7 +103,9 @@ cue's start and an extension that restores its length is not detected; the
 words then light shifted, as text correction would read them. Otherwise — an imported subtitle, an edited or trimmed cue — the
 layer's span is shared out by word length in characters; unspaced CJK text
 lights one character at a time. The summary projection times the words
-(`karaoke_words`) and `resolveView.ts` picks the lit span at each frame, so
+(`karaoke_words`, only while the highlight is on; `spoken_words` carries the
+recorded words alone, highlight or not, for the search palette) and
+`resolveView.ts` picks the lit span at each frame, so
 preview and export light the same words.
 
 Drawing (`render/karaokeMarkup.ts`, `TextSprite`): the lit span is Pixi tagged

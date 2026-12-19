@@ -12,7 +12,7 @@ import type { HistoryStatus } from './history'
 import type { MediaFiles } from './poolFiles'
 import { hasSourceWindow, locateLayer } from './mutations/helpers'
 import { snapFrameRound } from './snap'
-import { karaokeWords, type KaraokeWord } from '../../shared/karaoke'
+import { karaokeWords, recordedWords, type KaraokeWord } from '../../shared/karaoke'
 import { CAPTION_TIMING_KEY, readCaptionTiming } from '../../shared/captionTiming'
 import { sourceSignature } from './mutations/textCorrection'
 import type { DecodeRoute } from '../../shared/decode-route'
@@ -50,6 +50,10 @@ export interface TextView {
    *  off): the words come from the layer's metadata and length, which a
    *  params view alone does not see (`withKaraokeWords`). */
   karaoke: Karaoke | null; karaoke_words: KaraokeWord[] | null
+  /** The transcript's word timing while it is current (`freshTiming`), with
+   *  or without a highlight: where the search palette seeks a matched word.
+   *  Null for text nobody transcribed or that changed since. */
+  spoken_words: KaraokeWord[] | null
 }
 export interface ColorView { kind: 'Color'; color: Animated<Rgba>; width: number; height: number }
 export interface AudioView extends TimingFields {
@@ -306,7 +310,7 @@ export function layerParamsView(params: LayerParams, pool: Record<Uuid, MediaIte
         shadow: params.shadow, outline: params.outline,
         box_w: params.box_w, box_h: params.box_h, valign: params.valign,
         line_height: params.line_height, letter_spacing: params.letter_spacing, graphic_role: params.graphic_role,
-        intro: params.intro, outro: params.outro, karaoke: params.karaoke ?? null, karaoke_words: null }
+        intro: params.intro, outro: params.outro, karaoke: params.karaoke ?? null, karaoke_words: null, spoken_words: null }
     }
     case 'Color':
       return { kind: 'Color', color: params.color, width: params.width, height: params.height }
@@ -557,14 +561,17 @@ export function buildProjectSummary(
 
 /** A Text view with karaoke on gets its timed words (`shared/karaoke.ts`). */
 function withKaraokeWords(p: Project, l: Layer, view: LayerParamsView): LayerParamsView {
-  if (view.kind !== 'Text' || !view.karaoke) return view
-  return { ...view, karaoke_words: karaokeWords(view.content, l.t_end_us - l.t_start_us, freshTiming(p, l)) }
+  if (view.kind !== 'Text') return view
+  const timing = freshTiming(p, l)
+  const durationUs = l.t_end_us - l.t_start_us
+  const spoken = timing === undefined || timing === null ? null : recordedWords(view.content, durationUs, timing)
+  return { ...view, spoken_words: spoken, karaoke_words: view.karaoke ? karaokeWords(view.content, durationUs, timing) : null }
 }
 
 /** The caption's word timing while the clip it was transcribed from still
  *  plays the same source the same way; text correction applies the same rule.
  *  Text and duration are `karaokeWords`' to check. docs/captions.md § Text correction. */
-function freshTiming(p: Project, l: Layer): unknown {
+export function freshTiming(p: Project, l: Layer): unknown {
   const raw = l.metadata?.[CAPTION_TIMING_KEY]
   const source = readCaptionTiming(raw)?.source
   if (!source) return raw

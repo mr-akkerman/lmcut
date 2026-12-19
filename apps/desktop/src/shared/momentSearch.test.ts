@@ -14,8 +14,22 @@ describe('matchText', () => {
     expect(matchText('Café  au LAIT, please', 'cafe au lait')).toEqual({ at: 0, score: 1 })
     expect(matchText('Say Crème brûlée now', 'creme brulee')).toEqual({ at: 4, score: 1 })
   })
+  it('matches from the start of a word, never inside one', () => {
+    expect(matchText('concatenate the cat', 'cat')).toEqual({ at: 16, score: 1 })
+    expect(matchText('scarred carpet', 'red car')).toBeNull()
+    // A word still being typed finds its whole word, below a whole-word hit.
+    expect(matchText('the treasure map', 'treas')).toEqual({ at: 4, score: 0.8 })
+    // Unspaced scripts have a word edge at every character.
+    expect(matchText('字幕第一行', '一行')).toEqual({ at: 3, score: 1 })
+  })
+  it('folds punctuation into space and ß, ς into ss, σ', () => {
+    expect(matchText('Hello, world!', 'hello world')).toEqual({ at: 0, score: 1 })
+    expect(matchText('Die Straße', 'strasse')).toEqual({ at: 4, score: 1 })
+    expect(matchText('λόγος', 'λογοσ')).toEqual({ at: 0, score: 1 })
+  })
   it('scores every word present in any order below the exact phrase', () => {
     expect(matchText('the red big balloon', 'balloon red')).toEqual({ at: 4, score: 0.6 })
+    expect(matchText('the bored balloon', 'balloon red')).toBeNull()
     expect(matchText('the red balloon', 'blue balloon')).toBeNull()
     expect(matchText('anything', '   ')).toBeNull()
   })
@@ -45,6 +59,10 @@ describe('searchMoments', () => {
   it('finds a shot by its prose or its tags, at the described span', () => {
     const hits = searchMoments('drone', [], [shot('Aerial view over a harbour', { tags: ['drone', 'wide'] }), shot('A cat on a sofa')])
     expect(hits).toMatchObject([{ kind: 'shot', layer_id: 'V1', t_us: 3_000_000, t_end_us: 5_000_000 }])
+  })
+
+  it('finds a description by two of its tags together', () => {
+    expect(searchMoments('drone wide', [], [shot('Over a harbour', { tags: ['drone', 'wide'] })])).toMatchObject([{ kind: 'shot', score: 0.6 }])
   })
 
   it('ranks the exact phrase first, then by time, and honours kinds and limit', () => {

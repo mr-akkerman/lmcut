@@ -52,7 +52,9 @@ export function karaokeWords(content: string, durationUs: number, timing: unknow
   return recordedWords(content, durationUs, timing) ?? estimatedWords(content, durationUs)
 }
 
-function recordedWords(content: string, durationUs: number, timing: unknown): KaraokeWord[] | null {
+/** The caption's recorded words when its timing still describes this text
+ *  and this length, else null: the transcript's own timing, never an estimate. */
+export function recordedWords(content: string, durationUs: number, timing: unknown): KaraokeWord[] | null {
   const t = readCaptionTiming(timing)
   if (!t || t.provenance === 'none' || t.words.length === 0 || t.duration_us !== durationUs) return null
   if (t.text.replace(/\s+/gu, ' ').trim() !== content.replace(/\s+/gu, ' ').trim()) return null

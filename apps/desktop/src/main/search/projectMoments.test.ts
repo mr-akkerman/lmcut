@@ -5,6 +5,8 @@ import type { Layer, Track } from '../state/model'
 import { videoClipParams } from '../state/mutations/media'
 import { textParamsDefault } from '../state/mutations/add'
 import { mkProject, root } from '../state/__tests__/fixtures/project'
+import { CAPTION_TIMING_KEY } from '../../shared/captionTiming'
+import { sourceSignature } from '../state/mutations/textCorrection'
 import { projectMoments } from './projectMoments'
 
 const gen = seededGen()
@@ -32,6 +34,33 @@ describe('projectMoments', () => {
       { kind: 'shot', composition_id: comp.id, layer_id: clip.id, t_start_us: 4_000_000, t_end_us: 6_000_000, text: 'a boat leaves the harbour', tags: ['boat'] },
     ])
     expect(m.texts).toMatchObject([{ kind: 'text', layer_id: title.id, content: 'Opening' }])
-    expect([m.video_sources, m.described_sources]).toEqual([1, 1])
+    expect([m.video_sources, m.described_sources, m.unreadable_sources]).toEqual([1, 1, 0])
+  })
+
+  it('skips malformed segments and tags, and counts a cache that cannot be read apart from an undescribed one', async () => {
+    const p = mkProject()
+    const comp = root(p)
+    const a = layer(0, 4_000_000, videoClipParams('A', 0, 4_000_000))
+    const b = layer(4_000_000, 8_000_000, videoClipParams('B', 0, 4_000_000))
+    comp.tracks = [track(null, [a, b])]
+    const read = async (id: string, purpose: string) => {
+      if (id === 'B') throw new Error('cache file is corrupt')
+      return purpose === 'clip' ? { segments: [null, { src_start_us: 0, text: 'no end' }, { src_start_us: 0, src_end_us: 1_000_000, text: 'a dog runs', tags: [5, 'dog', null] }] } : null
+    }
+    const m = await projectMoments(p, read)
+    expect(m.descriptions).toMatchObject([{ layer_id: a.id, text: 'a dog runs', tags: ['dog'] }])
+    expect([m.video_sources, m.described_sources, m.unreadable_sources]).toEqual([2, 1, 1])
+  })
+
+  it('gives a caption its transcript timing only while the clip it came from is unchanged', async () => {
+    const p = mkProject()
+    const comp = root(p)
+    const clip = layer(0, 4_000_000, videoClipParams('M1', 0, 4_000_000))
+    const timing = (signature: string) => ({ version: 1, text: 'hi', duration_us: 1_000_000, provenance: 'exact', source: { id: clip.id, signature }, words: [{ text: 'hi', start_us: 0, end_us: 500_000 }] })
+    const fresh = { ...layer(0, 1_000_000, textParamsDefault('hi', comp)), metadata: { [CAPTION_TIMING_KEY]: timing(sourceSignature(clip)) } }
+    const stale = { ...layer(1_000_000, 2_000_000, textParamsDefault('hi', comp)), metadata: { [CAPTION_TIMING_KEY]: timing('the clip before a retime') } }
+    comp.tracks = [track(null, [clip]), track('Caption', [fresh, stale])]
+    const m = await projectMoments(p, async () => null, { descriptions: false })
+    expect(m.texts.map((t) => t.timing === null ? 'estimate' : 'recorded')).toEqual(['recorded', 'estimate'])
   })
 })

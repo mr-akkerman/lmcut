@@ -131,7 +131,7 @@ runs the same stop once the app's pipe to it closes, or by a kill-on-close job
 | Audio: conform, mixers, baked effects | `native/src/audio/`, `src/renderer/render/audio/`, `src/main/audioFx/` | [audio.md](audio.md) |
 | Derivative jobs and caches | `native/src/jobs/`, `native/src/cache/` (project `Cache/`; app-level cache under the data root) | [data-model.md](data-model.md#app-level-storage-the-data-root) |
 | Motifs | `src/main/motif/`, `src/renderer/render/motifs/`, `native/src/motif_*.rs` | [motifs.md](motifs.md), [motif-authoring.md](motif-authoring.md) |
-| MCP host, agent activity, tacks, audits, styles | `src/main/mcp/`, `src/main/agent/`, `src/main/lint/`, `src/main/taste/`, `native/src/mcp/` | [mcp.md](mcp.md) |
+| MCP host, agent activity, tacks, audits, styles, moment search | `src/main/mcp/`, `src/main/agent/`, `src/main/lint/`, `src/main/taste/`, `src/main/search/`, `native/src/mcp/` | [mcp.md](mcp.md) |
 | Speech, captions, video understanding | `native/src/speech/`, `subtitles/`, `vlm/`, `inference/`; clip-compute jobs `src/main/compute/` | [captions.md](captions.md), [mcp.md](mcp.md#video-understanding-optional-user-supplied) |
 | Resource admission and performance | `native/src/resources.rs`, `src/main/resources.ts` | [performance-settings.md](performance-settings.md) |
 | Logs and status | `native/src/logs/`, `src/renderer/logs/` | [status-log.md](status-log.md) |

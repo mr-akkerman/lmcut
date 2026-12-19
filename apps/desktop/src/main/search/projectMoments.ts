@@ -4,16 +4,16 @@
 // layer with its caption timing, and the cached clip and shot descriptions of
 // every video clip, placed on its composition's timeline through the clip's
 // source window. Reads caches only; never describes anything.
-import { CAPTION_TIMING_KEY } from '../../shared/captionTiming'
 import type { DescriptionPurpose } from '../../shared/description'
 import type { DescriptionSource, TextSource } from '../../shared/momentSearch'
 import type { Composition, Layer, Project, TextParams, VideoClipParams } from '../state/model'
-import { sourceInstantTimelineUs } from '../state/summary'
+import { freshTiming, sourceInstantTimelineUs } from '../state/summary'
 
 interface Segment { src_start_us: number; src_end_us: number; text: string; tags?: string[] }
 
 /** The cached description of a source for a purpose, or null when there is
- *  none (never described, or no engine set up). */
+ *  none (never described, or no engine set up). Throws when the cache exists
+ *  but cannot be read. */
 export type DescriptionReader = (mediaId: string, purpose: DescriptionPurpose) => Promise<unknown | null>
 
 export interface ProjectMoments {
@@ -22,7 +22,13 @@ export interface ProjectMoments {
   /** Video sources placed in the project, and how many of them have any
    *  cached description, so a reader can tell "not found" from "not described". */
   video_sources: number; described_sources: number
+  /** Sources whose cache could not be read: a fault, not "undescribed". */
+  unreadable_sources: number
 }
+
+/** Description reads in flight at once; each is a backend round trip that
+ *  reads and parses a cache file. */
+const READ_CONCURRENCY = 8
 
 /** Every Text layer of `project` (caption-role tracks as `caption`). */
 export function projectTexts(project: Project, compositionId?: string): TextSource[] {
@@ -34,7 +40,7 @@ export function projectTexts(project: Project, compositionId?: string): TextSour
       out.push({
         kind: track.role === 'Caption' ? 'caption' : 'text', composition_id: comp.id, layer_id: layer.id,
         t_start_us: layer.t_start_us, t_end_us: layer.t_end_us,
-        content: (layer.params as TextParams).content, timing: layer.metadata?.[CAPTION_TIMING_KEY],
+        content: (layer.params as TextParams).content, timing: freshTiming(project, layer),
       })
     }
   }
@@ -52,12 +58,19 @@ export async function projectMoments(project: Project, read: DescriptionReader, 
     }
   }
   const sources = [...new Set(clips.map((c) => c.layer.params.media))]
-  if (opts.descriptions === false) return { texts, descriptions: [], video_sources: sources.length, described_sources: 0 }
+  if (opts.descriptions === false) return { texts, descriptions: [], video_sources: sources.length, described_sources: 0, unreadable_sources: 0 }
   const cache = new Map<string, { clip: Segment[]; shot: Segment[] }>()
-  await Promise.all(sources.map(async (id) => {
-    const [clip, shot] = await Promise.all([segmentsOf(read, id, 'clip'), segmentsOf(read, id, 'shot')])
-    cache.set(id, { clip, shot })
-  }))
+  const unreadable = new Set<string>()
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < sources.length) {
+      const id = sources[next++]!
+      const [clip, shot] = await Promise.all([segmentsOf(read, id, 'clip'), segmentsOf(read, id, 'shot')])
+      if (clip === null || shot === null) unreadable.add(id)
+      cache.set(id, { clip: clip ?? [], shot: shot ?? [] })
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, sources.length) }, worker))
   const descriptions: DescriptionSource[] = []
   for (const { comp, layer } of clips) {
     const found = cache.get(layer.params.media)
@@ -70,14 +83,28 @@ export async function projectMoments(project: Project, read: DescriptionReader, 
     }
   }
   const described = [...cache.values()].filter((c) => c.clip.length + c.shot.length > 0).length
-  return { texts, descriptions, video_sources: sources.length, described_sources: described }
+  return { texts, descriptions, video_sources: sources.length, described_sources: described, unreadable_sources: unreadable.size }
 }
 
-async function segmentsOf(read: DescriptionReader, mediaId: string, purpose: DescriptionPurpose): Promise<Segment[]> {
-  const doc = await read(mediaId, purpose).catch(() => null) as { segments?: unknown } | null
+/** The well-formed segments of one cache: [] when there is none, null when it
+ *  could not be read. A malformed segment is skipped, never fatal. */
+async function segmentsOf(read: DescriptionReader, mediaId: string, purpose: DescriptionPurpose): Promise<Segment[] | null> {
+  let doc: { segments?: unknown } | null
+  try {
+    doc = await read(mediaId, purpose) as { segments?: unknown } | null
+  } catch {
+    return null
+  }
   if (!doc || !Array.isArray(doc.segments)) return []
-  return doc.segments.filter((s): s is Segment => !!s && typeof s === 'object'
-    && Number.isFinite((s as Segment).src_start_us) && Number.isFinite((s as Segment).src_end_us) && typeof (s as Segment).text === 'string')
+  const out: Segment[] = []
+  for (const s of doc.segments as unknown[]) {
+    if (!s || typeof s !== 'object') continue
+    const v = s as Record<string, unknown>
+    if (!Number.isFinite(v.src_start_us) || !Number.isFinite(v.src_end_us) || typeof v.text !== 'string') continue
+    const tags = Array.isArray(v.tags) ? v.tags.filter((t): t is string => typeof t === 'string') : []
+    out.push({ src_start_us: v.src_start_us as number, src_end_us: v.src_end_us as number, text: v.text, tags })
+  }
+  return out
 }
 
 /** A described source span as the clip plays it, on its composition's frame
