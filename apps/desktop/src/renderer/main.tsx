@@ -285,6 +285,7 @@ function Root() {
         installDecodeBenchHooks();
       },
     );
+    void import("./testhook/filterProbe").then(({ installFilterTestHooks }) => installFilterTestHooks());
   }, []);
 
   // Flash-free startup: the Electron main window is created hidden (the main

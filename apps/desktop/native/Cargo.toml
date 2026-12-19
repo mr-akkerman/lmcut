@@ -54,6 +54,10 @@ schemars = "1"
 imbl = { version = "7", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 blake3 = "1"
+# Custom filters (ADR 0174, src/filters.rs): parses and checks a project's
+# WGSL, re-emits it for WebGPU and translates it to GLSL ES 3.00 for WebGL2.
+# Pinned: the GLSL shell renames this version's generated identifiers.
+naga = { version = "=31.0.1", default-features = false, features = ["wgsl-in", "wgsl-out", "glsl-out"] }
 chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
 parking_lot = "0.12"
 sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }

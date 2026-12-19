@@ -27,6 +27,7 @@ mod compute_jobs;
 #[cfg(windows)]
 mod d3d;
 mod events;
+mod filters;
 #[cfg(windows)]
 mod gpu_hardware;
 #[cfg(target_os = "linux")]

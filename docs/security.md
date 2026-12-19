@@ -66,6 +66,48 @@ decoder.
 session's frozen screenshot and reports ready/hover/finish; main validates the
 owning WebContents and main frame. Captures are never persisted.
 
+## Custom filters
+
+A project can carry its own filters: WGSL `shade` functions (ADR 0174). A
+received project's filter compiles and draws when the project opens, without
+a prompt, because nothing in it reaches script or the file system:
+
+- **Compiled in main, never evaluated.** `compileFilter` in the native core
+  (`native/src/filters.rs`, `naga` pinned to one version) parses the author's
+  text inside the app's own wrapper, validates it, and inspects the IR before
+  any output exists. A source over 64 KB, over 24 params, a param key outside
+  `^[a-z][a-z0-9_]{0,31}$` (or that WGSL reserves), brackets nested past 32
+  levels or more than 32 prefix operators in a row are refused before parsing.
+  The parse runs on its own thread with a 64 MB stack, under `catch_unwind` and
+  a 3-second budget, at most four at once, off the event loop: a pathological
+  source can neither hang nor crash main.
+- **Only functions.** The author's part may declare functions, structs and
+  constants. Entry points, bindings, module-scope `var`, `override`, runtime-
+  or override-sized arrays and binding arrays are refused; an array type holds
+  at most 1024 elements (nested arrays multiplied), loops nest at most four
+  deep, a function has at most 8192 expressions, and there are at most 64
+  functions. Names starting with `_`, `lm_`, `Lm` or `gl_`, and the GLSL shell's
+  own names, are the wrapper's. The author's text is parsed with nothing after
+  it, so an unclosed declaration or comment cannot reach into the wrapper's
+  entry points. An endless loop is not decidable statically: it is left to the
+  GPU process's watchdog, and a lost device is handled as ADR 0174 describes.
+- **The frame through `src` only.** An author function may read the globals
+  `p` and `ctx` and call `src`, `hash` and `noise`; any other wrapper global
+  (the input texture, its sampler, the filter uniforms, the params block) or
+  wrapper function is refused. `src(uv)` clamps its read inside Pixi's input
+  clamp, so a filter never reads another pooled texture.
+- **No author text reaches Pixi.** WebGPU gets WGSL re-emitted from the
+  checked IR, so comments and text `naga` ignores cannot steer Pixi's source
+  parsing. WebGL2 gets `naga`'s GLSL ES 3.00 translation inside the app's
+  shell: the names Pixi binds (`vTextureCoord`, `finalColor`, `uTexture`, the
+  global filter uniforms, the `filterParams` block) are the shell's. Params
+  travel in one fixed block (`array<vec4f, 24>` and the frame context) that the
+  filter uploads itself (`CustomFilter.ts`), never as named uniforms, so no
+  project string reaches Pixi's generated `new Function` code. A filter's name
+  never reaches a program either: every program is named `custom-filter`.
+- Translations are derived and cached by a hash of the source and its params
+  (`main/filters/compileFilter.ts`), never stored in the project.
+
 ## Motif documents
 
 A Motif is untrusted, user- or agent-authored web content that the app runs to

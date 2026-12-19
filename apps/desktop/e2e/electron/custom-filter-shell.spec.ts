@@ -1,0 +1,100 @@
+import { test, expect, type Page } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { launchApp } from './helpers/driver'
+
+// The custom filter compiler's two outputs drawn by Pixi's real filter paths
+// (ADR 0174: proving the GLSL shell against WebGL2's FilterSystem): the same
+// sources compile once in the native core and draw over a solid sprite on
+// WebGL2 and on WebGPU, reading params, uv, the frame context and the seeded
+// hash identically. GPU-dependent, so local-only like the other effect gates.
+
+const core = createRequire(import.meta.url)('@lmcut/core') as { compileFilter(source: string, paramsJson: string): Promise<string> }
+
+interface Compiled { wgsl: string; glsl: string }
+interface Probe { backend: string; width: number; height: number; pixels: number[]; glError: number | null }
+
+async function compile(source: string, params: Array<{ key: string; kind: string }> = []): Promise<Compiled> {
+  const r = JSON.parse(await core.compileFilter(source, JSON.stringify(params))) as { ok: boolean; wgsl: string; glsl: string; errors: unknown[] }
+  if (!r.ok) throw new Error(`did not compile: ${JSON.stringify(r.errors)}`)
+  return { wgsl: r.wgsl, glsl: r.glsl }
+}
+
+/** The 104-float block: 24 slots, then frame0 (time, frame, seed) and frame1 (resolution). */
+function block(slots: number[][], ctx: { time: number; frame: number; seed: number; w: number; h: number }): number[] {
+  const out = new Array<number>(104).fill(0)
+  slots.forEach((s, i) => s.forEach((v, c) => { out[i * 4 + c] = v }))
+  out.splice(96, 6, ctx.time, ctx.frame, ctx.seed, 0, ctx.w, ctx.h)
+  return out
+}
+
+async function probe(page: Page, compiled: Compiled, preference: 'webgl' | 'webgpu', uniforms: number[], size = 8, bare = false): Promise<Probe> {
+  return (await page.evaluate(
+    (a) => (window as any).__lmcutTest.probeCustomFilter(a),
+    { compiled, preference, uniforms, color: 0x808080, size, bare },
+  )) as Probe
+}
+
+const at = (p: Probe, x: number, y: number) => p.pixels.slice((y * p.width + x) * 4, (y * p.width + x) * 4 + 4)
+const CTX = { time: 2.25, frame: 51, seed: 1234, w: 2048, h: 1024 }
+
+test('a compiled custom filter draws the same on WebGL2 and WebGPU', async () => {
+  test.skip(!!process.env.CI, 'GPU-dependent: local-only')
+  const { app, page } = await launchApp()
+  try {
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('PAGE', m.type(), m.text().slice(0, 1500)) })
+    await page.waitForFunction(() => typeof (window as any).__lmcutTest?.probeCustomFilter === 'function', null, { timeout: 30_000 })
+
+    const tint = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f {\n  return vec4f(mix(color.rgb, p.tint, p.amount), color.a);\n}\n', [{ key: 'amount', kind: 'number' }, { key: 'tint', kind: 'color3' }])
+    const uv = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f { return vec4f(uv.x, uv.y, 0.0, 1.0); }\n')
+    const ctx = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f { return vec4f(fract(ctx.time_s), ctx.frame / 255.0, ctx.resolution.x / 4096.0, 1.0); }\n')
+    const noise = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f { return vec4f(vec3f(hash(vec3f(floor(uv * 4.0), ctx.frame))), 1.0); }\n')
+
+    const results: Record<string, Record<string, Probe>> = {}
+    for (const backend of ['webgl', 'webgpu'] as const) {
+      const r: Record<string, Probe> = {}
+      r.bare = await probe(page, tint, backend, block([], CTX), 8, true)
+      console.log(`CUSTOM_FILTER ${backend} bare`, r.bare.backend, at(r.bare, 4, 4))
+      r.tint = await probe(page, tint, backend, block([[1], [1, 0.5, 0]], CTX))
+      if (r.tint.backend !== backend) {
+        test.info().annotations.push({ type: 'skip-backend', description: `${backend} unavailable (got ${r.tint.backend})` })
+        continue
+      }
+      r.half = await probe(page, tint, backend, block([[0.5], [1, 1, 1]], CTX))
+      r.uv = await probe(page, uv, backend, block([], CTX), 16)
+      r.ctx = await probe(page, ctx, backend, block([], CTX))
+      r.noise = await probe(page, noise, backend, block([], CTX), 16)
+      r.reseeded = await probe(page, noise, backend, block([], { ...CTX, seed: 99 }), 16)
+      results[backend] = r
+
+      for (const [k, v] of Object.entries(r)) expect(v.glError ?? 0, `${backend} ${k} GL error`).toBe(0)
+      console.log(`CUSTOM_FILTER ${backend} tint`, at(r.tint, 4, 4), 'half', at(r.half, 4, 4), 'ctx', at(r.ctx, 4, 4), 'uv corners', at(r.uv, 0, 0), at(r.uv, 15, 15))
+      // Params from their slots: amount 1 replaces grey with the tint.
+      expectNear(at(r.tint, 4, 4), [255, 128, 0, 255])
+      // Half-way to white from the 0x80 grey the shade reads through src.
+      expectNear(at(r.half, 4, 4), [192, 192, 192, 255])
+      // Frame context: fract(2.25), frame 51, resolution 2048 / 4096.
+      expectNear(at(r.ctx, 4, 4), [64, 51, 128, 255])
+      // uv spans the frame: red grows left to right, green top to bottom.
+      expect(at(r.uv, 15, 8)[0]).toBeGreaterThan(at(r.uv, 0, 8)[0] + 200)
+      expect(at(r.uv, 8, 15)[1]).toBeGreaterThan(at(r.uv, 8, 0)[1] + 200)
+      // The hash varies across cells and with the seed.
+      expect(new Set(r.noise.pixels.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(4)
+      expect(r.reseeded.pixels).not.toEqual(r.noise.pixels)
+    }
+    expect(results.webgl, 'WebGL2 is the export backend and must run').toBeDefined()
+    if (results.webgl && results.webgpu) {
+      // The integer hash is exact, so the two backends agree to the byte;
+      // the rest to rounding.
+      expect(results.webgpu.noise.pixels).toEqual(results.webgl.noise.pixels)
+      for (const k of ['tint', 'half', 'ctx', 'uv']) {
+        results.webgpu[k]!.pixels.forEach((v, i) => expect(Math.abs(v - results.webgl![k]!.pixels[i]!), `${k}[${i}]`).toBeLessThanOrEqual(2))
+      }
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+function expectNear(actual: number[], expected: number[], tol = 3): void {
+  expected.forEach((v, i) => expect(Math.abs(actual[i]! - v), `${JSON.stringify(actual)} vs ${JSON.stringify(expected)}`).toBeLessThanOrEqual(tol))
+}
