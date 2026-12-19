@@ -26,9 +26,9 @@ are numbers only (ADR 0027), so nothing on an effect can name a file.
 - **An effect gains an optional `asset: { media_id } | null`** (schema 6). The
   `lut` kind requires one and has an `intensity` param. Validation treats it as
   a media reference (`MissingMedia` when it names no item). `delete_media` of a
-  LUT in use refuses with `MediaInUse`, listing the layers whose effects use
-  it; `force` removes those effects (never their layers) and the look entries
-  using it.
+  LUT in use refuses with `MediaInUse`, listing the layers whose effects and
+  the looks whose templates use it; `force` removes those effects (never their
+  layers) and those templates (the looks stay), as `delete_filter` does.
 - **Drawing.** The renderer reads the LUT by media id, never by a path it
   supplies. A 3D LUT is laid out as a grid of tiles (65³ is 9 × 8 tiles of
   65², 585 × 520), within every backend's texture limit; a 1D LUT is one row,

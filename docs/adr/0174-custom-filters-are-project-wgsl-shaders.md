@@ -27,15 +27,17 @@ range, step? }`; keys match `^[a-z][a-z0-9_]{0,31}$`. A layer uses a filter as
 an ordinary effect of kind `custom.<filter_id>`. Stored effect params stay
 scalar `Animated<number>`: a `color3` key `tint` is stored as `tint_r`,
 `tint_g`, `tint_b` (grouped in the inspector like the chroma key's colour) and
-reaches the shader as one `vec3f`; a `toggle` is 0 or 1. They are keyframed as
-`effects[<effect_id>].params[<key>]`. `meta` (ADR 0177) says where and when
+reaches the shader as one `vec3f`; a `toggle` is 0 or 1. Keyframes address
+the stored scalar key, `effects[<effect_id>].params[<stored_key>]` (`tint_r`).
+A definition whose expanded keys collide (`tint` as `color3` beside a
+`tint_r`) is refused. `meta` (ADR 0177) says where and when
 the filter fits; its `summary` is the description the UI shows.
 
 This widens ADR 0027's boundary: the command layer now resolves
 `custom.<filter_id>` against `project.filters` (unknown filter refused over
 MCP, param defaults for reads and keyframes), and `delete_filter` refuses
 while a layer or look uses the filter unless `force`, which removes those
-effects. An unknown kind written by a newer build is still stored and skipped.
+effects from layers and those templates from looks (the looks stay). An unknown kind written by a newer build is still stored and skipped.
 
 **Language and contract.** One source, WGSL. The author writes
 `fn filter(color: vec4f, uv: vec2f) -> vec4f` and may call `src(uv)`,
@@ -55,18 +57,26 @@ before anything runs: only `filter` and helper functions may be declared (no
 bindings, entry points, overrides or storage), arrays and loop nesting are
 bounded, and a parse runs with a size, depth and time budget under
 `catch_unwind`, off the main event loop, so a pathological source cannot hang
-or crash main. Errors return with line and column. The app supplies both
-shader stages for both backends: WGSL as written, and GLSL ES 3.00 that
-`naga` translates from the same wrapper and the app adapts to Pixi's WebGL
-filter (`uTexture`, `vTextureCoord`, `precision highp float`). Translations
-are derived, keyed by the source's hash, never stored. Proving that link
-against Pixi's WebGL2 `FilterSystem` is the first step of the compiler task.
+or crash main. Errors return with line and column.
+
+Nothing the author typed reaches Pixi as text. For WebGPU the app gives Pixi
+WGSL re-emitted from the checked IR (`naga`'s WGSL back end), so comments or
+text that `naga` ignores cannot steer Pixi's own source parsing. For WebGL2
+`naga` translates only the author's functions; the app's own GLSL ES 3.00
+shell around them supplies what Pixi's WebGL2 filter path binds by name:
+Pixi's default filter vertex stage (`aPosition`, `vTextureCoord`), Pixi's
+global filter uniforms as loose uniforms, `uTexture`, `precision highp
+float`, and the params block under the name Pixi looks up. Translations are
+derived, keyed by the source's hash, never stored. Proving this shell against
+Pixi's WebGL2 `FilterSystem` is the first step of the compiler task.
 
 **Uniform safety.** Project text never names a Pixi uniform or resource. Every
-custom filter's params travel in fixed slots (`uParams: array<vec4f, 24>`,
-packed in declaration order, the same layout under std140 and WGSL), and the
-wrapper reads `p.<key>` from them. Pixi's `new Function` setters see only the
-app's fixed names.
+custom filter's params travel in fixed slots (`array<vec4f, 24>`, packed in
+declaration order, the same layout under std140 and WGSL), and the wrapper
+reads `p.<key>` from them. The slots are a buffer the app fills and uploads
+itself, not a `UniformGroup` array, so neither Pixi's generated setters nor
+its array sync touch them; Pixi's `new Function` code sees only the app's
+fixed names.
 
 **Sandbox.** The shader sees the input frame, its params and the context:
 no other textures, files, network or script. Limits: 64 KB of source, 24
