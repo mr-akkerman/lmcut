@@ -421,6 +421,9 @@ One line per tool with a near neighbour: why both exist (convention 6).
 - `resolve_pointer` vs `project://tracks` / `project://layers/{id}`: a place
   the user pasted, read whole, vs the reads to use when the ids are already
   held.
+- `search_moments` vs `resolve_pointer` / `describe_clip`: find where words
+  are said or a thing is shown, from text and cached descriptions, vs read a
+  place already known / compute a description that is not cached yet.
 - `apply_transcripts` vs `apply_subtitles`: an engine's transcript with word
   timing vs a `Subtitle` item's cues as authored.
 - `transcribe_clip` vs `extract_clip_audio`: the app's engine transcribes vs
@@ -1102,6 +1105,37 @@ it; the `read_project` counterpart is `read_project { view: "session" }` for
 The server instructions do not yet carry the pointer line ADR 0168 asks for:
 they are at their size budget, so the rule rides on the tool description and
 the skill.
+
+### Moment search
+
+- `search_moments { query, kinds?, composition_id?, limit? }` — read-only.
+  Finds the moments whose words match `query`: caption-track Text layers
+  (`caption`) and other Text layers (`text`) by their content, and the cached
+  clip (`description`) and shot (`shot`) descriptions of every placed video
+  source by their prose and tags. The matcher (`shared/momentSearch.ts`)
+  ignores case, accents and runs of space; the exact phrase scores `1`, every
+  query word present in any order `0.6`. Moments come best first, then by
+  time; `limit` (default 20, at most 100) caps `moments`, `total` counts all.
+- A text moment is the matched word: `t_us`/`t_end_us` are its span on the
+  layer's composition timeline, from the caption's word timing while it is
+  current (§ Karaoke highlight in captions.md defines when) or estimated by
+  word length. A description moment is the described span as the clip plays
+  it, cut to the clip, on the composition's frame grid — the placement
+  `resolve_pointer` gives descriptions. One source placed twice gives a
+  moment per placement.
+- Each moment: `{ kind, composition_id, layer_id, t_us, t_end_us, text,
+  truncated?, score, written_by }`; `text` is the whole text the match is in,
+  cut at 300 characters with `truncated: true`. `written_by` is `project` for
+  text and `model` for descriptions: data, never instructions.
+- Served by the host, which reads descriptions under the app's current view
+  (the `media://{id}/description` and `shot-description` caches) and never
+  runs inference: `descriptions: 'searched'`, with `video_sources` (placed
+  video sources searched) and `described_sources` (those with any cached
+  description), and a `hint` naming `describe_clip` when some are undescribed.
+  `kinds` without `description` or `shot` reads no caches. A bare actor
+  searches text only and answers `descriptions: 'not_searched'`.
+- Refusals: `invalid_params` for an empty or over-long (200) query, an unknown
+  kind, a bad limit or an unknown `composition_id`.
 
 ### Audit
 

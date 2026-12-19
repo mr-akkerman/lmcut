@@ -1280,6 +1280,7 @@ const ruRU: RussianResources<Resources> = {
       "delete_tacks": "Удалить пометки",
       "update_brief": "Ответить по задаче",
       "resolve_pointer": "Найти место",
+      "search_moments": "Поиск по видео",
       "analyze_clip": "Проанализировать клип",
       "analyze_audio": "Проанализировать звук исходника",
       "describe_clip": "Описать содержимое клипа",

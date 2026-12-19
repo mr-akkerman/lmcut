@@ -1049,7 +1049,9 @@ presets in `shared/pause-presets.ts`.
 review). Commands execute; a Group opens its timeline; everything else navigates
 (select, seek, scroll). A description row is one segment on one placement:
 activating it selects the clip and seeks to the segment start; a source only in
-the pool contributes none. The index holds only cached data — opening the
+the pool contributes none. A caption row selects the cue and seeks to the word
+the query matched (§ Moment search), falling back to the cue's start when only
+a fuzzy match found it. The index holds only cached data — opening the
 palette never runs a model. Navigating never changes play state. Commands,
 Groups, tracks and clips also index their en-US label. Not indexed: effect parameters, keyframe values,
 project-settings values; no search history.
@@ -1070,6 +1072,23 @@ no-ops. Dependency: `fuzzysort` (`cmdk` binds Radix; the app is on Base UI).
 
 Code: `renderer/search/`; commands from `renderer/commands/registry.ts` +
 `appCommands.ts`; navigation in `renderer/state/navigation.ts`.
+
+## Moment search
+
+Finding where something is said or shown, for an agent and for the palette
+alike (`shared/momentSearch.ts`). Text layers are searched by content —
+caption tracks as `caption`, others as `text` — and land on the matched word:
+the caption's transcript word timing while it is current, else the cue's span
+shared by word length (the words a karaoke highlight lights). Cached clip and
+shot descriptions are searched by prose and tags and land on the described
+span as each placement plays it. Case, accents and runs of space are ignored;
+the exact phrase ranks above all its words in any order. Nothing is computed:
+an undescribed source is reported, not described.
+
+- Agents: MCP `search_moments` (docs/mcp.md § Moment search), served by the
+  host with the description caches; `main/search/` gathers the project.
+- The palette (§ Global search palette) keeps its fuzzy ranking and uses the
+  same word placement when a caption row is activated.
 
 ## Color picker (eyedropper)
 

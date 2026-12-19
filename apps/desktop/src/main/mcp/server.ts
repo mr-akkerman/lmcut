@@ -62,6 +62,7 @@ import { withLog, NO_MCP_LOG, type McpCommitWindow, type McpLogDeps, type McpRow
 import { TACK_TOOLS, isTacksUri, readTacksResource, readTacksView, runTackTool } from './tackTools.js'
 import { briefChangesId, isBriefsUri, parseBriefsQuery, readBriefChangesResource, readBriefsResource, readBriefsView, runUpdateBrief } from './briefTools.js'
 import { runResolvePointer } from './pointerTools.js'
+import { runSearchMoments } from './momentTools.js'
 import { heldForAudit } from '../lint/audits.js'
 import { ComputeCancelledError, type ComputeCaller } from '../compute/jobs.js'
 import { clipJobSpec } from '../compute/clipJob.js'
@@ -591,6 +592,11 @@ async function dispatchTool(
       tacks: tsHost.agent?.tacks ?? null,
       readDescription: (mediaId) => readMediaDescription(backend, getTsHost, mediaId, getVlm),
     }, args)
+  }
+  // Moment search reads the cached descriptions beside the project text, so
+  // the host answers it; a bare actor searches the text alone.
+  if (tsHost && name === 'search_moments') {
+    return runSearchMoments(tsHost.actor.snapshot(), (mediaId, purpose) => readMediaDescription(backend, getTsHost, mediaId, getVlm, purpose), args)
   }
   if (tsHost?.audits && name === 'check_composition') {
     try {

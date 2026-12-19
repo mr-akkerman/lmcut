@@ -193,6 +193,19 @@ describe("SearchPalette", () => {
     });
   });
 
+  it("parks the playhead on the matched word of a caption, not the cue's start", async () => {
+    useProjectStore.getState().apply(fixtureSummary());
+    render(<SearchPalette onClose={vi.fn()} />);
+    await userEvent.keyboard("一行");
+    const row = screen.getAllByRole("option").find((el) => el.textContent?.includes("字幕第一行"));
+    await userEvent.click(row!);
+    expect(revealLayerWithoutSeek).toHaveBeenCalledWith("lc");
+    // Five characters over 1–3 s, each lit alone: the match starts on the
+    // fourth, 1.2 s into the cue.
+    expect(jumpToTimeUs).toHaveBeenCalledWith(2_200_000);
+    expect(jumpToLayer).not.toHaveBeenCalled();
+  });
+
   it("finds a marker by a word written only in its note, and shows that word", async () => {
     render(<SearchPalette onClose={vi.fn()} />);
     await userEvent.keyboard("crooked");

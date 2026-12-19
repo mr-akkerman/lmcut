@@ -1518,6 +1518,7 @@ const enUS = {
     "delete_tacks": "Remove tacks",
     "update_brief": "Answer brief",
     "resolve_pointer": "Look up a place",
+    "search_moments": "Search the video",
     "analyze_clip": "Analyze clip",
     "analyze_audio": "Analyze source audio",
     "describe_clip": "Describe clip content",

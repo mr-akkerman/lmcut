@@ -61,6 +61,8 @@ import { parseMechanical, prodColorParams, prodTextParams, prodMediaLayer, resol
 import { mapCommandError, MCP_ARG_PARSERS, toolEmpty, toolText, checkEffectPatchAgainst, checkEffectParamValues, parseUuid, parseNum, parseNumOpt, parseStr, parseBool, parseTransitionKind, parseTransitionKindOpt, parseTransitionPlacement, McpArgError, shapeGetParamTrack, keyframePresent, mcpDef, easingSegment, TEXT_SCALE_RULE, type AddLayerSpec, type McpCallResult, type McpToolErrorJson, type TrackValue , SCOPED_PROJECT_VIEWS} from './mcp-commands'
 import { upsertKeyframe, removeKeyframe, retimeKeyframe, setSegmentEasing, setAuto, setTangent, setContinuity } from './keyframeEdits'
 import { resolvePointer } from './pointerResolve'
+import { momentsRecord, type SearchArgs } from '../search/momentsRecord'
+import { projectTexts } from '../search/projectMoments'
 import { MCP_RESULT_READERS, adjusted, committedTrackResult, keyframeByIdResult, linkRecord, markerRecord, newLayerIds, paramTrackResult, setKeyframeResult, splitSiblings, toolRecord, type ResultCtx } from './mcp-results'
 import { readLayerTrack, parseEffectParamKey } from './mutations/params'
 import { effectsCatalogView } from '../../shared/effects/catalogView'
@@ -2290,6 +2292,13 @@ export function createActor(opts: ActorOptions): ActorHandle {
           const p = mcpDef(name).parseDedicated!(a)
           const r = resolvePointer(current(), p.pointer as string, null)
           return r.ok ? { ok: true, result: toolRecord(r.record) } : { ok: false, error: r.error }
+        }
+        // The host adds the cached descriptions; a bare actor searches text.
+        case 'search_moments': {
+          const args = mcpDef(name).parseDedicated!(a) as unknown as SearchArgs
+          const snap = current()
+          if (args.composition_id !== null && !snap.compositions[args.composition_id]) return { ok: false, error: { code: 'invalid_params', message: `no composition ${args.composition_id} — project://compositions lists them` } }
+          return { ok: true, result: toolRecord(momentsRecord(args, projectTexts(snap, args.composition_id ?? undefined), [], null)) }
         }
         case 'begin_agent_session': {
           const p = mcpDef('begin_agent_session').parseDedicated!(a)
