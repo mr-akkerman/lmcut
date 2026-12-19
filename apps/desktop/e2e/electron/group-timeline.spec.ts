@@ -161,6 +161,15 @@ const layerById = (c: WireComposition, id: string): WireLayer => {
 /// edge — inside `LayerBlock`'s 6 px trim zone, and inside the clip, so the
 /// press lands on the block rather than on the lane behind it.
 const dragOutEdge = async (page: Page, target: Locator, dxPx: number) => {
+  // A short window (a CI runner's screen) leaves the clip's out edge past the
+  // timeline's right side, where no pointer reaches it: scroll it in first.
+  await target.evaluate((el) => {
+    let scroller = el.parentElement;
+    while (scroller && scroller.scrollWidth <= scroller.clientWidth) scroller = scroller.parentElement;
+    if (!scroller) return;
+    const over = el.getBoundingClientRect().right - (scroller.getBoundingClientRect().right - 48);
+    if (over > 0) scroller.scrollLeft += over;
+  });
   const box = await target.boundingBox();
   if (!box) throw new Error("target has no layout box");
   const y = box.y + box.height / 2;
