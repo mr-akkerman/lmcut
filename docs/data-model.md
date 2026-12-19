@@ -248,6 +248,9 @@ master (why: [platform-codecs.md](platform-codecs.md#12-export-from-original-nee
 `kind` is decided at import by `detect_kind` (`native/src/io/probe.rs`),
 ffprobe first, extension fallback:
 
+- `.ttf` / `.otf` means `Font`, by extension and never probed (ffprobe has no
+  font demuxer).
+
 - A video stream means `Video`, except: cover art (`disposition.attached_pic`)
   is ignored; a still-image codec counts as `Video` only when it moves with a
   real video codec (motion-JPEG stays `Video`); animated GIF / WebP / APNG / AVIF
@@ -262,6 +265,7 @@ ffprobe first, extension fallback:
 | Audio | wav mp3 flac aac m4a ogg opus | waveform + conform only, ready once the copy lands |
 | Image | png jpg jpeg gif webp bmp | none — rendered from the original |
 | Subtitle | srt ass vtt | none |
+| Font | ttf otf | none |
 
 The extension fallback also maps `tif`/`tiff`, `avif`, `apng` to `Image`. The
 dialog omits TIFF because Chromium's `createImageBitmap` cannot decode it, and
@@ -269,7 +273,14 @@ omits AVIF (drag-drop and MCP still import it). Still images get a 3 s default
 duration; animated images decode all frames once via WebCodecs `ImageDecoder`
 and loop to fill the layer (one native loop when placed). Subtitle items carry
 no picture: `apply_subtitles` turns one into caption `Text` layers
-([captions.md](captions.md)).
+([captions.md](captions.md)). Font items carry no picture or sound either: their
+`metadata.font` — `{ family, weight: [lo, hi], italic }` (Rust `FontMeta`),
+absent for every other kind and `#[serde(default)]`, so no schema bump — is
+read from the file by the TS host before the item is added, and a Text layer
+uses the font by naming that family ([captions.md § Fonts](captions.md#fonts)).
+Readers accept it only through `readFontMeta` (`shared/pooledFont.ts`): a
+hand-edited record with a malformed family or weights is treated as no font.
+An older build cannot open a project holding a Font item (ADR 0173).
 
 ## Track
 

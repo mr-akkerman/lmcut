@@ -85,4 +85,22 @@ describe("FontSelect", () => {
     expect(own.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText("fonts.group_current")).toBeTruthy();
   });
+
+  it("lists the project's own fonts in their own group, ahead of the library", async () => {
+    getFamilies.mockResolvedValue([]);
+    const { useProjectStore } = await import("../state/projectStore");
+    const prior = useProjectStore.getState().summary;
+    useProjectStore.setState({ summary: { ...(prior ?? {}), media: [{ id: "m1", kind: "Font", available: true, font: { family: "Lobster", weight: [400, 400], italic: false } }] } as never });
+    try {
+      render(<FontSelect value={DEFAULT_CAPTION_FONT_FAMILY} onValueChange={vi.fn()} ariaLabel="Font" />);
+      await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+      fireEvent.click(screen.getByRole("combobox"));
+      const group = (await screen.findByText("fonts.group_project")).closest("[role=group]") as HTMLElement;
+      // The project's file shadows the library family of its name: one row, here.
+      expect(group.textContent).toContain("Lobster");
+      expect(screen.getAllByRole("option", { name: "Lobster" })).toHaveLength(1);
+    } finally {
+      useProjectStore.setState({ summary: prior });
+    }
+  });
 });

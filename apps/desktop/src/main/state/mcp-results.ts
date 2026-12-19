@@ -17,6 +17,7 @@
 // requested one (today: the frame/sample-grid snap). The policy for what may be
 // adjusted silently and what must refuse lives with the mutations; this file
 // only reports the difference.
+import { readFontMeta, type MediaFontMetadata } from '../../shared/pooledFont'
 import type { Composition, Layer, Project, Uuid } from './model'
 import { stitchIdOf } from './mutations/stitch'
 import { eachLayer, videoDisplaySize } from './model'
@@ -159,6 +160,8 @@ export function effectRecord(p: Project, layerId: Uuid, effectId: Uuid): EffectR
 export interface MediaRecord {
   media_id: Uuid; kind: string; label: string | null; path: string
   duration_us: number | null; width: number | null; height: number | null; has_audio: boolean
+  /** A `Font` item's faces: the family a layer names to use it. */
+  font?: MediaFontMetadata
 }
 export function mediaRecord(p: Project, id: Uuid): MediaRecord | null {
   const m = p.media_pool[id]
@@ -168,7 +171,13 @@ export function mediaRecord(p: Project, id: Uuid): MediaRecord | null {
     duration_us: m.metadata.duration_us ?? null,
     width: videoDisplaySize(m.metadata.video)?.width ?? null, height: videoDisplaySize(m.metadata.video)?.height ?? null,
     has_audio: m.kind === 'Audio' || m.metadata.audio != null,
+    ...(m.kind === 'Font' ? fontField(m.metadata.font) : {}),
   }
+}
+
+function fontField(raw: unknown): { font?: MediaFontMetadata } {
+  const font = readFontMeta(raw)
+  return font ? { font } : {}
 }
 
 // ── Diffs between the two snapshots ─────────────────────────────────────────

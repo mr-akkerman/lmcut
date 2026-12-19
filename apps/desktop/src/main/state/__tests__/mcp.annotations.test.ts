@@ -81,6 +81,7 @@ describe('the read set', () => {
       check_composition: {},
       resolve_pointer: { pointer: `lmcut://${actor.snapshot().project_id}/clip/${layerId}` },
       search_moments: { query: 'anything' },
+      list_fonts: {},
     }
     const reads = MCP_TOOL_DEFS.filter((d) => d.annotations.readOnlyHint === true).map((d) => d.name)
     expect(reads.sort()).toEqual(Object.keys(argsFor).sort()) // a new TS read tool needs its probe here

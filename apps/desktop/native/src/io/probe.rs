@@ -123,7 +123,7 @@ pub async fn probe_metadata_scoped(
     path: &Path,
     cache: &crate::cache::CacheLayout,
 ) -> Result<MediaMetadata> {
-    if !ffprobe_is_installed() {
+    if !ffprobe_is_installed() || is_font_path(path) {
         return Ok(MediaMetadata::default());
     }
     let mut command = FfmpegCommand::ffprobe(Bound::Timeout(PROBE_TIMEOUT));
@@ -259,7 +259,18 @@ fn container_is_image(format_name: Option<&str>) -> bool {
     }
 }
 
+/// A font file by extension. ffprobe has no font demuxer, so a font is never
+/// probed: its kind comes from here and its faces from the file itself.
+pub fn is_font_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf"))
+}
+
 pub fn detect_kind(path: &Path, metadata: &MediaMetadata) -> MediaKind {
+    if is_font_path(path) {
+        return MediaKind::Font;
+    }
     if let Some(v) = &metadata.video {
         let codec = v.codec.as_str();
         let image_container = container_is_image(metadata.container_format.as_deref());
@@ -561,6 +572,7 @@ impl RawProbe {
             video,
             audio,
             container_format,
+            font: None,
         }
     }
 }
@@ -1052,6 +1064,9 @@ mod tests {
             ("/x/a.apng", MediaKind::Image),
             ("/x/a.ass", MediaKind::Subtitle),
             ("/x/a.vtt", MediaKind::Subtitle),
+            ("/x/a.ttf", MediaKind::Font),
+            ("/x/a.OTF", MediaKind::Font),
+            ("/x/a.woff2", MediaKind::Video),
             ("/x/a.unknown-ext", MediaKind::Video),
             ("/x/no-extension", MediaKind::Video),
         ];

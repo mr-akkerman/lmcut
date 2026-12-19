@@ -326,6 +326,13 @@
   stroke-width: 1.5;
 }
 
+/* A font item's specimen, set in its own face. */
+.media-font-specimen {
+  font-size: var(--font-size-hero);
+  line-height: 1;
+  color: var(--muted-foreground);
+}
+
 .media-item-name {
   display: block;
   width: 100%;

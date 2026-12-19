@@ -1,4 +1,6 @@
 import { applyRetimeLayers, applyPreservePitch } from './mutations/retime'
+import { listFonts } from '../fonts/listFonts'
+import { readFontMeta } from '../../shared/pooledFont'
 import type { RetimeTarget } from '../../shared/timeMapping'
 // apps/desktop/src/main/state/actor.ts
 import { isDeepStrictEqual } from 'node:util'
@@ -163,6 +165,8 @@ export interface ActorOptions {
    *  slots (`font_<slot>` Motif props). Absent or null: not known yet, so a
    *  slot gets its whole preference list. */
   installedFonts?: () => ReadonlySet<string> | null
+  /** The installed families as the machine names them, for `list_fonts`. */
+  installedFontNames?: () => readonly string[] | null
   /** Status-log seam (reconcile-dropped-transition rows). Optional → no-op when
    *  omitted (tests that do not care about logging). Called AFTER a successful
    *  commit is recorded; a throwing emit is caught and must never abort. */
@@ -251,6 +255,13 @@ export interface ActorHandle {
    *  Called by the host after motif-store-mutating operations to keep the catalog
    *  current for the content-window clamp in applyUpdateLayerParams. */
   setUserMotifManifests(ms: Manifest[]): void
+}
+
+/** A Font item is a typeface, not a layer: the refusal names the family a
+ *  Text layer sets to use it. */
+function fontIsNoLayer(at: string, mediaId: string, item: MediaItem): string {
+  const family = readFontMeta(item.metadata.font)?.family
+  return `${at}: media ${mediaId} is a font, not a picture or a sound. Set it on a Text layer by family${family ? ` — font_family "${family}"` : ''} (update_layer_params, add_layers kind text, restyle_captions); list_fonts lists every family.`
 }
 
 export function createActor(opts: ActorOptions): ActorHandle {
@@ -1967,6 +1978,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         if (item.kind === 'Audio') throw new McpArgError(`${at}: media ${c.media} is audio-only: a visual layer over it would draw nothing, and the mixer reads Audio layers only, so it would be silent as well. Use kind audio with the same span and src_in_us.`, `${at}.content.media_id`)
         if (item.kind === 'Subtitle') throw new McpArgError(`${at}: media ${c.media} is a subtitle document, not a picture. Use apply_subtitles to lay its cues onto the caption tracks, or kind text for a single title.`, `${at}.content.media_id`)
         if (item.kind === 'Image') throw new McpArgError(`${at}: media ${c.media} is an Image: a still has no source window. Use kind image.`, `${at}.content.media_id`)
+        if (item.kind === 'Font') throw new McpArgError(fontIsNoLayer(at, c.media, item), `${at}.content.media_id`)
         const hasAudio = item.metadata.audio != null
         if (c.audio === 'linked' && !hasAudio) throw new McpArgError(`${at}.content.audio: media ${c.media} has no audio stream to link; omit audio or send "none"`, `${at}.content.audio`)
         const pair = c.audio === 'linked' || (c.audio === null && hasAudio && snap.settings.auto_pair_audio_on_import === true)
@@ -1976,6 +1988,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
       }
       case 'image': {
         const item = media(c.media)
+        if (item.kind === 'Font') throw new McpArgError(fontIsNoLayer(at, c.media, item), `${at}.content.media_id`)
         if (item.kind !== 'Image') throw new McpArgError(`${at}: media ${c.media} is a ${item.kind} item, not an Image. A Video is kind video, an Audio item kind audio, a subtitle document apply_subtitles.`, `${at}.content.media_id`)
         params = imageOverlayParams(c.media, mediaExtent(item), c.graphic_role, comp)
         break
@@ -1984,6 +1997,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         const item = media(c.media)
         // Refused HERE with the kind named: downstream, the validator only
         // knows a source range does not fit, which reads as arithmetic.
+        if (item.kind === 'Font') throw new McpArgError(fontIsNoLayer(at, c.media, item), `${at}.content.media_id`)
         if (item.kind !== 'Audio' && !(item.kind === 'Video' && item.metadata.audio != null))
           throw new McpArgError(`${at}: media ${c.media} carries no audio (kind ${item.kind}${item.kind === 'Video' ? ', no audio stream' : ''}), so there is nothing for an Audio layer to play. A picture is kind video or image; a subtitle document goes through apply_subtitles.`, `${at}.content.media_id`)
         const base = audioParams(c.media, c.src_in_us, c.src_in_us + span('Audio'))
@@ -2292,6 +2306,10 @@ export function createActor(opts: ActorOptions): ActorHandle {
           const p = mcpDef(name).parseDedicated!(a)
           const r = resolvePointer(current(), p.pointer as string, null)
           return r.ok ? { ok: true, result: toolRecord(r.record) } : { ok: false, error: r.error }
+        }
+        case 'list_fonts': {
+          const p = mcpDef(name).parseDedicated!(a)
+          return { ok: true, result: toolRecord(listFonts(current(), opts.installedFontNames?.() ?? null, p.query as string | null)) }
         }
         // The host adds the cached descriptions; a bare actor searches text.
         case 'search_moments': {

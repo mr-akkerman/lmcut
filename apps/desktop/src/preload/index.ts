@@ -209,6 +209,8 @@ const api: LmcutApi = {
     listFamilies: (): Promise<string[]> => ipcRenderer.invoke('font:listFamilies') as Promise<string[]>,
     resolve: (family: string): Promise<Uint8Array | null> =>
       ipcRenderer.invoke('font:resolve', { family }) as Promise<Uint8Array | null>,
+    readPooled: (mediaId: string): Promise<Uint8Array | null> =>
+      ipcRenderer.invoke('font:readPooled', { mediaId }) as Promise<Uint8Array | null>,
   },
 
   // Event subscription: main relays core events via webContents.send →

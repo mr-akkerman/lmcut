@@ -11,6 +11,7 @@
 // depend on them say so in their message and err toward silence: a finding
 // that is wrong costs the agent a round, a missed one costs nothing new.
 
+import { projectFonts } from '../fonts/listFonts'
 import { createHash } from 'node:crypto'
 import { captionLimits, craftRule, ruleThreshold, type CraftSeverity } from '../../shared/craft'
 import type { Animated, Composition, CompositionRefParams, Layer, MotifParams, Project, Rgba, TextParams } from '../state/model'
@@ -76,6 +77,9 @@ export function compositionRevision(project: Project, compositionId: string, tas
     for (const t of c.tracks) for (const l of t.layers) if (l.params.kind === 'CompositionRef') visit(l.params.composition)
   }
   visit(compositionId)
+  // The project's own fonts decide what can be drawn: importing one makes a
+  // font-unavailable finding stale.
+  h.update(projectFonts(project).map((f) => f.family.toLowerCase()).sort().join('\0')).update('\0')
   return h.update(taste?.revision ?? '').digest('hex')
 }
 
@@ -210,6 +214,9 @@ export interface CheckOptions {
    *  size for the bounds and its role, for what hides the captions. Without
    *  it neither is checked. */
   motif?: MotifLookup
+  /** Whether a `font.family` chain can be drawn (`fonts/listFonts.ts`
+   *  `fontAvailability`). Without it fonts are not checked. */
+  fontAvailable?: (family: string) => boolean
 }
 
 export function checkComposition(project: Project, compositionId: string, taste: TasteView | null, range?: [number, number], opts: CheckOptions = {}): CheckResult {
@@ -240,6 +247,9 @@ export function checkComposition(project: Project, compositionId: string, taste:
   }
 
   const visited = new Set<string>()
+  // Families no source can draw, with the layers that name them: one finding
+  // per family, however many captions share it.
+  const unavailable = new Map<string, At[]>()
   const walk = (c: Composition, cid: string, at: Place, window: [number, number] | null) => {
     if (visited.has(cid)) return
     visited.add(cid)
@@ -283,6 +293,7 @@ export function checkComposition(project: Project, compositionId: string, taste:
         }
         if (l.params.kind !== 'Text') continue
         const p = l.params
+        if (opts.fontAvailable && !opts.fontAvailable(p.font.family)) unavailable.set(p.font.family, [...(unavailable.get(p.font.family) ?? []), x])
         const local = textBox(p)
         const box = local && at.map ? boxOf([[local.left, local.top], [local.right, local.top], [local.right, local.bottom], [local.left, local.bottom]], at.map) : null
         if (box) {
@@ -324,6 +335,10 @@ export function checkComposition(project: Project, compositionId: string, taste:
     }
   }
   walk(comp, compositionId, ROOT_PLACE, null)
+
+  for (const [family, xs] of unavailable)
+    add('font-unavailable', xs, `font "${family}" is not a core, project, library or installed font, so ${xs.length === 1 ? 'this layer renders' : `these ${xs.length} layers render`} in the fallback font`,
+      'import its .ttf/.otf with import_media, or pick a family list_fonts lists')
 
   // Captions hidden by something opaque on a track above them.
   comp.tracks.forEach((ct, ci) => {

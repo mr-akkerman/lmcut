@@ -1568,7 +1568,7 @@ const PARAM_KEY_SCHEMA = {
  *  does not still sees `kind` and its enum. */
 const LAYER_PARAM_FIELD_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> = {
   content: { type: 'string', description: 'The text; newlines are honoured.' },
-  font_family: { type: 'string', description: 'Font family name.' },
+  font_family: { type: 'string', description: 'Font family name or comma fallback chain; list_fonts lists what can be drawn.' },
   font_size_px: { type: 'number', description: 'Font size, composition px.' },
   color: { ...RGBA_SCHEMA, description: 'Fill colour.' },
   font_weight: { type: 'integer', description: 'CSS weight 100..900; 400 regular, 700 bold.' },
@@ -2469,6 +2469,18 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
     parseDedicated: (a) => {
       strictKeys(a, ['pointer'], 'resolve_pointer')
       return { pointer: parseStr(a.pointer, 'pointer') }
+    } },
+  // Fonts (ADR 0173): every family a Text layer can name, by source.
+  { name: 'list_fonts', exec: 'dedicated', annotations: ANN_READ,
+    description: "Every font family a Text layer can name in `font_family` (add_layers text, update_layer_params, restyle_captions), by source, in lookup order: `core` (always), `project` (the project's own font files, each `{ family, media_id, weight, italic }`), `library` (shipped with the app: `{ family, category, weight }`), `installed` (this machine only; null until scanned). `weight` is the `[lo, hi]` range drawn without synthesis. Core, project and library fonts render the same everywhere. To add a font, write or find a .ttf/.otf and import_media it; its `family` appears here. Records nothing.",
+    inputSchema: { type: 'object', properties: {
+      query: { type: 'string', maxLength: 128, description: 'Only families whose name contains this, case aside.' },
+    } },
+    parseDedicated: (a) => {
+      strictKeys(a, ['query'], 'list_fonts')
+      const query = parseStrOpt(a.query, 'query')
+      if (query !== null && query.length > 128) throw new McpArgError('query is at most 128 characters', 'query')
+      return { query }
     } },
   // Moment search: the actor searches the project's text; the host adds the
   // cached clip and shot descriptions (`main/search/`).

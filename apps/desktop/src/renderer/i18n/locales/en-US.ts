@@ -174,6 +174,7 @@ const enUS = {
     no_match: "No font matches.",
     group_default: "Default",
     group_current: "In use",
+    group_project: "Project fonts",
     group_sans: "Sans serif",
     group_display: "Display",
     group_handwriting: "Handwriting",
@@ -1225,6 +1226,7 @@ const enUS = {
     gap_title: "Gap: {{start}} → {{end}}",
     // A Group released inside itself, or inside a Group it already contains.
     drop_cycle: "A Group cannot contain itself",
+    drop_font: "Set a font on a text layer",
     drop_spawn_hint: "Release to create a track",
     drop_spawn_drag_hint: "Drag a clip here to create a track",
     delete_track: "Delete track and clips",
@@ -1529,6 +1531,7 @@ const enUS = {
     "update_brief": "Answer brief",
     "resolve_pointer": "Look up a place",
     "search_moments": "Search the video",
+    "list_fonts": "List fonts",
     "analyze_clip": "Analyze clip",
     "analyze_audio": "Analyze source audio",
     "describe_clip": "Describe clip content",
@@ -2647,6 +2650,9 @@ const enUS = {
     // The media branch: what an imported file IS. Read-only — the pool's
     // context menu stays the one place its preview source is chosen.
     media_resolution: "Resolution",
+    font_family_name: "Family",
+    font_weights: "Weights",
+    font_italic: "Italic",
     media_size: "File size",
     media_location: "Location",
     media_decode: "Decode",
@@ -3269,6 +3275,7 @@ const enUS = {
     audio: "Audio",
     image: "Image",
     subtitle: "Subtitle",
+    font: "Font",
     // LayerParams discriminants
     videoclip: "Video",
     imageoverlay: "Image",

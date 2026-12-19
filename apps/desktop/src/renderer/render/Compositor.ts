@@ -42,7 +42,7 @@ import { isMotifReaderDiv, type MotifReaderDiv } from "../../shared/motifs/reade
 import { useAppSettingsStore } from "../settings/appSettingsStore";
 import { Nv12Ingest } from "./nv12/Nv12Ingest";
 import { TenBitIngest } from "./tenbit/TenBitIngest";
-import { libraryFontSources, loadBundledFontBytes } from "./fonts/registry";
+import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, pooledFontSources } from "./fonts/registry";
 import { fontGeneration, loadFontsIntoFaceSet, type FontSource } from "./fonts/loadFontsIntoFaceSet";
 import { installCjkLineBreaking } from "./fonts/lineBreak";
 import type { TextFit } from "./textBox";
@@ -399,15 +399,31 @@ export class Compositor {
     }
   }
 
-  /// Library families the preview has asked for, so a new snapshot of the
-  /// same project does not fetch them again.
+  /// Library families and project font files the preview has asked for, so a
+  /// new snapshot of the same project does not fetch them again.
   private previewFamilies = new Set<string>();
+  private previewPooled = new Set<string>();
 
-  /// Preview only: register the library faces `summary`'s Text layers use.
+  /// Preview only: register the project's own fonts (every one, so the font
+  /// picker can show them) and the library faces `summary`'s Text layers use.
   /// Text measured before a face lands fell back to another font, so a landing
   /// repaints; `TextSprite` keys its layout on `fontGeneration()`.
-  private loadPreviewLibraryFonts(summary: ProjectSummary): void {
+  private loadPreviewFonts(summary: ProjectSummary): void {
     if (this.mode !== "preview" || typeof document === "undefined") return;
+    const pooled = pooledFontFamilies(summary.media);
+    const freshFiles = summary.media.filter((m) => m.font && m.available !== false && !this.previewPooled.has(`${m.id}\u0000${m.content_hash ?? ""}`));
+    if (freshFiles.length > 0) {
+      const keys = freshFiles.map((m) => `${m.id}\u0000${m.content_hash ?? ""}`);
+      for (const k of keys) this.previewPooled.add(k);
+      void pooledFontSources(freshFiles).then((faces) => {
+        // A file not read this time (missing for now) is asked again later.
+        if (faces.length < freshFiles.length) for (const k of keys) this.previewPooled.delete(k);
+        return this.adoptPreviewFonts(faces);
+      }).catch((err: unknown) => {
+        for (const k of keys) this.previewPooled.delete(k);
+        console.warn("[fonts] project font load failed", err);
+      });
+    }
     const fresh: string[] = [];
     for (const comp of Object.values(summary.compositions)) {
       for (const track of comp.tracks) for (const layer of track.layers) {
@@ -419,7 +435,7 @@ export class Compositor {
       }
     }
     if (fresh.length === 0) return;
-    void libraryFontSources(fresh).then((faces) => this.adoptPreviewFonts(faces)).catch((err: unknown) => {
+    void libraryFontSources(fresh, pooled).then((faces) => this.adoptPreviewFonts(faces)).catch((err: unknown) => {
       // Forget them, so the next snapshot retries; the text keeps its fallback.
       for (const f of fresh) this.previewFamilies.delete(f);
       console.warn("[fonts] library font load failed", err);
@@ -611,7 +627,7 @@ export class Compositor {
     this.decodePriorityPlanCache = null;
     const prevProjectId = this.projectSummary?.project_id ?? null;
     this.projectSummary = summary;
-    if (summary) this.loadPreviewLibraryFonts(summary);
+    if (summary) this.loadPreviewFonts(summary);
     const composition = compositionOrRoot(summary, openId) ?? EMPTY_COMPOSITION;
     const sameNode =
       composition.id === this.root.composition.id &&

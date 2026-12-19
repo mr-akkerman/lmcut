@@ -1267,13 +1267,14 @@ draft.
 (`default_text_font`) sets the family for newly authored Text layers (Insert
 menu, Text tool, MCP creation); empty means the bundled `Liberation Sans, Noto
 Sans SC` chain. Existing, pasted and imported layers keep their fonts. The picker
-(searchable; the app default, the font library by category, then installed
-families, each row in its own face; docs/captions.md § Fonts) lists
-OS-installed families from one lazy main-process scan
+(searchable; the app default, the project's own fonts, the font library by
+category, then installed families, each row in its own face; docs/captions.md
+§ Fonts) lists OS-installed families from one lazy main-process scan
 (`main/fonts/resolveSystemFont.ts`; TTF/OTF and the first TTC face) exposed as
 `font.listFamilies()`; the renderer never receives font paths. Install fonts
-through the OS and restart to refresh. User-chosen fonts carry no cross-machine
-guarantee.
+through the OS and restart to refresh. Installed fonts carry no cross-machine
+guarantee; a library family works by name everywhere, and a `.ttf` / `.otf`
+imported into the pool (a project font) travels with the project.
 
 ## Rectangular video crop
 

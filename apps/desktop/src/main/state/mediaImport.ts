@@ -1,5 +1,6 @@
 // Owns a file's path-to-pool lifecycle for UI imports and agent file references.
 // Reading media://{id} stays a separate, read-only operation.
+import { readFontPath, type FontFaceMeta, type FontFileRead } from '../fonts/fontFile'
 import type { ActorHandle } from './actor'
 import type { Actor } from './history'
 import type { MediaItem } from './model'
@@ -42,6 +43,8 @@ export type MediaImportDeps = {
   /** Draws an `.svg` to a PNG and returns its path (svgRaster.ts); the PNG is
    *  what `import_media` imports. Absent: an SVG is refused. */
   rasterizeSvg?: (p: string) => Promise<string>
+  /** Reads a font file's faces; defaults to the file on disk. */
+  readFont?: (p: string) => Promise<FontFileRead>
 }
 
 /** What a stat says about a path, in the three words `import_media` cares
@@ -153,11 +156,24 @@ async function ensureImported(asked: string, deps: MediaImportDeps, write: Write
       try { path = await deps.rasterizeSvg(path) }
       catch (e) { throw new McpArgError(`import_media: drawing ${path} failed: ${errText(e)}. Nothing was imported`, 'path') }
     }
+    // A font is read before anything is written: a file that draws no
+    // nameable family, or a format the renderer cannot register, is refused.
+    if (/\.(woff2?|ttc|otc)$/i.test(path)) throw new McpArgError(`path ${path}: ${/\.(ttc|otc)$/i.test(path) ? 'a font collection holds several fonts; import one face as .ttf or .otf' : 'WOFF / WOFF2 web fonts are not imported; convert the font to .ttf or .otf'}. Nothing was imported`, 'path')
+    let font: FontFaceMeta | null = null
+    if (/\.(ttf|otf)$/i.test(path)) {
+      let read: FontFileRead
+      try { read = await (deps.readFont ?? readFontPath)(path) }
+      catch (e) { throw new Error(`import_media: reading the font ${path} failed: ${errText(e)}. Nothing was imported`) }
+      if (!read.ok) throw new McpArgError(`path ${path}: ${read.message}. Nothing was imported`, 'path')
+      font = read.font
+      assertCurrent()
+    }
     // Insert the probed item FIRST so the clip appears in the timeline
     // immediately. A probe that fails has written nothing; it says so.
     let item: MediaItem
     try { item = JSON.parse(await (trace ? deps.compute.probeMedia(path, trace.id) : deps.compute.probeMedia(path))) as MediaItem }
     catch (e) { throw new Error(`import_media: probing ${path} failed: ${errText(e)}. Nothing was imported`) }
+    if (font) item = { ...item, metadata: { ...item.metadata, font } }
     assertCurrent()
     const hashSource = () => (trace ? deps.compute.hashMediaSource(path, trace.id) : deps.compute.hashMediaSource(path))
     const workspaceDir = deps.workspaceDir()

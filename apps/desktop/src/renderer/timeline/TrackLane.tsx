@@ -590,6 +590,8 @@ export function TrackLane({
             <span className="ml-auto shrink-0 rounded bg-black/35 px-1 py-0.5">
               {visibleDropPreview.plan.validity === "cycle"
                 ? t("timeline.drop_cycle")
+                : visibleDropPreview.plan.validity === "font"
+                  ? t("timeline.drop_font")
                 : visibleDropPreview.plan.validity === "locked"
                   ? t("timeline.drop_locked", { defaultValue: "Locked" })
                   : t("timeline.drop_collision", { defaultValue: "Overlap" })}

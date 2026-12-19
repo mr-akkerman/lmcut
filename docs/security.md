@@ -28,6 +28,15 @@ needs inline, eval and websockets.
   (`lmcut-media:` everywhere, `motif:` for images and fetches): the renderer is
   the trusted shell, the opposite of a Motif document.
 
+Font reads (`font:resolve`, `font:listFamilies`, `font:readPooled`) answer only
+the main window's main frame. `font:readPooled` takes a media id, never a path:
+main looks the item up in the open project's pool, serves it only when it is a
+`Font` item whose file is at most 32 MB and still parses as a TrueType/OpenType
+font (`main/fonts/pooledFontFile.ts`), and answers null otherwise. A font file's
+tables are read with every offset bounds-checked (`main/fonts/fontFile.ts`), and
+a family name holding commas, quotes or control characters is refused, so it
+cannot break a layer's `font.family` chain or a CSS `font-family` value.
+
 `screen-pick.html` uses the same packaged CSP with its own sandbox preload
 (`preload/screenPick.ts`), not the editor's `window.api`. It reads only its own
 session's frozen screenshot and reports ready/hover/finish; main validates the

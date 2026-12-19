@@ -124,6 +124,11 @@ Which tool for a job — the descriptions carry the rest:
   highlight: the caption token `karaoke: { mode: Word | Fill, color }`, then
   `restyle_to_taste { captions: true }`; one layer: `update_layer_params`
   `karaoke`.
+- Fonts: `list_fonts` names every family a Text layer can set in
+  `font_family` (core, the project's own, the shipped library, installed).
+  For a font you have or make, `import_media` its `.ttf` / `.otf` and set the
+  `font.family` it answers; it travels with the project, as library fonts
+  render everywhere. An installed font renders only on this machine.
 - Your own speech model: `extract_clip_audio`, then `apply_transcripts`.
 - Voiceover: `synthesize_speech` (the `/voiceover` prompt).
 - Rough cut: `analyze_clip` or `auto_split_by_shot`, then trim and

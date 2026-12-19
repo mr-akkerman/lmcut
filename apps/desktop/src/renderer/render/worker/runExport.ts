@@ -10,7 +10,7 @@
 // this resolves.
 
 import { convertFileSrc } from "@/bridge/ipc";
-import { libraryFontSources, loadBundledFontBytes, resolveFontsForFamilies } from "../fonts/registry";
+import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, pooledFontSources, resolveFontsForFamilies } from "../fonts/registry";
 
 import type { MediaSummary, ProjectSummary } from "../../ipc";
 import { rendererOS } from "../../platform";
@@ -204,10 +204,14 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
   // cancellation here must not leave an idle worker behind.
   const hasMotifs = motifLayersToBake(summary, startUs, endUs, fpsNum, fpsDen).length > 0;
   const userFamilies = collectTextFontFamilies(summary);
-  const osBytes = await resolveFontsForFamilies(userFamilies);
+  // Core, then the project's own fonts, then the library, then installed: a
+  // project font shadows a library or installed font of its name.
+  const pooled = pooledFontFamilies(summary.media);
+  const osBytes = await resolveFontsForFamilies(userFamilies, pooled);
   const fontBytes = [
     ...(await loadBundledFontBytes()),
-    ...(await libraryFontSources(userFamilies)),
+    ...(await pooledFontSources(summary.media, userFamilies)),
+    ...(await libraryFontSources(userFamilies, pooled)),
     ...Object.entries(osBytes).map(([family, bytes]) => ({ family, bytes })),
   ];
   init.signal?.throwIfAborted();

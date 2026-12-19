@@ -53,6 +53,7 @@ export interface TsActorHostDeps {
   /** Installed font families, lowercased; null until the system scan lands.
    *  A style's font slots resolve against it (spec H2-D4). */
   installedFonts?: () => ReadonlySet<string> | null
+  installedFontNames?: () => readonly string[] | null
   /** The clip-compute job registry (ADR 0121). Absent → plain calls. */
   computeJobs?: import("../compute/jobs").ComputeJobs
   beginImport?: HybridDeps['beginImport']
@@ -283,6 +284,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     // without a reload. `opened` is assigned below; this runs only later.
     tasteTokens: () => (deps.styleDirs ? tasteView(deps.styleDirs, opened?.dir ?? null, { motif: (id) => motifCatalog.get(id) ?? null }).tokens : null),
     installedFonts: () => deps.installedFonts?.() ?? null,
+    installedFontNames: () => deps.installedFontNames?.() ?? null,
     // Reconcile-dropped-transition rows ride the same log_emit seam as the
     // relink/checkpoint pin-rows.
     emitLog: (entry) => { try { deps.emitLog?.(entry) } catch (err) { console.warn('[ts-actor-host] emitLog failed (actor)', err) } },
@@ -1118,7 +1120,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
       }
     },
     ...(deps.styleDirs ? { taste: () => tasteView(deps.styleDirs!, opened?.dir ?? null, { motif: (id) => motifCatalog.get(id) ?? null, fonts: deps.installedFonts?.() ?? null }) } : {}),
-    audits: new AuditStore((id) => motifCatalog.get(id) ?? null),
+    audits: new AuditStore((id) => motifCatalog.get(id) ?? null, () => deps.installedFonts?.() ?? null),
     projectStatus: () => ({
       project: opened === null ? null : { name: actor.snapshot().metadata.name, dir: opened.dir },
       recent_projects: (deps.recents?.list() ?? []).map((e) => ({ name: e.name, path: e.path })),

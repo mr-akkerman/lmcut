@@ -4,6 +4,8 @@ import type { DecodeRoute } from '../../shared/decode-route'
 import type { Animated } from '../../shared/keyframe'
 import type { PositionAnimation } from '../../shared/position'
 import type { TimingFields } from '../../shared/timeMapping'
+import type { MediaFontMetadata } from '../../shared/pooledFont'
+export type { MediaFontMetadata } from '../../shared/pooledFont'
 
 /** The on-disk `project.json` schema version this build reads and writes.
  *
@@ -249,10 +251,12 @@ export interface MediaMetadata {
   video?: MediaVideoMetadata | null
   audio?: MediaAudioMetadata | null
   container_format?: string | null
+  /** A `Font` item's faces, read from the file at import; absent for other kinds. */
+  font?: MediaFontMetadata | null
   [k: string]: unknown
 }
 export interface MediaItem {
-  id: Uuid; label: string | null; path_abs: string; path_rel: string | null; kind: 'Video' | 'Audio' | 'Image' | 'Subtitle'
+  id: Uuid; label: string | null; path_abs: string; path_rel: string | null; kind: 'Video' | 'Audio' | 'Image' | 'Subtitle' | 'Font'
   metadata: MediaMetadata; file_hash_blake3: string; file_size: number; file_mtime: number
   imported_at: string
   /** Where preview/export decode from + proxy readiness. Mirrors Rust

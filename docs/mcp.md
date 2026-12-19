@@ -533,7 +533,12 @@ order; a file the pool already holds — same file or same bytes — answers
 answers `relinked: true`; files outside `Media/` are copied in, ADR 0151, and
 each record's `path` / `path_rel` name the pooled copy — reserved under
 `Media/` when the copy is queued, with `copying: true` until it lands;
-subtitle documents become `Subtitle` items; `.svg` is rasterised once to a
+subtitle documents become `Subtitle` items; a `.ttf` / `.otf` becomes a
+`Font` item whose record carries `font: { family, weight: [lo, hi], italic }`
+read from the file — WOFF / WOFF2, collections, files over 32 MB and files
+naming no usable family are refused before anything is written, and a Font
+item placed as a layer is refused with the family to set instead
+([captions.md § Fonts](captions.md#fonts)); `.svg` is rasterised once to a
 2048-px PNG), `delete_media` (`force` cascades like
 `delete_layers`), `add_track`, `delete_track` (A/B roll protected),
 `rename_track`, `move_track` (refuses the reserved A roll / B roll —
@@ -1106,6 +1111,22 @@ The server instructions do not yet carry the pointer line ADR 0168 asks for:
 they are at their size budget, so the rule rides on the tool description and
 the skill.
 
+### Fonts
+
+`list_fonts { query? }` — every family a Text layer can name in `font_family`
+(`add_layers` kind `text`, `update_layer_params`, `restyle_captions`), by
+source in lookup order: `default` (the default chain), `core`, `project` (the
+project's own font files: `{ family, media_id, weight, italic }`), `library`
+(shipped with the app: `{ family, category, weight }`, `category` one of sans,
+display, handwriting, serif, mono) and `installed` (this machine's families,
+null until scanned). `weight` is the `[lo, hi]` range drawn without
+synthesis. `query` keeps families whose name contains it, case aside. A
+family is named exactly as listed; a project font shadows a library or
+installed one of the same name. Core, project and library fonts render the
+same on every machine, installed ones only here. To use a font the agent has
+or makes, `import_media` its `.ttf` / `.otf`. Records nothing
+([captions.md § Fonts](captions.md#fonts), ADR 0173).
+
 ### Moment search
 
 - `search_moments { query, kinds?, composition_id?, limit? }` — read-only.
@@ -1162,8 +1183,11 @@ composition for the opening (ADR 0128). `hard` must be fixed before handoff,
 confirm. Only rules with a right answer: `undeclared-role`, `text-offscreen`
 (hard); `title-hold`, `lower-third-hold`, `text-pops`, `title-safe`,
 `motif-off-frame`, `captions-covered`, `caption-line-length`, `caption-lines`,
-`caption-cue-min`, `caption-cue-max`, `short-clip`, `role-inconsistency`
-(warning); `token-drift` (review). `motif-off-frame` is a Motif canvas
+`caption-cue-min`, `caption-cue-max`, `short-clip`, `font-unavailable`,
+`role-inconsistency` (warning); `token-drift` (review). `font-unavailable` is
+one finding per family that no source draws — not core, a project font, the
+library or (once this machine is scanned) installed — listing every layer
+naming it; importing a project font makes the audit stale. `motif-off-frame` is a Motif canvas
 reaching past the frame edge at its start or a transform key (a full-frame
 canvas is exempt). `captions-covered` is an opaque layer — footage, a colour,
 a plate Motif, a drawn scene (a frame-sized illustration Motif with no picture

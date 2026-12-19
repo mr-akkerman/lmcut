@@ -9,10 +9,11 @@
 // independent font set from being retained by this registry.
 import { CanvasTextMetrics } from "pixi.js";
 
-/** One face to register: its family, its file's bytes and, for a library
- *  face, the CSS weight descriptor it covers ("100 900" for a variable font,
- *  "700" for a static bold). No weight: the browser's default (400). */
-export interface FontSource { family: string; bytes: ArrayBuffer; weight?: string }
+/** One face to register: its family, its file's bytes and, for a library or
+ *  project face, the CSS weight descriptor it covers ("100 900" for a
+ *  variable font, "700" for a static bold) and its style ("italic" for an
+ *  italic face). No weight or style: the browser's defaults (400, normal). */
+export interface FontSource { family: string; bytes: ArrayBuffer; weight?: string; style?: "normal" | "italic" }
 
 const registrations = new WeakMap<FontFaceSet, Map<string, Promise<void>>>();
 
@@ -32,12 +33,13 @@ export async function loadFontsIntoFaceSet(
   }
   const faces = registered;
   await Promise.all(
-    fonts.map(({ family, bytes, weight }) => {
-      const key = `${family}\u0000${weight ?? ""}`;
+    fonts.map(({ family, bytes, weight, style }) => {
+      const key = `${family}\u0000${weight ?? ""}\u0000${style ?? ""}`;
       let pending = faces.get(key);
       if (!pending) {
         const attempt = (async () => {
-          const face = weight ? new FontFace(family, bytes, { weight }) : new FontFace(family, bytes);
+          const descriptors: FontFaceDescriptors = { ...(weight ? { weight } : {}), ...(style ? { style } : {}) };
+          const face = weight || style ? new FontFace(family, bytes, descriptors) : new FontFace(family, bytes);
           await face.load();
           faceSet.add(face);
           // LANDMINE: Pixi caches a font's ascent/descent by CSS font string,

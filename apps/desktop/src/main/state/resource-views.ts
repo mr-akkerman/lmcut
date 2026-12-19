@@ -210,6 +210,7 @@ const MEDIA_SUBRESOURCES: Record<MediaItem['kind'], readonly string[]> = {
   Audio: ['waveform'],
   Image: ['thumbnail'],
   Subtitle: [],
+  Font: [],
 }
 
 /** One pool item as `media://{id}` answers it: what it is, where it lies,

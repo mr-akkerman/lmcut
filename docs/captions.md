@@ -64,12 +64,27 @@ settings ignored).
 
 ## Fonts
 
-Three sources, in the order a layer's `font.family` is looked up
-(`renderer/render/fonts/registry.ts`; [ADR 0173](adr/0173-fonts-are-a-shipped-library-and-pool-items.md)):
+Four sources, in the order a layer's `font.family` is looked up
+(`renderer/render/fonts/registry.ts`; [ADR 0173](adr/0173-fonts-are-a-shipped-library-and-pool-items.md)).
+Agents see them all through `list_fonts`:
 
 - **Core.** Liberation Sans and Noto Sans SC are loaded into the preview
   (`document.fonts`) and the export Worker (`self.fonts`) before compositing.
   The default caption family is the chain `"Liberation Sans, Noto Sans SC"`.
+- **Project.** A `.ttf` / `.otf` imported into the pool (`import_media`, the
+  import dialog or a drop) is a `Font` item: copied into `Media/` like any
+  file, its family, weight range (`OS/2` weight, or the `fvar` `wght` axis)
+  and italic bit read from its own tables at import (`main/fonts/fontFile.ts`,
+  bounds-checked; files over 32 MB, WOFF / WOFF2, collections and files that
+  name no usable family are refused, nothing written). The renderer reads the
+  pooled file by media id over `font:readPooled` (main resolves the path from
+  the pool and serves only a file that still reads as a font) and registers it
+  under that family with its weight and style: the export gets the project
+  fonts its layers name, the preview every project font. A project font
+  shadows a library or installed font of the same name. A Font item is never
+  placed on the timeline (a drop is refused, `add_layers` names the family to
+  set instead); `check_composition` reports `font-unavailable` for a family
+  no source can draw.
 - **Library.** Open-licensed families with Latin and Cyrillic ship in
   `assets/fonts/library/`, listed with their category (sans, display,
   handwriting, serif, mono) and weight range in `shared/fontLibrary.ts`; each
@@ -77,7 +92,8 @@ Three sources, in the order a layer's `font.family` is looked up
   fetched only when something asks for it: the export gets the faces of the
   families its layers use, the preview loads them on each project snapshot,
   and the font picker (`FontSelect`) loads the whole library into the
-  document when its list first opens, so each row shows in its own face. A library file that fails to load fails the export rather than
+  document when its list first opens, so each row shows in its own face.
+  A library file that fails to load fails the export rather than
   rendering a different face (it ships with the app, so that is a broken
   build); the preview keeps the fallback and retries on the next snapshot.
   A variable face registers with its weight range, so every weight
@@ -90,8 +106,9 @@ Three sources, in the order a layer's `font.family` is looked up
   `main/fonts/resolveSystemFont.ts`, an sfnt `name`-table scan) and passed in
   as bytes; the Worker never resolves fonts.
 
-Unresolved families fall back to the core chain. Core and library fonts look
-the same on every machine; an installed font only where it is installed.
+Unresolved families fall back to the core chain. Core, project and library
+fonts look the same on every machine; an installed font only where it is
+installed.
 
 ## Caption panel
 
@@ -200,5 +217,5 @@ linked, transitioned or marker-anchored captions keep their boundaries.
 An export burns captions in by default and can write them as an SRT or WebVTT
 file beside the video instead of, or as well as, burning them in
 ([export.md § Captions](export.md#captions)); there is no soft-subtitle stream
-muxed into the video. Not built: per-project font files, kinsoku line
-breaking.
+muxed into the video. Not built: kinsoku line breaking, WOFF / WOFF2 and
+`.ttc` project fonts (ADR 0173).

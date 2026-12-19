@@ -110,6 +110,8 @@ export function prodMediaLayer(
       const span = imageLayerSpanUs(item.metadata as { duration_us: number | null; video?: { nb_frames?: number | null } | null })
       return { params: imageOverlayParams(mediaId, mediaExtent(item), null, canvas), durationUs: span, autoPairAudio: null }
     }
+    case 'Font':
+      throw new Error('a font is not placed on the timeline; set it on a Text layer by its family')
     default:
       throw new Error(`unsupported media kind for add_media_layer: ${item.kind}`)
   }

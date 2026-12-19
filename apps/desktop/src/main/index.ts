@@ -74,6 +74,7 @@ import { ImportDiagnostics } from './importDiagnostics'
 import { recordDerivativeJob, resetDerivativeJobs, runningDerivativeJobs } from './state/derivative-jobs'
 import { IMPORT_DIAGNOSTIC_MILESTONE } from '../shared/import-diagnostics'
 import { listSystemFontFamilies, resolveSystemFont } from './fonts/resolveSystemFont.js'
+import { readPooledFont } from './fonts/pooledFontFile.js'
 import { collectMetrics } from './metrics.js'
 import { isAllowed } from './fsGuard.js'
 import { applyDerivativesEvent, applyWorkspacePathsEvent } from './state/jobs-writeback.js'
@@ -1068,10 +1069,12 @@ app.whenReady().then(async () => {
   // slots resolve against them, and read the whole preference list until the
   // scan lands.
   let installedFonts: ReadonlySet<string> | null = null
-  void listSystemFontFamilies().then((families) => { installedFonts = new Set(families.map((f) => f.toLowerCase())) }).catch((err) => console.warn('[fonts] system font scan failed', err))
+  let installedFontNames: readonly string[] | null = null
+  void listSystemFontFamilies().then((families) => { installedFontNames = families; installedFonts = new Set(families.map((f) => f.toLowerCase())) }).catch((err) => console.warn('[fonts] system font scan failed', err))
   tsHost = createTsActorHost({
     exportJobs,
     installedFonts: () => installedFonts,
+    installedFontNames: () => installedFontNames,
     // Built-in style packages ride beside the built-in Motifs (electron-builder
     // extraResources); user packages live in the data root.
     styleDirs: {
@@ -2881,6 +2884,15 @@ app.whenReady().then(async () => {
     if (typeof family !== 'string' || !family.trim() || family.length > 512)
       throw new Error('Invalid font family')
     return resolveSystemFont(family.trim())
+  })
+  // A project font's bytes, named by its media id: the path comes from the
+  // pool, never from the renderer, and only a Font item whose file still
+  // reads as a font is served.
+  ipcMain.handle('font:readPooled', async (event, args: unknown) => {
+    assertFontSender(event)
+    const mediaId = (args as { mediaId?: unknown } | null)?.mediaId
+    if (typeof mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error('Invalid media id')
+    return readPooledFont(tsHost?.actor.snapshot() ?? null, mediaId)
   })
 
   // Native IPC video-sink write. Binary frame in (ArrayBuffer/typed array),

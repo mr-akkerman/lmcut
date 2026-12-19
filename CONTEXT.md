@@ -677,6 +677,12 @@ A subtitle document (`.srt`, `.vtt`, `.ass`) held as a `Subtitle` pool item.
 Applying it (`apply_subtitles` or a drag) lays copies of its cues as Captions.
 _Avoid_: subtitle for a cue on the timeline, subtitle track
 
+**Project font**:
+A `.ttf` / `.otf` file held as a `Font` pool item; a Text layer uses it by
+naming its family in `font.family`, and it travels with the project. Beside it,
+the font library ships with the app. UI word: Project fonts / Шрифты проекта.
+_Avoid_: custom font, uploaded font
+
 **Caption**:
 One cue on the timeline: an ordinary `Text` layer on a caption-role track. UI
 word: caption / субтитры.

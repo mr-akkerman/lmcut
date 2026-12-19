@@ -39,6 +39,9 @@ pub enum MediaKind {
     Audio,
     Image,
     Subtitle,
+    /// A `.ttf` / `.otf` font file a Text layer may name by family. Carries no
+    /// picture or sound; its `metadata.font` is read from the file at import.
+    Font,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -65,6 +68,20 @@ pub struct MediaMetadata {
     /// keeps older `.vproj` files loadable.
     #[serde(default)]
     pub container_format: Option<String>,
+    /// A `Font` item's faces as the file names them, read by the TS host at
+    /// import (`main/fonts/fontFile.ts`); `None` for every other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<FontMeta>,
+}
+
+/// What a font file draws: its family name, the weights it covers without
+/// synthesis (`[w, w]` for a static face, the `wght` axis for a variable
+/// one), and whether it is an italic face.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontMeta {
+    pub family: String,
+    pub weight: [u16; 2],
+    pub italic: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -191,5 +208,38 @@ mod tests {
         ] {
             assert_eq!(video(bad.clone()), None, "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod font_meta_tests {
+    use super::*;
+
+    #[test]
+    fn font_faces_round_trip_and_older_metadata_reads_none() {
+        let meta = MediaMetadata {
+            font: Some(FontMeta {
+                family: "Example Sans".into(),
+                weight: [100, 900],
+                italic: false,
+            }),
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&meta).unwrap();
+        assert_eq!(
+            json["font"],
+            serde_json::json!({ "family": "Example Sans", "weight": [100, 900], "italic": false })
+        );
+        let back: MediaMetadata = serde_json::from_value(json).unwrap();
+        assert_eq!(back.font, meta.font);
+        // Every other kind leaves the field out, and metadata written before
+        // fonts existed reads as no font.
+        let plain = serde_json::to_value(MediaMetadata::default()).unwrap();
+        assert!(plain.get("font").is_none());
+        let old: MediaMetadata =
+            serde_json::from_str(r#"{"duration_us":null,"video":null,"audio":null}"#).unwrap();
+        assert_eq!(old.font, None);
+        let kind: MediaKind = serde_json::from_str(r#""Font""#).unwrap();
+        assert_eq!(kind, MediaKind::Font);
     }
 }

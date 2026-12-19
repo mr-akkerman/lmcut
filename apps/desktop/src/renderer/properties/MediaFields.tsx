@@ -118,16 +118,37 @@ export function MediaFields({
         <Field label={t("property_panel.kind")}>
           <span className="text-xs text-muted-foreground">{kindLabel}</span>
         </Field>
-        <Field label={t("property_panel.duration")}>
-          <span className="font-mono text-xs text-muted-foreground">
-            {media.duration_us === null
-              ? ABSENT
-              : formatMediaDuration(media.duration_us)}
-          </span>
-        </Field>
-        <Field label={t("property_panel.media_resolution")}>
-          <span className="text-xs text-muted-foreground">{resolution}</span>
-        </Field>
+        {media.kind === "Font" ? (
+          // A font has no time or picture: what it draws is its family (the
+          // name a text layer uses), its weights and its slant.
+          <>
+            <Field label={t("property_panel.font_family_name")}>
+              <span className="text-xs text-muted-foreground" style={media.font ? { fontFamily: `"${media.font.family}", sans-serif` } : undefined}>
+                {media.font?.family ?? ABSENT}
+              </span>
+            </Field>
+            <Field label={t("property_panel.font_weights")}>
+              <span className="text-xs text-muted-foreground">
+                {media.font
+                  ? `${media.font.weight[0] === media.font.weight[1] ? media.font.weight[0] : `${media.font.weight[0]}–${media.font.weight[1]}`}${media.font.italic ? ` · ${t("property_panel.font_italic")}` : ""}`
+                  : ABSENT}
+              </span>
+            </Field>
+          </>
+        ) : (
+          <>
+            <Field label={t("property_panel.duration")}>
+              <span className="font-mono text-xs text-muted-foreground">
+                {media.duration_us === null
+                  ? ABSENT
+                  : formatMediaDuration(media.duration_us)}
+              </span>
+            </Field>
+            <Field label={t("property_panel.media_resolution")}>
+              <span className="text-xs text-muted-foreground">{resolution}</span>
+            </Field>
+          </>
+        )}
         <Field label={t("property_panel.media_size")}>
           <span className="text-xs text-muted-foreground">
             {formatBytes(media.size_bytes)}

@@ -16,6 +16,7 @@ import { karaokeWords, recordedWords, type KaraokeWord } from '../../shared/kara
 import { CAPTION_TIMING_KEY, readCaptionTiming } from '../../shared/captionTiming'
 import { sourceSignature } from './mutations/textCorrection'
 import type { DecodeRoute } from '../../shared/decode-route'
+import { readFontMeta, type MediaFontMetadata } from '../../shared/pooledFont'
 
 // ── per-kind view structs — the layer-params projection the renderer reads
 //    (renderer/ipc/index.ts declares the same shapes; keep the two in step) ──
@@ -415,6 +416,9 @@ export interface MediaSummary {
   /// hasn't been probed yet. The waveform generator always downmixes to
   /// stereo for storage, so this is the only reliable mono/stereo signal.
   audio_channels: number | null
+  /** A `Font` item's faces, when its record is well formed; the renderer
+   *  registers the pooled file under this family. */
+  font?: MediaFontMetadata | null
 }
 export interface LayerSummary {
   id: string; label: string | null; t_start_us: number; t_end_us: number; kind: string; color_hint: string
@@ -487,6 +491,7 @@ export function buildProjectSummary(
     const shown = videoDisplaySize(m.metadata.video)
     return {
       id: m.id, label: mediaLabel(m), path: m.path_abs, kind: m.kind, duration_us: m.metadata.duration_us,
+      ...(m.kind === 'Font' ? { font: readFontMeta(m.metadata.font) } : {}),
       start_pts_us: m.metadata.start_pts_us ?? null,
       container_duration_us: m.metadata.container_duration_us ?? null,
       width: shown?.width ?? null, height: shown?.height ?? null, rotation: (video?.rotation as number | undefined) ?? 0,

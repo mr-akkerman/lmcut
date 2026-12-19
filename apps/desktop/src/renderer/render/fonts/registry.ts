@@ -47,12 +47,13 @@ const libraryFileCache = new Map<string, Promise<ArrayBuffer>>();
 /// The faces of every library family `families` name (fallback chains
 /// included), with their weight descriptors. Unknown families are skipped:
 /// they are the OS's or the project's to resolve.
-export async function libraryFontSources(families: readonly string[]): Promise<FontSource[]> {
+export async function libraryFontSources(families: readonly string[], pooled: ReadonlySet<string> = NONE): Promise<FontSource[]> {
   const wanted = new Map<string, NonNullable<ReturnType<typeof libraryFamily>>>();
   for (const value of families) {
     for (const leaf of familyLeaves(value)) {
       const lib = libraryFamily(leaf);
-      if (lib) wanted.set(lib.family, lib);
+      // A project font of the same name is the project's choice: it wins.
+      if (lib && !pooled.has(lib.family.toLowerCase())) wanted.set(lib.family, lib);
     }
   }
   // Every fetch starts before any is awaited, so files arrive in parallel.
@@ -121,6 +122,51 @@ async function fetchBundledFontBytes(): Promise<Record<string, ArrayBuffer>> {
   return out;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
+/// A project's own font as the summary carries it (a `Font` pool item).
+export interface PooledFontRef {
+  id: string;
+  font?: { family: string; weight: [number, number]; italic: boolean } | null;
+  content_hash?: string | null;
+  available?: boolean;
+}
+
+/// The families the project's own fonts draw, lowercased: they take
+/// precedence over a library or installed font of the same name.
+export function pooledFontFamilies(media: readonly PooledFontRef[]): Set<string> {
+  return new Set(media.flatMap((m) => (m.font && m.available !== false ? [m.font.family.toLowerCase()] : [])));
+}
+
+/// Per-item cache of a project font's bytes, keyed on its content so a
+/// relinked file is read again. Same hand-out-copies LANDMINE as above.
+const pooledFileCache = new Map<string, Promise<ArrayBuffer | null>>();
+
+/// The faces of the project's own fonts, all of them or those whose family
+/// `families` name. MAIN-THREAD ONLY: the bytes come over `font:readPooled`.
+export async function pooledFontSources(media: readonly PooledFontRef[], families?: readonly string[]): Promise<FontSource[]> {
+  const asked = families && new Set(families.flatMap((f) => familyLeaves(f).map((l) => l.toLowerCase())));
+  const pending: Array<Promise<FontSource | null>> = [];
+  for (const m of media) {
+    const font = m.font;
+    if (!font || m.available === false || (asked && !asked.has(font.family.toLowerCase()))) continue;
+    const key = `${m.id}\u0000${m.content_hash ?? ""}`;
+    let p = pooledFileCache.get(key);
+    if (!p) {
+      const attempt: Promise<ArrayBuffer | null> = window.api.font.readPooled(m.id).then((bytes) =>
+        bytes && bytes.byteLength > 0 ? (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer) : null,
+      );
+      // A miss (file missing for now) or a failure is asked again next time.
+      void attempt.then((b) => { if (!b && pooledFileCache.get(key) === attempt) pooledFileCache.delete(key); }, () => { if (pooledFileCache.get(key) === attempt) pooledFileCache.delete(key); });
+      pooledFileCache.set(key, attempt);
+      p = attempt;
+    }
+    const [lo, hi] = font.weight;
+    pending.push(p.then((bytes) => bytes && { family: font.family, bytes: bytes.slice(0), weight: lo === hi ? String(lo) : `${lo} ${hi}`, style: font.italic ? "italic" as const : "normal" as const }));
+  }
+  return (await Promise.all(pending)).filter((f): f is FontSource => f !== null);
+}
+
 /// Per-family OS-resolution cache (main-thread realm). A session's verdict for
 /// a family is stable, so hits cache the pristine bytes and misses cache the
 /// null verdict — an absent font stops re-paying the IPC round-trip on every
@@ -133,14 +179,14 @@ const resolvedFontCache = new Map<string, Promise<ArrayBuffer | null>>();
 /// omitted so the renderer falls back to the bundled default chain (no tofu).
 /// MAIN-THREAD ONLY: touches window.api — never call from the export Worker
 /// (which has no window; the Worker only consumes the already-resolved bytes).
-export async function resolveFontsForFamilies(families: string[]): Promise<Record<string, ArrayBuffer>> {
+export async function resolveFontsForFamilies(families: string[], pooled: ReadonlySet<string> = NONE): Promise<Record<string, ArrayBuffer>> {
   const bundled = new Set(BUNDLED_FONT_FAMILIES as readonly string[]);
   const out: Record<string, ArrayBuffer> = {};
   const seen = new Set<string>();
   for (const family of families) {
     // A family field may be a comma fallback chain; resolve each leaf.
     for (const leaf of familyLeaves(family)) {
-      if (bundled.has(leaf) || libraryFamily(leaf) || seen.has(leaf)) continue;
+      if (bundled.has(leaf) || libraryFamily(leaf) || pooled.has(leaf.toLowerCase()) || seen.has(leaf)) continue;
       seen.add(leaf);
       let p = resolvedFontCache.get(leaf);
       if (!p) {

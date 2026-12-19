@@ -525,6 +525,9 @@ export interface LmcutApi {
     resolve(family: string): Promise<Uint8Array | null>
     /** Session snapshot; family names only, never filesystem paths. */
     listFamilies(): Promise<string[]>
+    /** A project font's file (a `Font` pool item, by media id); null when the
+     *  item is gone, not a font, or its file is missing or no longer a font. */
+    readPooled(mediaId: string): Promise<Uint8Array | null>
   }
   /// Native GPU-decode preview (Windows). Session commands only — per-frame
   /// `ImageBitmap`s do NOT travel over this bridge (a MessagePort/frame can't

@@ -9,6 +9,7 @@
 import type { Project } from '../state/model'
 import type { MotifLookup, TasteView } from '../taste/view'
 import { checkComposition, compositionRevision, type CheckResult, type Finding } from './checkComposition'
+import { fontAvailability } from '../fonts/listFonts'
 
 export type AuditState = 'fresh' | 'stale' | 'never'
 
@@ -27,7 +28,7 @@ export class AuditStore {
 
   /** `motif` gives the audit Motif manifests (built-in, installed and drafts
    *  alike): where a Motif layer sits and what text it shows. */
-  constructor(private readonly motif?: MotifLookup) {}
+  constructor(private readonly motif?: MotifLookup, private readonly installedFonts?: () => ReadonlySet<string> | null) {}
 
   /** Forget everything when the project changes underneath. */
   private scope(p: Project) {
@@ -38,7 +39,8 @@ export class AuditStore {
    *  `range` (all of them without one). */
   run(p: Project, compositionId: string, taste: TasteView | null, range?: [number, number]): CheckResult {
     this.scope(p)
-    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif })
+    const fontAvailable = this.installedFonts ? fontAvailability(p, this.installedFonts()) : undefined
+    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif, fontAvailable })
     this.last.set(compositionId, full)
     if (!range) return full
     const findings = full.findings.filter((f: Finding) => f.range[0] < range[1] && f.range[1] > range[0])

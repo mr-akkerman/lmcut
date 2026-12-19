@@ -2,6 +2,7 @@ import { parseManifestIsland } from '../../shared/motifs/catalog';
 import type { TimingFields } from '../../shared/timeMapping'
 import type { CropRect } from '../../shared/crop';
 import type { KaraokeStyle, KaraokeWord } from '../../shared/karaoke';
+import type { MediaFontMetadata } from '../../shared/pooledFont';
 // Renderer-side IPC surface: typed `invoke` wrappers plus the wire shapes the
 // renderer reads back. It owns no state and no persistence.
 //
@@ -298,6 +299,9 @@ export interface MediaSummary {
   changed?: boolean;
   /// Where preview/export decode from + proxy readiness. See decodeRoute.ts.
   decode_route: DecodeRoute;
+  /// A `Font` item's faces (family, weights, italic), when well formed; the
+  /// preview and export register its pooled file under that family.
+  font?: MediaFontMetadata | null;
   /// Source video codec ("h264"/"hevc"/"prores"/…), null for audio/image.
   codec: string | null;
   /// Source pixel format ("yuv420p"/"yuv420p10le"/…), null for audio/image.

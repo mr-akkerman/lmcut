@@ -8,8 +8,9 @@ import { AppIcon } from "./AppIcon";
 import { AppComboboxPositioner } from "./PopupPositioner";
 import { getSystemFontFamilies } from "./fontFamilies";
 import { loadLibraryFontsIntoDocument } from "../render/fonts/registry";
+import { useProjectStore } from "../state/projectStore";
 
-type GroupId = "default" | "current" | FontCategory | "installed";
+type GroupId = "default" | "current" | "project" | FontCategory | "installed";
 interface FontGroup { value: GroupId; items: string[] }
 
 /// A family as a CSS `font-family` value, so a row can show itself in its own
@@ -18,8 +19,8 @@ function cssFamily(value: string): string {
   return [...familyLeaves(value).map((f) => `"${f.replace(/["\\]/g, "")}"`), "sans-serif"].join(", ");
 }
 
-/// The font picker: the app default, the font library by category, the
-/// families installed on this machine, and a current value from elsewhere
+/// The font picker: the app default, the project's own fonts, the font
+/// library by category, the families installed on this machine, and a current value from elsewhere
 /// (another machine's font, a fallback chain). Searchable; every row is set
 /// in its own face. docs/captions.md § Fonts.
 export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEFAULT_CAPTION_FONT_FAMILY, disabled = false }: {
@@ -43,6 +44,10 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
     return () => { active = false; };
   }, [attempt]);
 
+  // The project's own fonts (Font pool items); the preview registers them.
+  const projectKey = useProjectStore((s) => (s.summary?.media ?? []).flatMap((m) => (m.font && m.available !== false ? [m.font.family] : [])).join("\u0000"));
+  const projectFamilies = useMemo(() => (projectKey ? [...new Set(projectKey.split("\u0000"))].sort((a, b) => a.localeCompare(b)) : []), [projectKey]);
+
   const groups = useMemo<FontGroup[]>(() => {
     const taken = new Set<string>([defaultValue.toLowerCase()]);
     const take = (names: readonly string[]) => names.filter((n) => {
@@ -52,6 +57,8 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
       return true;
     });
     const out: FontGroup[] = [{ value: "default", items: [defaultValue] }];
+    // Before the library: a project font shadows a library font of its name.
+    out.push({ value: "project", items: take(projectFamilies) });
     for (const category of FONT_CATEGORIES) {
       const names = FONT_LIBRARY.filter((f) => f.category === category).map((f) => f.family);
       out.push({ value: category, items: take(category === "sans" ? [...names, ...BUNDLED_FONT_FAMILIES] : names) });
@@ -61,7 +68,7 @@ export function FontSelect({ value, onValueChange, ariaLabel, defaultValue = DEF
     // other letter case) is kept and shown in its own spelling, never rewritten.
     if (value && !out.some((g) => g.items.includes(value))) out.splice(1, 0, { value: "current", items: [value] });
     return out.filter((g) => g.items.length > 0);
-  }, [defaultValue, installed, value]);
+  }, [defaultValue, installed, projectFamilies, value]);
 
   const label = (v: string) => (v === defaultValue ? t("fonts.app_default") : v);
   const [open, setOpen] = useState(false);

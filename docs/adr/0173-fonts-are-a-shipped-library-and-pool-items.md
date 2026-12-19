@@ -24,10 +24,16 @@ wants to set a face it has, or one it made.
   family, so the library costs disk, not memory or startup.
 - **A layer still names its font by family** in `font.family`; nothing about a
   Text layer's shape changes. The renderer resolves a family core first, then
-  library, then installed.
+  the project's own fonts, then the library, then installed: a project font
+  shadows a library or installed font of its name, because importing it was
+  the project's choice.
 - **A project's own font is a media pool item of kind `Font`** (`.ttf` / `.otf`),
   imported like any file: copied into `Media/`, deduplicated, relinked. Its
-  family name is read from the file. The renderer registers it from the pooled
+  family, weight range and italic bit are read from the file's own tables
+  (bounds-checked) into `metadata.font`, an optional field (no schema bump);
+  a file over 32 MB or naming no usable family is refused. The renderer reads
+  it by media id, never by a path it supplies. A Font item is never placed on
+  the timeline, and the audit names a family no source can draw. The renderer registers it from the pooled
   file in preview and export, so the project carries its font to another
   machine. Agents import one with `import_media` and see every available
   family through `list_fonts`.

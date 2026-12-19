@@ -325,6 +325,22 @@ describe("media drag placement", () => {
       expect(plan.tEndUs).toBe(plan.tStartUs);
     }
   });
+
+  it("refuses a font file wherever it is released: a typeface is set on a text layer", () => {
+    const args = {
+      compositionId: null,
+      media: mediaDragPayload(media({ kind: "Font", duration_us: null })),
+      pointerXPx: MEDIA_DRAG_CURSOR_OFFSET_PX + 80,
+      pxPerSec: 80,
+      fpsNum: 30,
+      fpsDen: 1,
+    };
+    for (const target of [track([]), track([visualLayer("video", 0, 10_000_000)]), null]) {
+      const plan = planMediaDrop({ ...args, track: target });
+      expect(plan.validity).toBe("font");
+      expect(mediaDropInvalid(plan.validity)).toBe(true);
+    }
+  });
 });
 
 describe("media drag target ownership", () => {

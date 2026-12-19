@@ -4,6 +4,8 @@ import {
   BUNDLED_FONT_FAMILIES,
   DEFAULT_CAPTION_FONT_FAMILY,
   libraryFontSources,
+  pooledFontFamilies,
+  pooledFontSources,
   resolveFontsForFamilies,
 } from "./registry";
 
@@ -97,3 +99,33 @@ describe("libraryFontSources", () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 });
+
+describe("pooledFontSources", () => {
+  const savedWindow = (globalThis as Record<string, unknown>).window;
+  afterEach(() => { (globalThis as Record<string, unknown>).window = savedWindow; });
+
+  it("registers a project font from its pooled file, and it shadows a library or installed font of its name", async () => {
+    const readPooled = vi.fn(async () => new Uint8Array([9, 9]));
+    const resolve = vi.fn(async () => new Uint8Array([1]));
+    (globalThis as Record<string, unknown>).window = { api: { font: { readPooled, resolve } } };
+    const media = [
+      { id: "m-lobster", content_hash: "h1", available: true, font: { family: "Lobster", weight: [400, 400] as [number, number], italic: true } },
+      { id: "m-brand", content_hash: "h2", available: true, font: { family: "Brand Sans", weight: [300, 800] as [number, number], italic: false } },
+      { id: "m-gone", content_hash: "h3", available: false, font: { family: "Gone Sans", weight: [400, 400] as [number, number], italic: false } },
+    ];
+    const faces = await pooledFontSources(media, ["lobster, sans-serif"]);
+    expect(faces.map((f) => [f.family, f.weight, f.style])).toEqual([["Lobster", "400", "italic"]]);
+    expect(readPooled).toHaveBeenCalledWith("m-lobster");
+    const all = await pooledFontSources(media);
+    expect(all.map((f) => f.family)).toEqual(["Lobster", "Brand Sans"]);
+    // Read once per file content; every caller gets its own copy.
+    expect(readPooled).toHaveBeenCalledTimes(2);
+    expect(all[0]!.bytes).not.toBe(faces[0]!.bytes);
+    const pooled = pooledFontFamilies(media);
+    expect([...pooled].sort()).toEqual(["brand sans", "lobster"]);
+    expect(await libraryFontSources(["Lobster"], pooled)).toEqual([]);
+    expect(await resolveFontsForFamilies(["Brand Sans"], pooled)).toEqual({});
+    expect(resolve).not.toHaveBeenCalled();
+  });
+});
+

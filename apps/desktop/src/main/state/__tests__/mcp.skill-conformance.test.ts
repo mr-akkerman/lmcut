@@ -80,6 +80,8 @@ const promptNames = new Set(rust.prompts.map((p) => p.name))
 const KNOWN_NON_TOOLS = new Set([
   // SKILL.md, recipes/ — a tool param and a result field
   'threshold_db', 'segments',
+  // SKILL.md — the Text param a font is set by (update_layer_params, restyle_captions)
+  'font_family',
   // SKILL.md — a field of a mutator's committed record (mcp-results.ts)
   'adjusted',
   // SKILL.md — a field of a layer envelope (resource-views.ts)
