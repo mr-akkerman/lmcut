@@ -55,6 +55,7 @@ vi.mock("../panels/PanelBodies", () => {
   return {
     MediaPanelBody: body("media"),
     TransitionsPanelBody: body("transitions"),
+    FiltersPanelBody: body("filters"),
     CaptionPanelBody: body("caption"),
     MarkerPanelBody: body("marker"),
     RoleMixerPanelBody: body("role-mixer"),

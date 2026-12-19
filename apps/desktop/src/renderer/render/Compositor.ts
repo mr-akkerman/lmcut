@@ -42,6 +42,7 @@ import {
 } from "./motifs/MotifFrameReader";
 import { isMotifReaderDiv, type MotifReaderDiv } from "../../shared/motifs/readerProtocol";
 import { useAppSettingsStore } from "../settings/appSettingsStore";
+import { useBeforeAfterStore } from "../preview/beforeAfter";
 import { Nv12Ingest } from "./nv12/Nv12Ingest";
 import { TenBitIngest } from "./tenbit/TenBitIngest";
 import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, settleShadowedLibraryFaces, syncPooledFontsIntoDocument } from "./fonts/registry";
@@ -738,7 +739,7 @@ export class Compositor {
         ? this.exportEffects
         : effectInput
           ? true
-          : useAppSettingsStore.getState().settings.preview_effects_enabled;
+          : useAppSettingsStore.getState().settings.preview_effects_enabled && !useBeforeAfterStore.getState().before;
 
     // Fresh per-composite unsupported-media set — the reset half of the
     // ownership split documented on `unsupportedMedia`; the nodes only ADD

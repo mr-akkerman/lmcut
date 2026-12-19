@@ -22,6 +22,7 @@ import {
   Clapperboard,
   Film,
   ListOrdered,
+  WandSparkles,
   PanelLeftClose,
   PanelLeftOpen,
   SlidersVertical,
@@ -43,6 +44,7 @@ import {
   RoleMixerPanelBody,
   ShotsPanelBody,
   TransitionsPanelBody,
+  FiltersPanelBody,
   type PanelBodyProps,
   type PanelContracts,
 } from "../panels/PanelBodies";
@@ -61,6 +63,7 @@ interface DrawerTabDef {
 const TAB_DEFS: Readonly<Record<DrawerTab, DrawerTabDef>> = {
   media: { icon: Film, Body: MediaPanelBody, scrolls: false },
   transitions: { icon: Blend, Body: TransitionsPanelBody, scrolls: true },
+  filters: { icon: WandSparkles, Body: FiltersPanelBody, scrolls: false },
   caption: { icon: Captions, Body: CaptionPanelBody, scrolls: true },
   marker: { icon: Bookmark, Body: MarkerPanelBody, scrolls: true },
   "role-mixer": { icon: SlidersVertical, Body: RoleMixerPanelBody, scrolls: true },

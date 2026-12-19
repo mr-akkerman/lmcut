@@ -115,6 +115,10 @@ export interface FilterView {
   /** `filterVersionKey` of the stored source and params. */
   key: string
   params: Record<string, FilterParamDefLike>
+  /** For the Filters panel and the inspector: the filter's category and its
+   *  meta summary. Absent in views built before them (tests). */
+  category?: string
+  summary?: string
 }
 
 /** A filter's compiled programs, as main hands them to the renderer. */

@@ -111,6 +111,7 @@ describe("ru-RU locale", () => {
     "effects.lut.name",
     "kinds.lut",
     "effects.lut_table",
+    "filters_panel.tab_luts",
     // Axis letters.
     "property_panel.x",
     "property_panel.y",

@@ -5,6 +5,7 @@
 export const PANEL_KINDS = [
   "media",
   "transitions",
+  "filters",
   "preview",
   "timeline",
   "attribute",

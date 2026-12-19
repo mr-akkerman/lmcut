@@ -1478,7 +1478,7 @@ app.whenReady().then(async () => {
   // channel set that selects for it. Awaited here beside the host rather than
   // imported at module top so `backend:invoke` closes over both without pulling
   // the MCP SDK into the entry chunk.
-  const { callClipComputeTool, readMediaFrameDataUrl, readMediaDescription } = await import('./mcp/server.js')
+  const { callClipComputeTool, readMediaFrameDataUrl, readMediaDescription, runFiltersUiTool } = await import('./mcp/server.js')
   const { AUDIO_FX_CHANNELS, CLIP_COMPUTE_CHANNELS } = await import('./state/router.js')
 
   const motifNative = loadMotifNative(motifTuning)
@@ -2091,6 +2091,9 @@ app.whenReady().then(async () => {
       const json = await backend!.invoke(channel, JSON.stringify(merged))
       return JSON.parse(json)
     }
+    // The Filters panel's look and library tools: served by the MCP host's
+    // own tool functions, recorded as the user.
+    if (tsHost && channel === 'filters_ui') return runFiltersUiTool(tsHost, (args ?? {}) as { tool?: unknown; args?: unknown })
     // TS actor splitter: route non-Rust channels into the TS host.
     // Consulted AFTER main-only intercepts above, BEFORE the Rust fallthrough.
     if (tsHost) {

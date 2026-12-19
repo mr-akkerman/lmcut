@@ -51,6 +51,7 @@ import { withDerivativeState } from '../state/derivative-jobs.js'
 import type { TsActorHost } from '../state/ts-actor-host.js'
 import type { MediaItem } from '../state/model.js'
 import type { ActorHandle, ChangeEvent } from '../state/actor.js'
+import type { Actor } from '../state/history.js'
 import { mergeMcpCatalog, mergeMcpResources } from './mcpCatalog.js'
 import { MCP_TOOL_DEFS, MCP_TOOLS, McpArgError, mcpDef, type McpErrorCode, type McpToolErrorJson, type ToolAnnotations } from '../state/mcp-commands.js'
 import { NO_PROJECT_OPEN_MESSAGE, noProjectOpenResult, toolErrorResult, thrownToToolError, UnknownToolError } from './toolResult.js'
@@ -696,7 +697,7 @@ async function dispatchTool(
     // writes into it or into the project wait out an export.
     if (LIBRARY_TOOLS.has(name)) {
       if (name === 'save_to_library' || name === 'use_from_library') tsHost.exportJobs?.assertWritable()
-      return runLibraryTool(name, args, libraryHost(tsHost, client))
+      return runLibraryTool(name, args, libraryHost(tsHost, mcpActor(client)))
     }
     if (route === 'hybrid') {
       tsHost.exportJobs?.assertWritable()
@@ -1143,8 +1144,7 @@ function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: st
 }
 
 /** What the library tools need of the host (`libraryTools.ts`). */
-function libraryHost(tsHost: TsActorHost, client?: string): LibraryToolHost {
-  const by = mcpActor(client)
+function libraryHost(tsHost: TsActorHost, by: Actor): LibraryToolHost {
   return {
     library: tsHost.filterLibrary ?? null,
     snapshot: () => (noProjectOpen(tsHost) ? null : tsHost.actor.snapshot()),
@@ -1160,9 +1160,39 @@ function libraryHost(tsHost: TsActorHost, client?: string): LibraryToolHost {
         tsHost.exportJobs?.assertWritable()
       }
     },
-    importEntry: (entry, luts) => tsHost.actor.importLibraryEntry(entry, luts, client),
+    importEntry: (entry, luts) => tsHost.actor.importLibraryEntry(entry, luts, by),
     refusal: (e) => historyLockedRefusal(e, tsHost),
   }
+}
+
+/** The tools the Filters panel runs (`filters_ui`): the look and library
+ *  tools and `add_effect` (a LUT with its table in one step), recorded as the
+ *  user, and a filter's source for the read-only view. */
+const FILTERS_UI_TOOLS = new Set(['add_effect', 'list_looks', 'save_look', 'apply_look', 'delete_look', 'list_library', 'save_to_library', 'use_from_library', 'delete_from_library', 'filter_source'])
+const FILTERS_UI_WRITES = new Set(['add_effect', 'save_look', 'apply_look', 'delete_look', 'use_from_library'])
+
+/** The Filters panel's `filters_ui { tool, args }`: the tool's record, or a
+ *  throw whose message is the refusal's own sentence. */
+export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unknown; args?: unknown }): Promise<unknown> {
+  const tool = typeof input.tool === 'string' ? input.tool : ''
+  if (!FILTERS_UI_TOOLS.has(tool)) throw new Error(`filters_ui: unknown tool '${tool}'`)
+  const args = (typeof input.args === 'object' && input.args !== null && !Array.isArray(input.args) ? input.args : {}) as Record<string, unknown>
+  const libraryOnly = tool === 'list_library' || tool === 'delete_from_library'
+  if (!libraryOnly && noProjectOpen(tsHost)) throw new Error(NO_PROJECT_OPEN_MESSAGE)
+  if (FILTERS_UI_WRITES.has(tool) || tool === 'save_to_library') tsHost.exportJobs?.assertWritable()
+  if (tool === 'filter_source') {
+    const id = typeof args.filter_id === 'string' ? args.filter_id : ''
+    const f = Object.hasOwn(tsHost.actor.snapshot().filters, id) ? tsHost.actor.snapshot().filters[id]! : null
+    if (!f) throw new Error(`unknown filter '${id}'`)
+    return { filter_id: id, name: f.name, source_wgsl: f.source_wgsl }
+  }
+  const user: Actor = { kind: 'User' }
+  const out = LIBRARY_TOOLS.has(tool)
+    ? await runLibraryTool(tool, args, libraryHost(tsHost, user))
+    : (() => { const r = tsHost.actor.mcpCallAsUser(tool, JSON.stringify(args)); return r.ok ? r.result : toolErrorResult(r.error) })()
+  const res = out as { isError?: boolean; structuredContent?: unknown; content?: Array<{ type: string; text?: string }> }
+  if (res.isError) throw new Error(res.content?.find((c) => c.type === 'text')?.text ?? `${tool} was refused`)
+  return res.structuredContent ?? null
 }
 
 /** The refusal for a filter source that does not compile, with each error's

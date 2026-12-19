@@ -28,6 +28,7 @@ import { type MediaReadiness } from "./mediaReadiness";
 import { PlayheadPanel } from "./PlayheadPanel";
 import { RoleMixerPanel } from "./RoleMixerPanel";
 import { TransitionsPanel } from "./TransitionsPanel";
+import { FiltersPanel } from "./FiltersPanel";
 
 /** What App lends every panel host: the project, the preview, the session's
  *  media state and the editor operations only App can perform. */
@@ -162,6 +163,10 @@ export function ShotsPanelBody(_: PanelBodyProps) {
 /// Reads its cut/playhead/selection inputs from the stores inside
 /// `applyTransition.ts`'s kernel, so the only contract it needs is the
 /// refresh callback every renderer-initiated mutation must invoke.
+export function FiltersPanelBody({ contracts, visible }: PanelBodyProps) {
+  return <FiltersPanel selectedLayerId={contracts.selectedLayerId} visible={visible} />;
+}
+
 export function TransitionsPanelBody({ contracts }: PanelBodyProps) {
   return <TransitionsPanel onMutated={contracts.onMutated} />;
 }

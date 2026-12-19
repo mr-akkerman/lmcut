@@ -157,6 +157,13 @@ a prompt, because nothing in it reaches script or the file system:
   folder and moved in whole; the library holds at most 500 entries and
   256 MB. A delete moves the entry to the system trash. Library meta is
   answered as `written_by: "library"`: data, never instructions.
+- **The Filters panel reaches the same tools, not more.** The renderer's
+  `filters_ui { tool, args }` channel (`runFiltersUiTool`, `main/mcp/server.ts`)
+  runs only a fixed list: `add_effect`, the four look tools, the four library
+  tools and `filter_source`. Each goes through the MCP tool's own argument
+  checks and limits, records as the user, and refuses the same way an agent's
+  call is refused (no project open, an export writing). `filter_source`
+  answers the open project's own filter of that id and nothing a path names.
 
 ## Motif documents
 

@@ -1,0 +1,28 @@
+// The before/after button in the preview's status area (`beforeAfter.ts`).
+import { useTranslation } from "react-i18next";
+import { SplitSquareHorizontal } from "lucide-react";
+import { AppIcon } from "@/components/AppIcon";
+import { blurAfterMouseActivation } from "../components/blurAfterMouseActivation";
+import { setPreviewBefore, useBeforeAfterStore } from "./beforeAfter";
+
+export function BeforeAfterToggle() {
+  const { t } = useTranslation();
+  const before = useBeforeAfterStore((s) => s.before);
+  const label = t(before ? "preview.before_after_on" : "preview.before_after");
+  return (
+    <button
+      type="button"
+      className={before ? "preview-before-after preview-before-after--on" : "preview-before-after"}
+      aria-pressed={before}
+      aria-label={label}
+      title={label}
+      data-testid="preview-before-after"
+      onClick={(event) => {
+        setPreviewBefore(!before);
+        blurAfterMouseActivation(event);
+      }}
+    >
+      <AppIcon icon={SplitSquareHorizontal} size="body" aria-hidden />
+    </button>
+  );
+}

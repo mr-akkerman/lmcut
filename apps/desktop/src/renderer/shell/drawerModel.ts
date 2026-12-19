@@ -12,6 +12,7 @@ import type { ScreeningTab } from './shellStore'
 export const DRAWER_TABS = [
   'media',
   'transitions',
+  'filters',
   'caption',
   'marker',
   'role-mixer',

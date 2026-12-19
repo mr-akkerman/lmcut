@@ -1,8 +1,10 @@
 import { AppMenuPositioner } from "../components/PopupPositioner";
 import {
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -44,10 +46,15 @@ import { EffectPicker } from "./EffectPicker";
 import { AppIcon } from "@/components/AppIcon";
 import { AppSelect } from "../components/AppSelect";
 import { useProjectStore } from "../state/projectStore";
+import { customFilterId } from "../../shared/filters/contract";
+import { customFilterProblem, onCustomFilterChange } from "../render/effects/filters/customFilters";
+import { customCatalog } from "./effectCatalog";
+import { FilterSourceDialog } from "./FilterSourceDialog";
 
 interface Props {
   layer: LayerSummary;
-  /// The kinds this layer can carry: `effectCatalogFor(layer)`.
+  /// The built-in kinds this layer can carry: `effectCatalogFor(layer)`. A
+  /// visual layer's chain also offers the project's own filters.
   catalog: UiEffectDescriptor[];
   /// Playhead relative to the layer's t_start; forwarded to the keyframe rows.
   tInLayerUs: number;
@@ -73,8 +80,13 @@ export const audioCatalogForUi: UiEffectDescriptor[] = Object.values(AUDIO_EFFEC
 /// Per-layer effect chain editor. Data-driven off the `catalog` prop: the add
 /// picker, the row names, and the param rows all come from it, so a new effect
 /// of either lifecycle is zero UI change.
-export function EffectsSection({ layer, catalog, tInLayerUs, playheadInSpan, onMutated }: Props) {
+export function EffectsSection({ layer, catalog: builtIn, tInLayerUs, playheadInSpan, onMutated }: Props) {
   const { t } = useTranslation();
+  const filters = useProjectStore((s) => s.summary?.filters);
+  const catalog = useMemo(
+    () => (builtIn === audioCatalogForUi || !filters ? builtIn : [...builtIn, ...customCatalog(filters)]),
+    [builtIn, filters],
+  );
   const readOnly = useLayerReadOnly();
   const [err, setErr] = useState<string | null>(null);
 
@@ -198,8 +210,11 @@ function EffectRow({
   const [collapsed, setCollapsed] = useState(false);
   const readOnly = useLayerReadOnly();
   const name = descriptor
-    ? t(descriptor.nameI18nKey, { defaultValue: effect.kind })
+    ? descriptor.label ?? t(descriptor.nameI18nKey, { defaultValue: effect.kind })
     : effect.kind;
+  const filterId = customFilterId(effect.kind);
+  const problem = useCustomFilterProblem(effect.kind);
+  const [sourceOpen, setSourceOpen] = useState(false);
   const run = (fn: () => Promise<unknown>) => () => {
     setErr(null);
     fn().then(onMutated).catch((e) => setErr(refusalText(e)));
@@ -350,6 +365,15 @@ function EffectRow({
                 >
                   <span className="app-menu-item-label">{t("effects.move_down")}</span>
                 </Menu.Item>
+                {filterId !== null && (
+                  <Menu.Item
+                    className="app-menu-item"
+                    data-testid={`effect-source-${index}`}
+                    onClick={() => setSourceOpen(true)}
+                  >
+                    <span className="app-menu-item-label">{t("effects.view_source")}</span>
+                  </Menu.Item>
+                )}
                 <Menu.Separator className="menu-separator" />
                 <Menu.Item
                   className="app-menu-item"
@@ -417,8 +441,23 @@ function EffectRow({
           )}
         </EditControls>
       )}
+      {problem && effect.enabled && (
+        <p className="settings-error" data-testid={`effect-problem-${index}`}>{t("effects.filter_not_drawn", { reason: problem })}</p>
+      )}
       {err && <p className="settings-error">{err}</p>}
+      {sourceOpen && filterId !== null && (
+        <FilterSourceDialog filterId={filterId} name={name} onClose={() => setSourceOpen(false)} />
+      )}
     </div>
+  );
+}
+
+/// Why a project filter is not drawn now (its compile error, a lost device),
+/// or null; follows the renderer's filter cache.
+function useCustomFilterProblem(kind: string): string | null {
+  return useSyncExternalStore(
+    (notify) => onCustomFilterChange(notify),
+    () => customFilterProblem(kind),
   );
 }
 

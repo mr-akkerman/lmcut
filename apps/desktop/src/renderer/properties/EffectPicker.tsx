@@ -31,8 +31,8 @@ function useCatalogItems(catalog: UiEffectDescriptor[]): EffectPickItem[] {
     () =>
       catalog.map((d) => ({
         kind: d.kind,
-        label: t(d.nameI18nKey, { defaultValue: d.kind }),
-        desc: t(d.descI18nKey ?? `${effectI18nBase(d)}.desc`, { defaultValue: "" }),
+        label: d.label ?? t(d.nameI18nKey, { defaultValue: d.kind }),
+        desc: d.summary ?? t(d.descI18nKey ?? `${effectI18nBase(d)}.desc`, { defaultValue: "" }),
         category: d.category,
         categoryLabel: t(`effects.category.${d.category}`, {
           defaultValue: d.category,

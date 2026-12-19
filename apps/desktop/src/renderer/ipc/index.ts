@@ -1564,6 +1564,34 @@ export async function updateLayerParams(
   return invoke<void>("update_layer_params", { layerId, patch });
 }
 
+/// A look or library tool the Filters panel runs (`filters_ui`, recorded as
+/// the user): the tool's record, or a rejection whose message is the refusal.
+export async function filtersUi<T = Record<string, unknown>>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
+  return invoke<T>("filters_ui", { tool, args });
+}
+
+/// A look as `list_looks` answers it (the fields the panel reads).
+export interface LookRecord {
+  look_id: string;
+  name: string;
+  written_by: "project" | "app";
+  meta: { summary: string; use_for: string[]; avoid_for?: string[]; tags?: string[]; mood?: string[] };
+  effects: Array<{ kind: string }>;
+}
+
+/// A library entry as `list_library` answers it.
+export interface LibraryRecord {
+  entry_id: string;
+  type: "filter" | "look";
+  name: string;
+  meta: { summary: string; use_for: string[]; avoid_for?: string[]; tags?: string[]; mood?: string[]; strength_hint?: string };
+  saved_at: string;
+  filters: Array<{ name: string; category: string }>;
+  effects: string[];
+  luts: string[];
+  thumbnail?: boolean;
+}
+
 /// Append a catalog effect (`kind`) to a layer's chain; returns the new effect id.
 export async function addEffect(layerId: string, kind: string): Promise<string> {
   return invoke<string>("add_effect", { layerId, kind });

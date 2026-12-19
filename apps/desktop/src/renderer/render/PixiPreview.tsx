@@ -6,6 +6,7 @@
 // Plan: docs/render.md
 
 import { disableDrawnCustomFilters } from "./effects/filters/customFilters";
+import { useBeforeAfterStore } from "../preview/beforeAfter";
 import { LostFiltersNotice } from "./LostFiltersNotice";
 import { useCropEditingStore } from '../state/cropEditingStore';
 import {
@@ -853,6 +854,11 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       }
     });
   }, []);
+
+  // The before/after compare redraws the paused frame at once.
+  useEffect(() => useBeforeAfterStore.subscribe((s, previous) => {
+    if (s.before !== previous.before) compositorRef.current?.scheduleRepaint();
+  }), []);
 
   // The view's own changes. `fit` is NOT one of them: it is written from
   // inside `applyPreviewFit` by whatever geometry change is already applying,

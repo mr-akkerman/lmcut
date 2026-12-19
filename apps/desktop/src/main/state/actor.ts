@@ -258,7 +258,10 @@ export interface ActorHandle {
   /** `use_from_library`'s write (ADR 0177): an entry's filters under fresh ids
    *  and its look, remapped onto the LUTs the host imported (`lutMedia`, entry
    *  order), in one recorded step. The host compiled every source first. */
-  importLibraryEntry(entry: LibraryEntry, lutMedia: readonly string[], client?: string): McpCallResult
+  importLibraryEntry(entry: LibraryEntry, lutMedia: readonly string[], by?: Actor): McpCallResult
+  /** A dedicated MCP tool the user ran from the app (the Filters panel):
+   *  recorded as the instance actor, never as an agent. */
+  mcpCallAsUser(name: string, argsJson: string): McpCallResult
   /** Where an agent's recorded entries read their work session from (ADR
    *  0166): the host's activity service attaches itself here. */
   attributeAgentSessions(source: () => string | null): void
@@ -2116,8 +2119,8 @@ export function createActor(opts: ActorOptions): ActorHandle {
   function mcpCall(name: string, argsJson: string, client?: string): McpCallResult {
     return recordingAs(mcpActor(client), () => mcpCallAsAgent(name, argsJson))
   }
-  function importLibraryEntry(entry: LibraryEntry, lutMedia: readonly string[], client?: string): McpCallResult {
-    return recordingAs(mcpActor(client), () => {
+  function importLibraryEntry(entry: LibraryEntry, lutMedia: readonly string[], by?: Actor): McpCallResult {
+    return recordingAs(by ?? who(), () => {
       try {
         const snap = current()
         const parts = projectPartsOfEntry(entry, lutMedia, idGen)
@@ -2689,6 +2692,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
     command,
     mcpCall,
     importLibraryEntry,
+    mcpCallAsUser: (name, argsJson) => recordingAs(actor, () => mcpCallAsAgent(name, argsJson)),
     attributeAgentSessions: (source) => { agentSession = source },
     replaceState,
     subscribe(cb) { subs.add(cb); return () => subs.delete(cb) },

@@ -42,6 +42,8 @@ import {
   type MediaDropSnapOptions,
 } from "./mediaDrag";
 import { previewTrackId } from "./placement";
+import { applyFilterAsAdjustment, applyFilterToLayer, isFilterDrag, parseFilterDrag } from "../panels/filterDrag";
+import { tryMutate } from "../errors/tryMutate";
 import { ReviewCuts, ReviewFocusWash, ReviewGhosts, ReviewWasFrames } from "./ReviewMarks";
 
 export function TrackLane({
@@ -313,6 +315,37 @@ export function TrackLane({
     return out;
   }, [dragLayerById, dragState, fpsDen, fpsNum, track.id]);
 
+  // A filter, look or LUT from the Filters panel (`panels/filterDrag.ts`):
+  // onto a clip it joins the clip's chain, onto empty lane it lands on a new
+  // Adjustment layer. A locked lane takes neither.
+  const [filterOver, setFilterOver] = useState(false);
+  const onFilterDragOver = (e: React.DragEvent<HTMLDivElement>): boolean => {
+    if (!isFilterDrag(e.dataTransfer)) return false;
+    if (track.locked) return true;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!filterOver) setFilterOver(true);
+    return true;
+  };
+  const onFilterDrop = (e: React.DragEvent<HTMLDivElement>): boolean => {
+    if (!isFilterDrag(e.dataTransfer)) return false;
+    setFilterOver(false);
+    const payload = parseFilterDrag(e.dataTransfer);
+    if (!payload || track.locked) return true;
+    e.preventDefault();
+    const target = e.target instanceof Element ? e.target.closest("[data-layer-id]") : null;
+    const layerId = target?.getAttribute("data-layer-id") ?? null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pointerXPx = e.clientX - rect.left;
+    void tryMutate(
+      () => (layerId !== null
+        ? applyFilterToLayer(layerId, payload)
+        : applyFilterAsAdjustment(payload, { compositionId, pointerXPx, pxPerSec, fpsNum, fpsDen })),
+      `filter drop: ${payload.name}`,
+    );
+    return true;
+  };
+
   const onDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
       if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)) return;
@@ -515,9 +548,10 @@ export function TrackLane({
       style={{ height }}
       onPointerDown={onMarqueeDown}
       onContextMenu={onLaneContextMenu}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      onDragOver={(e) => { if (!onFilterDragOver(e)) onDragOver(e); }}
+      onDragLeave={(e) => { if (filterOver && (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))) setFilterOver(false); onDragLeave(e); }}
+      onDrop={(e) => { if (!onFilterDrop(e)) onDrop(e); }}
+      data-filter-drop={filterOver ? "" : undefined}
     >
       {/* The selected gap (docs/features.md#ripple-delete). It takes pointer
           events only to carry its tooltip; every press on it bubbles to the

@@ -566,7 +566,7 @@ export function buildProjectSummary(
     track_count, layer_count,
     history: { cursor: history.cursor, len: history.len, can_undo: history.can_undo, can_redo: history.can_redo },
     media, audio_roles,
-    filters: Object.fromEntries(Object.entries(p.filters ?? {}).map(([id, f]) => [id, { name: f.name, revision: f.revision, key: filterVersionKey(f.source_wgsl, f.params), params: f.params }])),
+    filters: Object.fromEntries(Object.entries(p.filters ?? {}).map(([id, f]) => [id, { name: f.name, revision: f.revision, key: filterVersionKey(f.source_wgsl, f.params), params: f.params, category: f.category, summary: f.meta.summary }])),
   }
   if (history.lock_reason !== undefined) view.history.lock_reason = history.lock_reason
   return view

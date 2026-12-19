@@ -69,6 +69,11 @@ export interface EffectParamSpec extends UiEffectParamSpec {
 export interface UiEffectDescriptor {
   kind: string;
   nameI18nKey: string;
+  /// A name to show as is, in place of `nameI18nKey`: a project filter's own
+  /// name (`effectCatalog.ts`).
+  label?: string;
+  /// A description to show as is: a project filter's meta summary.
+  summary?: string;
   /// Where the picker's description line comes from. Absent ⇒ derived from
   /// `nameI18nKey` (see `effectI18nBase`).
   descI18nKey?: string;

@@ -544,3 +544,19 @@
   cursor: pointer;
 }
 .motif-proposal-status:hover { color: var(--foreground); }
+
+/* The before/after compare (`preview/BeforeAfterToggle.tsx`): the meta
+   cell's quiet icon button, lit while the frame shows without effects. */
+.preview-transport button.preview-before-after {
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+  padding: calc(2 * var(--ui-px)) calc(4 * var(--ui-px));
+  border-radius: var(--radius-control);
+  color: var(--muted-foreground);
+}
+
+.preview-transport button.preview-before-after--on {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
