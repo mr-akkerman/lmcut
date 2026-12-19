@@ -11,6 +11,7 @@ import { Buffer, BufferUsage, GCSystem, type Filter, type UniformGroup } from "p
 import { describe, expect, it, vi } from "vitest";
 import { ChromaKeyFilter } from "./ChromaKeyFilter";
 import { HighlightsFilter } from "./HighlightsFilter";
+import { LutFilter } from "./LutFilter";
 import { SharpenFilter } from "./SharpenFilter";
 import { ShaderOpFilter } from "./shaderOps/ShaderOpFilter";
 import { BloomFilter } from "./BloomFilter";
@@ -19,6 +20,7 @@ const FILTERS: Array<{ name: string; make: () => Filter; resource: string; group
   { name: "ChromaKeyFilter", make: () => new ChromaKeyFilter(), resource: "chromaUniforms" },
   { name: "CropFilter", make: () => new CropFilter({} as Sprite), resource: "cropUniforms" },
   { name: "HighlightsFilter", make: () => new HighlightsFilter(), resource: "highlightsUniforms" },
+  { name: "LutFilter", make: () => new LutFilter(), resource: "lutUniforms" },
   { name: "SharpenFilter", make: () => new SharpenFilter(), resource: "sharpenUniforms" },
   { name: "ShaderOpFilter", make: () => new ShaderOpFilter("curves", {}), resource: "shaderOpUniforms" },
   // A multi-pass filter: its groups live on its passes. At strength 0 only the

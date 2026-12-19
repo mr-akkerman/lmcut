@@ -106,3 +106,24 @@ export function looksProblem(looks: Record<string, unknown>): string | null {
   }
   return null
 }
+
+/** A pool item's `metadata.lut` (ADR 0175): exactly `{ dims: 1 | 3, size,
+ *  title }` within the import's bounds, or absent / null. Checked on load so
+ *  a hand-edited file cannot carry an arbitrary tree into the pool (and on to
+ *  the native side, which reads it as plain JSON). */
+export function lutMetaProblems(pool: Record<string, unknown>): string | null {
+  for (const [id, item] of Object.entries(pool)) {
+    const meta = (item as { metadata?: { lut?: unknown } } | null)?.metadata?.lut
+    if (meta === undefined || meta === null) continue
+    const at = `media_pool[${id}].metadata.lut`
+    if (typeof meta !== 'object' || Array.isArray(meta)) return `${at} must be an object`
+    const m = meta as Record<string, unknown>
+    const extra = Object.keys(m).filter((k) => k !== 'dims' && k !== 'size' && k !== 'title')
+    if (extra.length) return `${at} has unknown field ${extra[0]}`
+    if (m.dims !== 1 && m.dims !== 3) return `${at}.dims must be 1 or 3`
+    const cap = m.dims === 3 ? 65 : 4096
+    if (!Number.isInteger(m.size) || (m.size as number) < 2 || (m.size as number) > cap) return `${at}.size must be an integer from 2 to ${cap}`
+    if (m.title !== null && (typeof m.title !== 'string' || m.title.length > 200)) return `${at}.title must be a string of at most 200 characters, or null`
+  }
+  return null
+}

@@ -178,8 +178,9 @@ encoder stopped responding" and suggests exporting again with **Video
 encoder** set to **Software** on the Video tab; when only finishing can be
 retried, the retry hint replaces that suggestion. A LUT an enabled `lut`
 effect reads that cannot be read (file missing, changed or no longer a valid
-`.cube`) stops the export before any frame, naming the LUT and saying to
-relink it or remove the effect; `check_composition` reports the same case as
+`.cube`) stops the export before any audio is mixed or frame drawn, naming
+the LUT and saying to relink it or remove the effect (a still render with
+effects off reads no table); `check_composition` reports the same case as
 `lut-unavailable`. Anything else gets the generic hint.
 
 ## Export jobs (UI and MCP)

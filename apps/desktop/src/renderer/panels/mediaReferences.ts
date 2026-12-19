@@ -42,6 +42,12 @@ function layerMediaId(layer: LayerSummary): string | null {
   }
 }
 
+/// Whether one of the layer's effects reads `mediaId` as its file: how a LUT
+/// (which no layer shows) is used.
+function readsAsset(layer: LayerSummary, mediaId: string): boolean {
+  return (layer.effects ?? []).some((e) => e.asset?.media_id === mediaId);
+}
+
 /// Whether a Text layer's font chain names `family`: how a project font (a
 /// Font item, which no layer points at by id) is used.
 function namesFamily(layer: LayerSummary, family: string): boolean {
@@ -91,7 +97,7 @@ export function mediaReferencesFor(
       for (const layer of track.layers) {
         const matches = requested
           ? requested.has(layer.id)
-          : family !== null ? namesFamily(layer, family) : layerMediaId(layer) === target;
+          : family !== null ? namesFamily(layer, family) : layerMediaId(layer) === target || (typeof target === "string" && readsAsset(layer, target));
         if (!matches || found.has(layer.id)) continue;
         found.add(layer.id);
         references.push({

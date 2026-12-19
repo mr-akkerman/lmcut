@@ -13,6 +13,8 @@ export interface EffectsCatalogView {
     target: 'visual' | 'audio'
     params: Record<string, { default?: number; range: [number, number]; unit?: string }>
     region?: { in_key: string; out_key: string; min_us: number }
+    /** The pool kind the effect's `asset` must name (the lut kind: `Lut`). */
+    asset?: 'Lut'
   }>
   param_key: string
 }
@@ -34,6 +36,7 @@ export function effectsCatalogView(): EffectsCatalogView {
       return {
         kind, target: audio ? 'audio' : 'visual', params,
         ...(audio?.region ? { region: { in_key: audio.region.inKey, out_key: audio.region.outKey, min_us: audio.region.minUs } } : {}),
+        ...(kind === 'lut' ? { asset: 'Lut' as const } : {}),
       }
     }),
     param_key: 'add_effect / update_effect write a param as a plain number, { "<key>": v }; an unset param is its default. A VISUAL param is keyframed as effects[<effect_id>].params[<key>]. Audio params are static only. A region bound has no default: the effect does nothing until both are written.',

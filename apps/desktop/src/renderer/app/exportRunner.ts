@@ -76,6 +76,7 @@ import { useDecodeComponentStore } from "../settings/decodeComponentStore";
 import { rootCompositionOf, useProjectStore } from "../state/projectStore";
 
 import type { TFunction } from 'i18next';
+import { unavailableExportLut } from "../render/exportLuts";
 import { EXPORT_AUDIO_MIX_MIB, type ExportResourceBlock } from "../../shared/export-resources";
 import type { ExportRun } from '../../shared/exportJob';
 /// The status-bar detail for an exception out of a readiness gate. A proxy or
@@ -663,6 +664,13 @@ export function createExportRunner(deps: {
             codec: settings.codec.toUpperCase(),
           }),
         });
+        return;
+      }
+      // A LUT the export reads that is gone stops it here, before any audio
+      // is mixed or a sink starts (runExport reads the tables themselves).
+      const goneLut = unavailableExportLut(summary);
+      if (goneLut !== null) {
+        setExportState({ kind: "error", detail: t("export_dialog.lut_unavailable", { name: goneLut }) });
         return;
       }
       // `let`, not `const`: a native sink-start failure under `auto` can flip

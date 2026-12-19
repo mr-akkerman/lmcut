@@ -172,8 +172,8 @@ export function MediaFields({
           </span>
         </Field>
       </PropSection>
-      {/* A font is never decoded: no route, codec or pixel format to show. */}
-      {media.kind !== "Font" && <PropSection
+      {/* A font or a LUT is never decoded: no route, codec or pixel format to show. */}
+      {media.kind !== "Font" && media.kind !== "Lut" && <PropSection
         layerKind={SECTION_KIND}
         sectionId="decode"
         title={t("property_panel.media_decode")}

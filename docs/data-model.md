@@ -306,7 +306,7 @@ up to 4096 points, file up to 8 MB; `metadata.lut` records `dims`, `size` and
 `title`), read by a `lut`
 effect through its `asset` ([ADR 0175](adr/0175-luts-are-pool-items-referenced-by-effects.md)).
 It carries no picture or sound, answers no `media://` sub-resource, and is
-placed on no track; import arrives with the `lut` effect (task 21.6).
+placed on no track (`import_media` of a `.cube`, or `create_lut`).
 
 ## Track
 

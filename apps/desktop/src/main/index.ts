@@ -2903,7 +2903,7 @@ app.whenReady().then(async () => {
     assertFontSender(event)
     const mediaId = (args as { mediaId?: unknown } | null)?.mediaId
     if (typeof mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error('Invalid media id')
-    return readPooledLut(tsHost?.actor.snapshot() ?? null, mediaId)
+    return readPooledLut(tsHost?.actor.snapshot() ?? null, mediaId, tsHost ? (item) => tsHost!.poolFiles.settle(item) : undefined)
   })
 
   // Native IPC video-sink write. Binary frame in (ArrayBuffer/typed array),

@@ -21,8 +21,13 @@ type Entry = { state: "loading"; done: Promise<void> } | { state: "ready"; lut: 
 const entries = new Map<string, Entry>();
 const listeners = new Set<(mediaId: string) => void>();
 let loader: ((mediaId: string) => Promise<CubeLut | null>) | null = defaultLoader();
-/** What each loaded table was read from, so a relink or a change re-reads it. */
-const readFrom = new Map<string, string>();
+/** The pool's LUT items as the last `syncLutMedia` saw them: id → what the
+ *  file is (path, content hash, availability). */
+let known = new Map<string, string>();
+/** What each loaded table was read from (the `known` key when its load
+ *  began), so a relink or a change re-reads it. Null: loaded before any
+ *  sync (the export Worker loads its tables first); the next sync adopts. */
+const readFrom = new Map<string, string | null>();
 
 /** The app's loader: main's parsed copy of the pooled file over IPC. */
 function defaultLoader(): ((mediaId: string) => Promise<CubeLut | null>) | null {
@@ -90,6 +95,7 @@ function load(mediaId: string): Entry {
   if (existing) return existing;
   if (!loader) { const e: Entry = { state: "missing" }; entries.set(mediaId, e); return e; }
   const fetch = loader;
+  readFrom.set(mediaId, known.get(mediaId) ?? null);
   const done = fetch(mediaId).then(
     (lut) => { if (entries.get(mediaId) === entry) entries.set(mediaId, lut ? { state: "ready", lut: lutTextureOf(lut) } : { state: "missing" }); },
     () => { if (entries.get(mediaId) === entry) entries.set(mediaId, { state: "missing" }); },
@@ -118,11 +124,12 @@ export async function ensureLutTextures(mediaIds: Iterable<string>): Promise<str
 /** Drops the tables whose pool item left, moved or changed, given the
  *  pool as the project now has it (called on every project update). */
 export function syncLutMedia(media: readonly { id: string; kind: string; path: string; content_hash?: string | null; available: boolean }[]): void {
-  const now = new Map(media.filter((m) => m.kind === "Lut").map((m) => [m.id, `${m.path}\n${m.content_hash ?? ""}\n${m.available}`]));
+  known = new Map(media.filter((m) => m.kind === "Lut").map((m) => [m.id, `${m.path}\n${m.content_hash ?? ""}\n${m.available}`]));
   for (const id of [...entries.keys()]) {
-    const key = now.get(id);
-    if (key === undefined || (readFrom.has(id) && readFrom.get(id) !== key)) { clearLutTextures(id); readFrom.delete(id); for (const fn of listeners) fn(id); }
-    else if (!readFrom.has(id)) readFrom.set(id, key);
+    const key = known.get(id);
+    const from = readFrom.get(id);
+    if (key !== undefined && from === null) { readFrom.set(id, key); continue; }
+    if (key === undefined || from !== key) { clearLutTextures(id); for (const fn of listeners) fn(id); }
   }
 }
 
@@ -132,5 +139,6 @@ export function clearLutTextures(mediaId?: string): void {
     if (mediaId !== undefined && id !== mediaId) continue;
     if (e.state === "ready") e.lut.texture.destroy(true);
     entries.delete(id);
+    readFrom.delete(id);
   }
 }

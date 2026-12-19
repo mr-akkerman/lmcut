@@ -87,6 +87,9 @@ describe('readPooledLut', () => {
     const asFont = structuredClone(project)
     asFont.media_pool[out.mediaId]!.kind = 'Font'
     expect(await readPooledLut(asFont, out.mediaId)).toBeNull()
+    // A file changed outside LMCut no longer holds the item: not served.
+    expect(await readPooledLut(project, out.mediaId, async () => 'changed')).toBeNull()
+    expect(await readPooledLut(project, out.mediaId, async () => 'present')).toMatchObject({ dims: 3 })
     rmSync(path)
     expect(await readPooledLut(project, out.mediaId)).toBeNull()
   })

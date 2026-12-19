@@ -951,6 +951,9 @@ const ruRU: RussianResources<Resources> = {
     remove_unused_note:
       "Исходный файл останется на диске. Удаление неиспользуемых медиа нельзя отменить.",
     remove_in_use_title: "Медиа используется",
+    remove_lut_in_use_body:
+      "«{{label}}» используют эффекты LUT или сохранённые виды. Вместе с ним удалятся эти эффекты и шаблоны видов, а слои и виды останутся.",
+    remove_lut_force_confirm: "Удалить LUT и его эффекты",
     remove_in_use_body_one:
       "«{{label}}» используется в {{count}} клипе на таймлайне. Вместе с ним будут удалены:",
     remove_in_use_body_few:
@@ -1781,6 +1784,8 @@ const ruRU: RussianResources<Resources> = {
     checking_codec: "Проверка поддержки кодека…",
     codec_unsupported:
       "{{codec}} нельзя закодировать на этом компьютере — выберите другой кодек.",
+    lut_unavailable:
+      "LUT «{{name}}» пропал или изменён на диске. Перепривяжите его в медиатеке или удалите эффект LUT.",
     prores_profile: "Профиль ProRes",
     dnxhr_profile: "Профиль DNxHR",
     quality: "Качество",

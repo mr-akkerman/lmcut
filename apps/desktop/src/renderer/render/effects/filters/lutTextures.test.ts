@@ -52,4 +52,23 @@ describe("the LUT cache", () => {
     expect(changed).toEqual(["a", "a", "a"]);
     stop();
   });
+
+  it("reads a table again once its missing file comes back, when preview synced the pool before the first frame", async () => {
+    let present = false;
+    setLutLoader(async () => (present ? table() : null));
+    syncLutMedia([item("a", "/home/u/a.cube", "h", false)]);
+    expect(await ensureLutTextures(["a"])).toEqual(["a"]);
+    present = true;
+    syncLutMedia([item("a", "/home/u/a.cube", "h", true)]);
+    expect(await ensureLutTextures(["a"])).toEqual([]);
+  });
+
+  it("keeps the tables an export loaded before its first sync", async () => {
+    setLutLoader(async () => table());
+    await ensureLutTextures(["a"]);
+    syncLutMedia([item("a", "/home/u/a.cube")]);
+    expect(lutTexture("a")).not.toBeNull();
+    syncLutMedia([]);
+    expect(lutTexture("a")).toBeNull();
+  });
 });

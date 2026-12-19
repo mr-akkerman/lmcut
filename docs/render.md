@@ -536,8 +536,9 @@ mixed across the two nearest slices), a 1D LUT is one row; `DOMAIN_MIN/MAX`
 map the input first, and `intensity` mixes the graded colour with the source,
 on unpremultiplied colour. Export has no IPC in its Worker, so `runExport`
 reads every table the export's enabled `lut` effects use on the main thread
-and sends them in the `start` request; one that cannot be read fails the
-export before the Worker starts, and the Worker makes all of them textures
+(Group layers' own chains included) and sends them in the `start` request;
+one whose item is unavailable fails the export before audio is mixed, one
+that cannot be read fails it before the Worker starts, and the Worker makes all of them textures
 before its first frame. The pool card of a LUT is a swatch graded through the
 table on the CPU (`lutSwatch`).
 

@@ -4,7 +4,7 @@ import { frameGrid, gridForLayerKind, snapOnGrid, snapUpOnGrid, type Grid } from
 import { scaleTracksTwins } from './mutations/scaleLink'
 import { positionProblem } from '../../shared/position'
 import { isUuid } from './ids'
-import { effectAssetProblem, effectMaskProblem, filtersProblem, looksProblem } from './schema6Shapes'
+import { effectAssetProblem, effectMaskProblem, filtersProblem, lutMetaProblems, looksProblem } from './schema6Shapes'
 import { MASK_TRACKS } from './mutations/animated'
 
 function serializeLink(g: Link): unknown {
@@ -527,7 +527,7 @@ export function parseProject(json: unknown, opts: ParseProjectOptions = {}): Pro
   // judge, a look's chain is checked again when it is applied.
   requireObject('filters')
   requireObject('looks')
-  const libraryProblem = filtersProblem(o.filters as Record<string, unknown>) ?? looksProblem(o.looks as Record<string, unknown>)
+  const libraryProblem = filtersProblem(o.filters as Record<string, unknown>) ?? looksProblem(o.looks as Record<string, unknown>) ?? lutMetaProblems(o.media_pool as Record<string, unknown>)
   if (libraryProblem) throw new Error(`parseProject: ${libraryProblem}`)
   // The composition container. REQUIRED, no default: a file without it is the
   // flat pre-container shape and must fail here, loudly, rather than open as an

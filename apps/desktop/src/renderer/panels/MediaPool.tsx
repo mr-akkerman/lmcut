@@ -1010,7 +1010,12 @@ function RemoveMediaDialog({
   const { t } = useTranslation();
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const force = target.references.length > 0;
+  // A LUT is held by effects and look templates, not clips (ADR 0175): the
+  // refusal may name looks the snapshot does not show, so it switches the
+  // dialog to its in-use form even with no layer to list.
+  const isLut = target.media.kind === "Lut";
+  const [lutHeld, setLutHeld] = useState(false);
+  const force = target.references.length > 0 || lutHeld;
 
   const confirmRemoval = async () => {
     setRemoving(true);
@@ -1020,6 +1025,7 @@ function RemoveMediaDialog({
     } catch (cause) {
       const referencedBy = parseMediaInUseLayerIds(cause);
       if (referencedBy !== null && !force) {
+        if (isLut) setLutHeld(true);
         onReferencesChanged(
           mediaReferencesFor(
             target.media.id,
@@ -1059,7 +1065,23 @@ function RemoveMediaDialog({
     >
       <div className="settings-body">
         <div className="settings-card">
-          {force ? (
+          {force && isLut ? (
+            <>
+              <p className="settings-blurb media-remove-copy">
+                {t("media_pool.remove_lut_in_use_body", { label: target.media.label })}
+              </p>
+              {target.references.length > 0 && (
+                <ul className="media-remove-reference-list">
+                  {target.references.map((reference) => (
+                    <li key={reference.layerId} title={reference.layerId}>
+                      <span className="media-remove-reference-name">{reference.name}</span>
+                      <span className="media-remove-reference-meta">{mediaReferenceMeta(reference, fpsNum, fpsDen)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : force ? (
             <>
               <p className="settings-blurb media-remove-copy">
                 {t("media_pool.remove_in_use_body", {
@@ -1112,6 +1134,8 @@ function RemoveMediaDialog({
             >
               {removing
                 ? t("media_pool.removing")
+                : force && isLut
+                  ? t("media_pool.remove_lut_force_confirm")
                 : force
                   ? t("media_pool.remove_force_confirm", {
                       count: target.references.length,

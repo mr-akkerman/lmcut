@@ -130,6 +130,14 @@ describe("media reference counts", () => {
     expect(countsOf(summary)).toEqual({ "m-1": 2, "m-2": 1 });
   });
 
+  it("counts a LUT once per layer whose effects read it", () => {
+    const graded = videoClip("l-1", "m-1");
+    const fx = (id: string) => ({ id, kind: "lut", enabled: true, params: {}, asset: { media_id: "m-lut" } });
+    graded.effects = [fx("e-1"), fx("e-2")] as LayerSummary["effects"];
+    const summary = summaryFixture({ root: { tracks: [track("t-1", [graded])] } });
+    expect(countsOf(summary)).toEqual({ "m-1": 1, "m-lut": 1 });
+  });
+
   it("omits an unplaced item rather than reporting zero — callers read `?? 0`", () => {
     const summary = summaryFixture({ root: { tracks: [track("t-1", [])] } });
     const counts = mediaRefCounts(summary.compositions);

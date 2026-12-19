@@ -628,8 +628,9 @@ export class Compositor {
     const prevProjectId = this.projectSummary?.project_id ?? null;
     this.projectSummary = summary;
     if (summary) this.loadPreviewFonts(summary);
-    // A LUT whose file was relinked or changed is read again.
-    if (summary) syncLutMedia(summary.media);
+    // A LUT whose file was relinked or changed is read again; with no
+    // project, every table is released.
+    syncLutMedia(summary?.media ?? []);
     const composition = compositionOrRoot(summary, openId) ?? EMPTY_COMPOSITION;
     const sameNode =
       composition.id === this.root.composition.id &&

@@ -269,7 +269,8 @@ export function checkComposition(project: Project, compositionId: string, taste:
         for (const e of l.effects ?? []) {
           if (!e.enabled || e.kind !== 'lut' || !e.asset) continue
           const item = project.media_pool[e.asset.media_id]
-          if (!item || item.kind !== 'Lut' || (opts.filePresent && !opts.filePresent(item))) lutsGone.set(e.asset.media_id, [...(lutsGone.get(e.asset.media_id) ?? []), x])
+          const users = lutsGone.get(e.asset.media_id) ?? []
+          if ((!item || item.kind !== 'Lut' || (opts.filePresent && !opts.filePresent(item))) && !users.some((u) => u.l.id === l.id)) lutsGone.set(e.asset.media_id, [...users, x])
         }
         const dur = (l.t_end_us - l.t_start_us) / 1e6
         const role = roleOf(l)

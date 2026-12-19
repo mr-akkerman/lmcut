@@ -289,7 +289,7 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `media://{id}/analysis` | deterministic shot report at default params (`analyze_clip`'s `src_*` shape, no `mapping`), computed on a miss, shared with `analyze_clip` |
 | `media://{id}/description` | cached clip descriptions for the app's preferred engine and settings; `404` until `describe_clip` (purpose `clip`) ran; never runs inference |
 | `media://{id}/shot-description` | the same for purpose `shot` |
-| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path |
+| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path; `asset: "Lut"` on the kind that reads a LUT |
 | `motifs://current` | Motif catalog without HTML (same as `list_motifs`) |
 
 Templates (`resources/templates/list`, RFC 6570): `project://layers/{id}`,

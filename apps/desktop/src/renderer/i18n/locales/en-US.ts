@@ -1141,6 +1141,9 @@ const enUS = {
     remove_unused_note:
       "The source file will stay on disk. Removing unused media cannot be undone.",
     remove_in_use_title: "Media is in use",
+    remove_lut_in_use_body:
+      "“{{label}}” is used by LUT effects or saved looks. Removing it also removes those effects and look templates; the layers and looks stay.",
+    remove_lut_force_confirm: "Remove LUT and its effects",
     remove_in_use_body_one:
       "“{{label}}” is used by {{count}} timeline clip. Removing it will also remove:",
     remove_in_use_body_other:
@@ -2036,6 +2039,8 @@ const enUS = {
     checking_codec: "Checking codec support…",
     codec_unsupported:
       "{{codec}} can't be encoded on this machine — pick another codec.",
+    lut_unavailable:
+      "The LUT “{{name}}” is missing or was changed on disk. Relink it in the media pool, or remove its LUT effect.",
     prores_profile: "ProRes profile",
     dnxhr_profile: "DNxHR profile",
     quality: "Quality",

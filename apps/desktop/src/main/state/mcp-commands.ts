@@ -1,5 +1,5 @@
 import { RESTYLE_GROUPS } from './mutations/restyleTaste'
-import { checkCubeText, lutFileStem } from '../luts/createLut'
+import { checkCubeText, lutFileStem, LUT_NAME_ARG_MAX } from '../luts/createLut'
 import { CORRECTION_SCRIPT_MAX } from '../../shared/textCorrectionRequest'
 import { pauseAmpFromDb } from '../../shared/pauseLevel'
 import { TEXT_INTROS, TEXT_OUTROS } from '../../shared/textAnimation'
@@ -2012,7 +2012,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
     parseArgs: (a) => ({ op: 'compositions_delete', args: { composition: parseUuid(a.composition_id, 'composition_id') } }) },
   // ── table-exec: effects ──────────────────────────────────────────────────
   { name: 'add_effect', exec: 'table', annotations: ANN_WRITE,
-    description: "Append an effect to a layer's chain (applied last), with `params` as plain numbers, and return its record (`effect_id`, `kind`, `index`, `params`). An unset param is its catalog default (`effects://catalog`: every kind's params, defaults and ranges), and can be keyframed at once as `effects[<effect_id>].params[<key>]`. Visual kinds (every non-`audio.` kind: blur, keying, colour grades, stylise and optics; lengths in composition pixels) go on visual layers and default to no change except blur, chromakey (keys green) and black_white; chromakey's key colour `keyR`/`keyG`/`keyB` is 0..1, not 0..255. `audio.*` kinds go on Audio layers ONLY, params STATIC ONLY (`AudioEffectParamStatic`); a kind on the wrong layer kind is `EffectKindNotApplicable`. \"audio.denoise\" (`strength`, `margin` dB) does nothing until `profile_in_us`/`profile_out_us`, SOURCE-time bounds of a noise-only span ≥ 250000 µs, are set.",
+    description: "Append an effect to a layer's chain (applied last), with `params` as plain numbers, and return its record (`effect_id`, `kind`, `index`, `params`). An unset param is its catalog default (`effects://catalog`: every kind's params, defaults and ranges), and can be keyframed at once as `effects[<effect_id>].params[<key>]`. Visual kinds (every non-`audio.` kind: blur, keying, colour grades, stylise and optics; lengths in composition pixels) go on visual layers and default to no change except blur, chromakey (keys green) and black_white; kind lut needs `asset: { media_id }` of a Lut item (import_media a .cube or create_lut); chromakey's key colour `keyR`/`keyG`/`keyB` is 0..1, not 0..255. `audio.*` kinds go on Audio layers ONLY, params STATIC ONLY (`AudioEffectParamStatic`); a kind on the wrong layer kind is `EffectKindNotApplicable`. \"audio.denoise\" (`strength`, `margin` dB) does nothing until `profile_in_us`/`profile_out_us`, SOURCE-time bounds of a noise-only span ≥ 250000 µs, are set.",
     inputSchema: { type: 'object', properties: {
       kind: { type: 'string', enum: [...EFFECT_KINDS], description: 'Catalog key: visual kinds on visual layers, audio.* on Audio layers.' },
       layer_id: LAYER_ID_SCHEMA,
@@ -2028,7 +2028,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       return { op: 'add_effect', args: { layer: parseUuid(a.layer_id, 'layer_id'), kind, ...(params ? { params } : {}), ...(asset ? { asset } : {}) } }
     } },
   { name: 'update_effect', exec: 'table', annotations: ANN_SET,
-    description: "Update an effect: patch is `{ enabled?, params? }`, at least one; params merge key by key as plain numbers, `null` unsetting a key back to its catalog default. A value written to a keyframed param replaces its keys; animate with set_keyframe on `effects[<effect_id>].params[<key>]`. Unknown keys and out-of-range values are refused, never partially applied. Returns the effect record.",
+    description: "Update an effect: patch is `{ enabled?, params?, asset? }`, at least one (asset: a lut effect's `{ media_id }`, never cleared); params merge key by key as plain numbers, `null` unsetting a key back to its catalog default. A value written to a keyframed param replaces its keys; animate with set_keyframe on `effects[<effect_id>].params[<key>]`. Unknown keys and out-of-range values are refused, never partially applied. Returns the effect record.",
     inputSchema: { type: 'object', properties: { effect_id: ID_SCHEMA('Effect'), layer_id: LAYER_ID_SCHEMA, patch: {
       type: 'object',
       description: 'Effect patch; only the fields sent are applied.',
@@ -2167,7 +2167,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
   // ── table-exec: media ────────────────────────────────────────────────────
   { name: 'delete_media', exec: 'table', annotations: ANN_DESTRUCTIVE,
     description: "Remove a media item. Rejects if any layer references it unless force=true (a LUT: any effect or look template reading it; force removes those effects and templates, never their layers or looks). With force=true, also deletes the referencing layers in one atomic commit, exactly as delete_layers would: their links dissolve below two members, a transient lane they empty is pruned, a locked lane refuses as TrackLocked. Unrecorded when nothing used it; the forced cascade records.",
-    inputSchema: { type: 'object', properties: { media_id: ID_SCHEMA('Media'), force: { type: 'boolean', description: 'Also delete the layers that use it (their links and emptied lanes go too). Default false: media in use refuses.' } }, required: ['media_id'] },
+    inputSchema: { type: 'object', properties: { media_id: ID_SCHEMA('Media'), force: { type: 'boolean', description: 'Also delete the layers that use it (their links and emptied lanes go too); for a LUT, the effects and look templates reading it instead. Default false: media in use refuses.' } }, required: ['media_id'] },
     parseArgs: (a) => ({ op: 'remove_media', args: { media: parseUuid(a.media_id, 'media_id'), force: parseBoolOpt(a.force, 'force', false) } }) },
   // ── table-exec: history ──────────────────────────────────────────────────
   { name: 'undo', exec: 'table', annotations: ANN_DESTRUCTIVE,
@@ -2620,6 +2620,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       refuseUnknownArgs(a, ['cube_text', 'name'], 'create_lut')
       if (typeof a.cube_text !== 'string') throw new McpArgError('cube_text must be the .cube file as a string', 'cube_text')
       if (typeof a.name !== 'string' || !a.name.trim()) throw new McpArgError('name must be a nonempty string', 'name')
+      if (a.name.length > LUT_NAME_ARG_MAX) throw new McpArgError(`name is at most ${LUT_NAME_ARG_MAX} characters`, 'name')
       const check = checkCubeText(a.cube_text)
       if (!check.ok) throw new McpArgError(check.message, 'cube_text')
       return { cube_text: a.cube_text, name: lutFileStem(a.name) }

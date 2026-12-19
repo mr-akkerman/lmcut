@@ -38,14 +38,18 @@ a family name holding commas, quotes or control characters is refused, so it
 cannot break a layer's `font.family` chain or a CSS `font-family` value.
 
 `lut:readPooled` (ADR 0175) is held to the same sender check and takes a media
-id, never a path: main serves only a `Lut` item of the open project's pool,
-opening it non-blocking, refusing anything but a regular file and anything over
+id, never a path: main serves only a `Lut` item of the open project's pool
+whose file still holds it (a file changed outside LMCut is not served, ADR
+0153), opening it non-blocking, refusing anything but a regular file and anything over
 8 MB (also if the file grows while read), and answers the parsed table (at most
 65³ or 4096 points) or null; the renderer never gets bytes or a path. A `.cube`
 on import is read and parsed under the same bounds before any write, and never
-reaches ffprobe. `create_lut` parses the agent's text under those bounds before
-anything is written, reduces `name` to letters, digits, space, `-`, `_` and
-`.` (no all-dot word, no leading dot, at most 80), and writes the file only
+reaches ffprobe; table values past ±65504 (the GPU's half floats) and a domain
+a 32-bit float cannot span are refused. `create_lut` parses the agent's text
+under those bounds before anything is written, refuses a `name` over 512
+characters, reduces it to letters, digits, space, `-`, `_` and `.` (no
+all-dot word, no leading or trailing dot, at most 80 characters and 150 UTF-8
+bytes, never a Windows device name such as `CON`), and writes the file only
 under the app cache's `generated/<content hash>/` folder, from where the
 ordinary import copies it into `Media/`.
 

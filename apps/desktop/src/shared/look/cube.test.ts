@@ -106,3 +106,17 @@ describe('lutSwatch', () => {
     for (let i = 0; i < a.length; i += 4) for (let c = 0; c < 3; c++) expect(Math.abs(a[i + c]! + b[i + c]! - 255)).toBeLessThanOrEqual(2)
   })
 })
+
+describe('parseCube bounds the GPU holds', () => {
+  it('refuses a table value past the half-float range and a domain a 32-bit float cannot span', () => {
+    expect(parseCube('LUT_1D_SIZE 2\n0 0 0\n70000 1 1\n')).toMatchObject({ ok: false, message: expect.stringMatching(/line 3: 70000 is past ±65504/) })
+    expect(parseCube('LUT_1D_SIZE 2\nDOMAIN_MIN -1e39 0 0\n0 0 0\n1 1 1\n')).toMatchObject({ ok: false, message: expect.stringMatching(/32-bit/) })
+    expect(parseCube('LUT_1D_SIZE 2\n0 0 0\n65504 1 1\n').ok).toBe(true)
+  })
+
+  it('counts lines across CRLF and CR endings, and reads a long TITLE whole', () => {
+    expect(parseCube('TITLE "a b c d e f g"\r\nLUT_1D_SIZE 2\r0 0 0\r\nx 1 1\n')).toMatchObject({ ok: false, message: expect.stringMatching(/^line 4: a keyword after the table rows/) })
+    const r = parseCube('TITLE ' + 'w '.repeat(500) + '\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n')
+    expect(r.ok && r.lut.title?.length).toBe(200)
+  })
+})

@@ -2,7 +2,7 @@
 // regular file within the cap, then parsed with bounds. Import reads it before
 // anything is written; the renderer gets a pooled one parsed, by media id,
 // never by a path it names. docs/security.md.
-import type { Project } from '../state/model'
+import type { MediaItem, Project } from '../state/model'
 import { CUBE_MAX_BYTES, parseCube, type CubeLut, type LutMeta } from '../../shared/look/cube'
 
 export type LutFileRead = { ok: true; lut: CubeLut } | { ok: false; message: string }
@@ -42,10 +42,16 @@ export function lutMetaOf(lut: CubeLut): LutMeta {
 /** The parsed table of Lut item `mediaId`, or null when there is no such
  *  item or its file is missing, unreadable or no longer a valid `.cube`.
  *  The path is the pool's, never the caller's. */
-export async function readPooledLut(project: Pick<Project, 'media_pool'> | null, mediaId: string): Promise<CubeLut | null> {
+export async function readPooledLut(
+  project: Pick<Project, 'media_pool'> | null, mediaId: string,
+  settle?: (item: MediaItem) => Promise<string>,
+): Promise<CubeLut | null> {
   const item = project && Object.hasOwn(project.media_pool, mediaId) ? project.media_pool[mediaId] : undefined
   if (!item || item.kind !== 'Lut') return null
   try {
+    // A file changed outside LMCut no longer holds this item (ADR 0153): it
+    // is not served, so preview and export never draw another grade.
+    if (settle && (await settle(item)) !== 'present') return null
     const read = await readLutPath(item.path_abs)
     return read.ok ? read.lut : null
   } catch {

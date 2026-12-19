@@ -14,6 +14,9 @@ import { McpArgError, mcpDef } from '../state/mcp-commands'
 import { CUBE_MAX_BYTES, writeCube } from '../../shared/look/cube'
 import { checkCubeText, lutFileStem, stageGeneratedFile } from './createLut'
 import { checkComposition } from '../lint/checkComposition'
+import { mediaRecord } from '../state/mcp-results'
+import { parseProjectJson, serializeProjectToJson } from '../state/persistence'
+import { validate } from '../state/validate'
 
 const dir = mkdtempSync(join(tmpdir(), 'lut-fx-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -73,6 +76,7 @@ describe('add_effect / update_effect with a LUT asset', () => {
     const layer = colorLayer(actor)
     const added = ok(call(actor, 'add_effect', { layer_id: layer, kind: 'lut', asset: { media_id: warm }, params: { intensity: 60 } }))
     const id = added.effect_id as string
+    expect(added.asset).toEqual({ media_id: warm })
     expect(effectsOf(actor, layer).find((e) => e.id === id)?.asset).toEqual({ media_id: warm })
     ok(call(actor, 'update_effect', { layer_id: layer, effect_id: id, patch: { asset: { media_id: cool } } }))
     expect(effectsOf(actor, layer).find((e) => e.id === id)?.asset).toEqual({ media_id: cool })
@@ -101,6 +105,11 @@ describe('create_lut', () => {
     expect(lutFileStem('...')).toBe('lut')
     expect(lutFileStem('Тёплый закат')).toBe('Тёплый закат')
     expect(lutFileStem('x'.repeat(200))).toHaveLength(80)
+    expect(lutFileStem('CON')).toBe('lut')
+    expect(lutFileStem('nul.cube')).toBe('lut')
+    expect(lutFileStem('Console')).toBe('Console')
+    expect(lutFileStem('name.. ')).toBe('name')
+    expect(Buffer.byteLength(lutFileStem('漢'.repeat(80)), 'utf8')).toBeLessThanOrEqual(150)
   })
 
   it('refuses bad text and oversized text before anything is staged', () => {
@@ -109,6 +118,7 @@ describe('create_lut', () => {
     expect(checkCubeText('#'.repeat(CUBE_MAX_BYTES + 1))).toMatchObject({ ok: false, message: expect.stringMatching(/over 8 MB/) })
     expect(() => parse({ cube_text: writeCube(2, (r, g, b) => [r, g, b]), name: '  ' })).toThrow(/name/)
     expect(() => parse({ cube_text: writeCube(2, (r, g, b) => [r, g, b]), name: 'ok', path: '/x' })).toThrow(McpArgError)
+    expect(() => parse({ cube_text: writeCube(2, (r, g, b) => [r, g, b]), name: 'n'.repeat(513) })).toThrow(/at most 512/)
   })
 
   it('stages under a content-hashed folder and imports it; the same text answers the same item', async () => {
@@ -118,6 +128,7 @@ describe('create_lut', () => {
     const first = await importer.importGenerated(`${args.name}.cube`, args.cube_text)
     const item = actor.snapshot().media_pool[first.mediaId]!
     expect(item.kind).toBe('Lut')
+    expect(mediaRecord(actor.snapshot(), first.mediaId)?.lut).toEqual({ dims: 3, size: 3, title: 'Swap' })
     expect(basename(item.path_abs)).toBe('Swap RB.cube')
     expect(dirname(dirname(item.path_abs))).toBe(join(dir, 'generated'))
     expect(readFileSync(item.path_abs, 'utf8')).toBe(text)
@@ -127,7 +138,7 @@ describe('create_lut', () => {
   })
 
   it('refuses an unsafe staged file name', async () => {
-    await expect(stageGeneratedFile(dir, '../x.cube', 'LUT_3D_SIZE 2')).rejects.toThrow(/unsafe/)
+    for (const bad of ['../x.cube', '', 'a:b.cube', 'CON.cube', 'x\u0001.cube']) await expect(stageGeneratedFile(dir, bad, 'LUT_3D_SIZE 2')).rejects.toThrow(/unsafe/)
   })
 })
 
@@ -143,5 +154,27 @@ describe('the lut-unavailable audit', () => {
     expect(rule(false)).toEqual([expect.objectContaining({ severity: 'hard', message: expect.stringMatching(/audit\.cube/) })])
     ok(call(actor, 'update_effect', { layer_id: layer, effect_id: id, patch: { enabled: false } }))
     expect(rule(false)).toEqual([])
+  })
+})
+
+describe('a saved project with LUT data', () => {
+  it('refuses on load a malformed metadata.lut, an asset on another kind, and a lut effect on a non-Lut item', async () => {
+    const { actor, importer } = harness()
+    const lut = (await importer.ensureImported(cubeFile('load.cube', 0.6))).mediaId
+    const png = join(dir, 'load.png'); writeFileSync(png, 'png')
+    const image = (await importer.ensureImported(png)).mediaId
+    const layer = colorLayer(actor)
+    ok(call(actor, 'add_effect', { layer_id: layer, kind: 'lut', asset: { media_id: lut } }))
+    const saved = JSON.parse(serializeProjectToJson(actor.snapshot()))
+    expect(() => parseProjectJson(JSON.stringify(saved))).not.toThrow()
+    const deep = structuredClone(saved); deep.media_pool[lut].metadata.lut = { dims: 3, size: 3, title: null, extra: [[[[1]]]] }
+    expect(() => parseProjectJson(JSON.stringify(deep))).toThrow(/metadata\.lut has unknown field extra/)
+    const wrongKind = structuredClone(saved)
+    const fx = (p: typeof saved) => (Object.values(p.compositions) as Array<{ tracks: Array<{ layers: Array<{ id: string; effects: Array<{ kind: string; asset?: unknown }> }> }> }>)
+      .flatMap((c) => c.tracks.flatMap((t) => t.layers)).find((l) => l.id === layer)!.effects[0]!
+    fx(wrongKind).kind = 'blur'
+    expect(() => validate(parseProjectJson(JSON.stringify(wrongKind)).project)).toThrow(expect.objectContaining({ err: expect.objectContaining({ detail: expect.stringMatching(/reads no file/) }) }))
+    const notLut = structuredClone(saved); fx(notLut).asset = { media_id: image }
+    expect(() => validate(parseProjectJson(JSON.stringify(notLut)).project)).toThrow(expect.objectContaining({ err: expect.objectContaining({ detail: expect.stringMatching(/reads a Lut item/) }) }))
   })
 })

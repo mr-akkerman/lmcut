@@ -435,6 +435,10 @@ function validateLayerParams(p: Project, layer: Layer): void {
       // The shape first: the track walk below assumes all seven mask tracks.
       const assetProblem = effectAssetProblem(effect.asset)
       if (assetProblem) throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect ${effect.id}: ${assetProblem}` })
+      // Only the lut kind reads a file, and only a Lut item (ADR 0175).
+      if (effect.asset != null && effect.kind !== 'lut') throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect ${effect.id}: kind ${effect.kind} reads no file` })
+      const assetItem = effect.asset != null && Object.hasOwn(p.media_pool, effect.asset.media_id) ? p.media_pool[effect.asset.media_id] : undefined
+      if (assetItem && assetItem.kind !== 'Lut') throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect ${effect.id}: a lut effect reads a Lut item, not ${assetItem.kind}` })
       const maskProblem = effectMaskProblem(effect.mask)
       if (maskProblem) throw new CommandFailure({ error: 'InvalidArgument', field: maskProblem.startsWith('mask shape') ? 'mask.shape' : 'mask', detail: `effect ${effect.id}: ${maskProblem}` })
       // An audio effect is an offline bake with no frame to mask (ADR 0176).

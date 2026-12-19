@@ -8,6 +8,9 @@ export const CUBE_MAX_3D = 65
 export const CUBE_MAX_1D = 4096
 /** Largest `.cube` file, in bytes: checked before a file is read or written. */
 export const CUBE_MAX_BYTES = 8 * 1024 * 1024
+/** Largest table value: the GPU holds the table as half floats, and a value
+ *  past their range would turn into infinity there and NaN in the frame. */
+export const CUBE_MAX_VALUE = 65504
 
 /** A parsed LUT. `data` holds `size³` (3D) or `size` (1D) RGB triples, red
  *  fastest, as the file lists them. Input is mapped from
@@ -33,7 +36,10 @@ const fail = (line: number, why: string): CubeParse => ({ ok: false, message: li
  *  Comments (`#`) and blank lines are skipped; keywords Resolve adds
  *  (`LUT_3D_INPUT_RANGE`, `LUT_1D_INPUT_RANGE`) set the domain. Anything else
  *  before the data is refused, as is a short or long table, a non-finite
- *  number, or a size past the bounds. */
+ *  number, a table value past ±65504 (the half floats the GPU holds), a
+ *  domain a 32-bit float cannot span, or a size past the bounds. Lines are
+ *  walked in place and split into at most a few tokens, so no input within
+ *  the size bound allocates more than the table. */
 export function parseCube(text: string): CubeParse {
   if (text.length > CUBE_MAX_BYTES) return fail(0, `a .cube file is at most ${CUBE_MAX_BYTES / 1024 / 1024} MB`)
   let title: string | null = null
@@ -43,10 +49,13 @@ export function parseCube(text: string): CubeParse {
   let max: [number, number, number] = [1, 1, 1]
   let data: Float32Array | null = null
   let n = 0
-  const lines = text.split(/\r\n|\r|\n/)
-  for (let i = 0; i < lines.length; i++) {
-    const lineNo = i + 1
-    const raw = lines[i]!
+  let lineNo = 0
+  for (let at = 0; at <= text.length;) {
+    let end = at
+    while (end < text.length && text.charCodeAt(end) !== 10 && text.charCodeAt(end) !== 13) end++
+    const raw = text.slice(at, end)
+    at = end + (text.charCodeAt(end) === 13 && text.charCodeAt(end + 1) === 10 ? 2 : 1)
+    lineNo++
     const hash = raw.indexOf('#')
     const line = (hash >= 0 ? raw.slice(0, hash) : raw).trim()
     if (!line) continue
@@ -54,19 +63,22 @@ export function parseCube(text: string): CubeParse {
     const numeric = (first >= 48 && first <= 57) || first === 45 || first === 43 || first === 46
     if (numeric) {
       if (!data) return fail(lineNo, 'a table row before LUT_3D_SIZE or LUT_1D_SIZE')
-      const parts = line.split(/\s+/)
+      const parts = line.split(/\s+/, 4)
       if (parts.length !== 3) return fail(lineNo, 'a table row is three numbers')
       if (n >= data.length / 3) return fail(lineNo, `more rows than the declared ${dims === 3 ? `${size}³` : size}`)
       for (let c = 0; c < 3; c++) {
         const v = Number(parts[c])
         if (!Number.isFinite(v)) return fail(lineNo, `${parts[c]} is not a finite number`)
+        if (Math.abs(v) > CUBE_MAX_VALUE) return fail(lineNo, `${parts[c]} is past ±${CUBE_MAX_VALUE}`)
         data[n * 3 + c] = v
       }
       n++
       continue
     }
     if (data && n > 0) return fail(lineNo, 'a keyword after the table rows')
-    const [key, ...rest] = line.split(/\s+/)
+    // TITLE is read whole from the line; every other keyword takes at most
+    // three values, so the split stops at five tokens.
+    const [key, ...rest] = line.split(/\s+/, 5)
     const keyword = key!.toUpperCase()
     if (keyword === 'TITLE') {
       const m = /^TITLE\s+"(.*)"\s*$/i.exec(line) ?? /^TITLE\s+(.*)$/i.exec(line)
@@ -96,7 +108,12 @@ export function parseCube(text: string): CubeParse {
   }
   if (!data || dims === null) return fail(0, 'no LUT_3D_SIZE or LUT_1D_SIZE')
   if (n !== data.length / 3) return fail(0, `${n} table rows, ${data.length / 3} declared`)
-  for (let c = 0; c < 3; c++) if (!(max[c]! > min[c]!)) return fail(0, 'DOMAIN_MAX must exceed DOMAIN_MIN on every channel')
+  for (let c = 0; c < 3; c++) {
+    // The shader holds the domain as 32-bit floats: both ends and the span
+    // must stay finite there.
+    const lo = Math.fround(min[c]!), hi = Math.fround(max[c]!)
+    if (!(hi > lo) || !Number.isFinite(hi - lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return fail(0, 'DOMAIN_MAX must exceed DOMAIN_MIN on every channel, within 32-bit float range')
+  }
   return { ok: true, lut: { dims, size, title, domain_min: min, domain_max: max, data } }
 }
 

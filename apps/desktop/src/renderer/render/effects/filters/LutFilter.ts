@@ -1,6 +1,7 @@
 import { defaultFilterVert, Filter, GlProgram, GpuProgram, Texture, UniformGroup } from "pixi.js";
 import { LUT_GL, LUT_WGSL } from "./lutSources";
 import type { LutTexture } from "./lutTextures";
+import { pinUniformBuffer, releaseUniformBuffer } from "./uniformBufferResidency";
 
 /// The `lut` effect (ADR 0175): one pass through a float lookup texture. With
 /// no table bound (not loaded yet, or none named) it passes the layer through
@@ -29,6 +30,16 @@ export class LutFilter extends Filter {
       resources: { lutUniforms, uLutTexture: Texture.EMPTY.source, uLutSampler: Texture.EMPTY.source.style },
     });
     this.lutUniforms = lutUniforms;
+  }
+
+  override apply(...args: Parameters<Filter["apply"]>): void {
+    super.apply(...args);
+    pinUniformBuffer(this.lutUniforms);
+  }
+
+  override destroy(destroyPrograms = false): void {
+    releaseUniformBuffer(this.lutUniforms);
+    super.destroy(destroyPrograms);
   }
 
   /// 0..100: how much of the graded colour replaces the source.

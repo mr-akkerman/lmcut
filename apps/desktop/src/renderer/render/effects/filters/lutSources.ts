@@ -30,7 +30,8 @@ vec3 tileSample(float b, vec2 rg) {
 
 void main() {
   vec4 src = textureLod(uTexture, vTextureCoord, 0.0);
-  if (src.a < 0.0001) { finalColor = src; return; }
+  // No table bound or intensity 0: the source, untouched.
+  if (src.a < 0.0001 || uIntensity <= 0.0) { finalColor = src; return; }
   vec3 c = src.rgb / src.a;
   vec3 u = clamp((c - uDomainMin) / max(uDomainMax - uDomainMin, vec3(1e-6)), 0.0, 1.0) * (uLutSize - 1.0);
   vec3 graded;
@@ -100,7 +101,8 @@ fn tileSample(b: f32, rg: vec2<f32>) -> vec3<f32> {
 @fragment
 fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
   let src = textureSampleLevel(uTexture, uSampler, uv, 0.0);
-  if (src.a < 0.0001) { return src; }
+  // No table bound or intensity 0: the source, untouched.
+  if (src.a < 0.0001 || lutUniforms.uIntensity <= 0.0) { return src; }
   let c = src.rgb / src.a;
   let span = max(lutUniforms.uDomainMax - lutUniforms.uDomainMin, vec3<f32>(1e-6));
   let u = clamp((c - lutUniforms.uDomainMin) / span, vec3<f32>(0.0), vec3<f32>(1.0)) * (lutUniforms.uLutSize - 1.0);
