@@ -17,6 +17,7 @@
 // requested one (today: the frame/sample-grid snap). The policy for what may be
 // adjusted silently and what must refuse lives with the mutations; this file
 // only reports the difference.
+import { filterStoredSpecs } from '../../shared/filters/contract'
 import type { LutMeta } from '../../shared/look/cube'
 import { readFontMeta, type MediaFontMetadata } from '../../shared/pooledFont'
 import type { Composition, Layer, Project, Uuid } from './model'
@@ -141,6 +142,18 @@ export function linkRecord(p: Project, id: Uuid): LinkRecord | null {
   return null
 }
 
+/** A project filter as MCP answers it (ADR 0174, ADR 0177): its meta is the
+ *  project's words, marked so, never the app's. The source is left out; the
+ *  catalog carries it. */
+export function filterRecord(p: Project, id: string): Record<string, unknown> | null {
+  const f = Object.hasOwn(p.filters, id) ? p.filters[id]! : null
+  if (!f) return null
+  return {
+    filter_id: id, kind: `custom.${id}`, name: f.name, category: f.category, revision: f.revision,
+    params: f.params, stored_params: filterStoredSpecs(f.params), meta: f.meta, written_by: 'project',
+  }
+}
+
 export interface EffectRecord { effect_id: Uuid; layer_id: Uuid; kind: string; enabled: boolean; index: number; params: Record<string, unknown>; asset?: { media_id: Uuid } }
 export function effectRecord(p: Project, layerId: Uuid, effectId: Uuid): EffectRecord | null {
   const hit = located(p, layerId)
@@ -153,7 +166,7 @@ export function effectRecord(p: Project, layerId: Uuid, effectId: Uuid): EffectR
   // bound, which has none, stays absent), an animated one its track (keys
   // layer-local: `local_t_us` on the wire).
   const params: Record<string, unknown> = {}
-  for (const k of Object.keys(effectParamSpecs(e.kind) ?? {})) { const d = effectParamDefault(e.kind, k); if (d !== null) params[k] = d }
+  for (const k of Object.keys(effectParamSpecs(e.kind, p.filters) ?? {})) { const d = effectParamDefault(e.kind, k, p.filters); if (d !== null) params[k] = d }
   for (const [k, track] of Object.entries(e.params)) params[k] = track.mode === 'Static' ? track.value : localKeyTimes(track)
   return { effect_id: e.id, layer_id: layerId, kind: e.kind, enabled: e.enabled, index, params, ...(e.asset ? { asset: { media_id: e.asset.media_id } } : {}) }
 }

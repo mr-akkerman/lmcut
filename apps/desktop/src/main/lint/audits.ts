@@ -6,6 +6,8 @@
 // Runtime state for one project opening, like tacks — never saved, and
 // cleared when another project opens.
 
+import { filterParamDecls, filterVersionKey } from '../../shared/filters/contract'
+import type { FilterCompiler } from '../filters/compileFilter'
 import type { Project } from '../state/model'
 import type { MotifLookup, TasteView } from '../taste/view'
 import { checkComposition, compositionRevision, type CheckResult, type Finding } from './checkComposition'
@@ -32,13 +34,37 @@ export class AuditStore {
 
   /** `motif` gives the audit Motif manifests (built-in, installed and drafts
    *  alike): where a Motif layer sits and what text it shows. */
-  constructor(private readonly motif?: MotifLookup, private readonly fonts?: FontFacts) {}
+  constructor(private readonly motif?: MotifLookup, private readonly fonts?: FontFacts, private readonly filters?: FilterCompiler) {}
 
+  /** What the audit reads besides the compositions: drawable fonts, present
+   *  LUT files, and the project filters' versions. */
   private fontRevision(p: Project): string | undefined {
-    if (!this.fonts) return undefined
+    // A filter's new source can break it without touching a composition.
+    const filters = Object.entries(p.filters ?? {}).map(([id, f]) => `${id}:${filterVersionKey(f.source_wgsl, f.params)}`).sort().join('\0')
+    if (!this.fonts) return filters ? `filters\0${filters}` : undefined
     // LUT files come and go outside the project too (lut-unavailable).
     const luts = Object.values(p.media_pool).filter((m) => m.kind === 'Lut' && this.fonts!.present(m)).map((m) => m.id).sort()
-    return `${fontRevision(p, this.fonts.installed(), this.fonts.present)}\0luts\0${luts.join('\0')}`
+    return `${fontRevision(p, this.fonts.installed(), this.fonts.present)}\0luts\0${luts.join('\0')}\0filters\0${filters}`
+  }
+
+  /** Compiles every project filter, so the next `run` knows which do not
+   *  compile (`filter-invalid`); a compile already cached costs nothing. */
+  async prepare(p: Project): Promise<void> {
+    const compiler = this.filters
+    if (!compiler) return
+    await Promise.all(Object.values(p.filters ?? {}).map((f) => compiler.compile(f.source_wgsl, filterParamDecls(f.params)).catch(() => undefined)))
+  }
+
+  private filterProblem(p: Project): ((id: string) => string | null | undefined) | undefined {
+    const compiler = this.filters
+    if (!compiler) return undefined
+    return (id) => {
+      const f = p.filters[id]
+      if (!f) return undefined
+      const r = compiler.peek(f.source_wgsl, filterParamDecls(f.params))
+      if (!r) return undefined
+      return r.ok ? null : `it does not compile (${r.errors[0]?.line ? `line ${r.errors[0].line}:${r.errors[0].column}: ` : ''}${r.errors[0]?.message ?? 'unknown error'})`
+    }
   }
 
   /** Forget everything when the project changes underneath. */
@@ -52,7 +78,8 @@ export class AuditStore {
     this.scope(p)
     const fonts = this.fonts
     const fontAvailable = fonts ? fontAvailability(p, fonts.installed(), fonts.present) : undefined
-    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif, fontAvailable, fontRevision: this.fontRevision(p), ...(fonts ? { filePresent: fonts.present } : {}) })
+    const filterProblem = this.filterProblem(p)
+    const full = checkComposition(p, compositionId, taste, undefined, { motif: this.motif, fontAvailable, fontRevision: this.fontRevision(p), ...(fonts ? { filePresent: fonts.present } : {}), ...(filterProblem ? { filterProblem } : {}) })
     this.last.set(compositionId, full)
     if (!range) return full
     const findings = full.findings.filter((f: Finding) => f.range[0] < range[1] && f.range[1] > range[0])

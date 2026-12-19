@@ -51,6 +51,11 @@ import type { ActorHandle, ChangeEvent } from '../state/actor.js'
 import { mergeMcpCatalog, mergeMcpResources } from './mcpCatalog.js'
 import { MCP_TOOL_DEFS, MCP_TOOLS, McpArgError, mcpDef, type McpErrorCode, type McpToolErrorJson, type ToolAnnotations } from '../state/mcp-commands.js'
 import { NO_PROJECT_OPEN_MESSAGE, noProjectOpenResult, toolErrorResult, thrownToToolError, UnknownToolError } from './toolResult.js'
+import { sharedFilterCompiler } from '../filters/compileFilter.js'
+import { parseFilterParams, parseFilterSource } from '../filters/filterDefinition.js'
+import { filterParamDecls, filterStoredSpecs, filterVersionKey, type FilterParamDecl } from '../../shared/filters/contract.js'
+import type { FilterParamDef } from '../state/model.js'
+import { locateLayer } from '../state/mutations/helpers.js'
 import { toolRecord } from '../state/mcp-results.js'
 import { mcpActor } from '../state/mcp-actor.js'
 import { argProblemMessage } from './argCheck.js'
@@ -484,6 +489,7 @@ async function dispatchTool(
     const jobs = tsHost?.exportJobs;
     if (!jobs) throw new ExportJobError('export_unavailable', 'Export jobs are unavailable');
     if (name === 'render_frames') return await renderFrames(backend, getTsHost, tsHost!, jobs, args);
+    if (name === 'preview_filter') return await previewFilter(backend, getTsHost, tsHost!, jobs, args);
     if (name === 'analyze_look') { const record = await analyzeLookTool(backend, getTsHost, tsHost!, jobs, args); return { content: [{ type: 'text', text: JSON.stringify(record) }], structuredContent: record } as ServerResult; }
     for (const field of ['job_id','filename']) if (args[field] !== undefined && (typeof args[field] !== 'string' || !args[field])) throw new ExportJobError('invalid_params',`${field} must be a nonempty string`);
     if (['cancel_export','retry_export'].includes(name) && typeof args.job_id !== 'string') throw new ExportJobError('invalid_params','job_id is required');
@@ -510,7 +516,7 @@ async function dispatchTool(
     // attended mode (spec H1-D6, Q10).
     if (name === 'start_export' && tsHost?.audits) {
       const snap = tsHost.actor.snapshot(), taste = tsHost.taste?.() ?? null
-      if (tsHost.audits.summary(snap, snap.root_id, taste).state !== 'fresh') tsHost.audits.run(snap, snap.root_id, taste)
+      if (tsHost.audits.summary(snap, snap.root_id, taste).state !== 'fresh') { await tsHost.audits.prepare(snap); tsHost.audits.run(snap, snap.root_id, taste) }
       ;(record as Record<string, unknown>).audit = tsHost.audits.summary(snap, snap.root_id, taste)
     }
     const answer = exportRecordForAgent(record as Record<string, unknown>)
@@ -553,6 +559,7 @@ async function dispatchTool(
         if (active !== null && tsHost.audits && tsHost.agent.currentCall()?.connection_id === active.connection_id) {
           const snap = tsHost.actor.snapshot(), taste = tsHost.taste?.() ?? null
           if (tsHost.audits.summary(snap, snap.root_id, taste).state !== 'fresh') {
+            await tsHost.audits.prepare(snap)
             const check = tsHost.audits.run(snap, snap.root_id, taste)
             if (check.counts.hard + check.counts.warning > 0) return toolRecord(heldForAudit(check)) as ServerResult
           }
@@ -613,6 +620,7 @@ async function dispatchTool(
       const snap = tsHost.actor.snapshot()
       const compositionId = (p.composition_id as string | null) ?? snap.root_id
       if (!snap.compositions[compositionId]) return toolErrorResult({ code: 'invalid_params', message: `no composition ${compositionId} — project://compositions lists them` })
+      await tsHost.audits.prepare(snap)
       return toolRecord(tsHost.audits.run(snap, compositionId, tsHost.taste?.() ?? null, (p.range as [number, number] | null) ?? undefined) as unknown as Record<string, unknown>) as ServerResult
     } catch (e) {
       if (e instanceof McpArgError) return toolErrorResult(e.toJson())
@@ -646,7 +654,7 @@ async function dispatchTool(
     // The effects vocabulary is a catalog, not project state, so it is answered
     // here — the same record `effects://catalog` serves.
     if (name === 'read_project' && args.view === 'effects') {
-      return toolRecord(effectsCatalogView()) as unknown as ServerResult
+      return toolRecord(effectsCatalogView(noProjectOpen(tsHost) ? undefined : tsHost.actor.snapshot().filters)) as unknown as ServerResult
     }
     // The two picture views for a client without resources: served by the same
     // Rust reader `media://{id}/thumbnail` and `media://{id}/frame/{src_us}` use,
@@ -706,6 +714,20 @@ async function dispatchTool(
         const a = mcpDef(name).parseDedicated!(args) as { cube_text: string; name: string }
         const outcome = await tsHost.mediaImporter.importGenerated(`${a.name}.cube`, a.cube_text, { by })
         return toolRecord(importRecord(outcome, tsHost.actor.snapshot())) as unknown as ServerResult
+      }
+      // A project filter (ADR 0174): its source compiles before the actor
+      // writes it, so a filter that does not compile is never stored by MCP.
+      if (name === 'create_filter' || name === 'update_filter') {
+        const a = mcpDef(name).parseDedicated!(args) as { filter_id?: string; source_wgsl?: string; params?: Record<string, FilterParamDef> }
+        if (a.source_wgsl !== undefined || a.params !== undefined) {
+          const stored = a.filter_id !== undefined ? tsHost.actor.snapshot().filters[a.filter_id] : undefined
+          if (a.filter_id !== undefined && !stored) throw new McpArgError(`unknown filter '${a.filter_id}' — effects://catalog lists the project's filters`, 'filter_id')
+          const refused = await filterCompileRefusal(a.source_wgsl ?? stored!.source_wgsl, a.params ?? stored!.params)
+          if (refused) return refused
+        }
+        const r = tsHost.actor.mcpCall(name, JSON.stringify(args), client)
+        if (!r.ok) return toolErrorResult(historyLockedRefusal(r.error, tsHost))
+        return r.result as unknown as ServerResult
       }
       // A colour transfer from a reference, baked to a LUT and applied
       // (ADR 0175): pictures through the export-path renderer.
@@ -939,7 +961,8 @@ export async function handleReadResource(
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(tsHost.taste(), null, 2) }] } as unknown as ServerResult
     }
     if (uri === 'effects://catalog') {
-      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(effectsCatalogView(), null, 2) }] } as unknown as ServerResult
+      // With a project open, its own filters are kinds too (ADR 0174).
+      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(effectsCatalogView(noProjectOpen(tsHost) ? undefined : tsHost.actor.snapshot().filters), null, 2) }] } as unknown as ServerResult
     }
     if (uri === 'motifs://current') {
       const raw = tsHost.motifTool('list_motifs', {}) as Array<Record<string, unknown>>
@@ -1085,6 +1108,88 @@ function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: st
   const foreign = (c.without as string[]).filter((id) => !own.has(id))
   if (foreign.length) throw new ExportJobError('invalid_params', `compare.without names effects that are not on layer ${layer.id}: ${foreign.join(', ')}`)
   return { layer_id: layer.id, effect_ids: [...new Set(c.without as string[])] }
+}
+
+/** The refusal for a filter source that does not compile, with each error's
+ *  line and column; null when it compiles. */
+async function filterCompileRefusal(source: string, params: Record<string, { kind: FilterParamDecl['kind'] }>): Promise<ServerResult | null> {
+  const r = await sharedFilterCompiler().compile(source, filterParamDecls(params))
+  if (r.ok) return null
+  const where = (e: { line: number; column: number }) => (e.line > 0 ? `line ${e.line}:${e.column}: ` : '')
+  const message = `source_wgsl does not compile: ${r.errors.slice(0, 5).map((e) => where(e) + e.message).join('; ')}${r.retry ? ' (the compiler was busy: try again)' : ''}`
+  return toolErrorResult({ code: 'invalid_params', message, data: { error: r.retry ? 'FilterCompilerBusy' : 'FilterCompileError', errors: r.errors } })
+}
+
+/** The draft's own effect id when it is appended to a layer: fixed, so its
+ *  noise seed is the same on every try. */
+const DRAFT_EFFECT_ID = 'preview-filter-draft'
+const DRAFT_FILTER_ID = 'preview-filter-draft'
+
+/** `preview_filter`: a draft filter drawn on a layer through the export-path
+ *  stills, nothing written (ADR 0174). */
+async function previewFilter(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']>, args: Record<string, unknown>): Promise<ServerResult> {
+  let source: string, params: Record<string, FilterParamDef>
+  try {
+    source = parseFilterSource(args.source_wgsl)
+    params = parseFilterParams(args.params)
+  } catch (e) {
+    if (e instanceof McpArgError) throw new ExportJobError('invalid_params', e.message)
+    throw e
+  }
+  const snap = tsHost.actor.snapshot()
+  if (typeof args.layer_id !== 'string') throw new ExportJobError('invalid_params', 'layer_id must be a layer id')
+  const hit = locateLayer(snap, args.layer_id)
+  if (!hit) throw new ExportJobError('invalid_params', `layer_id ${args.layer_id} is not a layer of this project; read project://tracks for ids`)
+  if (hit.layer.params.kind === 'Audio') throw new ExportJobError('invalid_params', `layer ${args.layer_id} is an Audio layer; a filter draws on a visual layer`)
+  const filterId = args.filter_id === undefined ? null : args.filter_id
+  if (filterId !== null && (typeof filterId !== 'string' || !Object.hasOwn(snap.filters, filterId))) throw new ExportJobError('invalid_params', `filter_id ${String(filterId)} is not a filter of this project; effects://catalog lists them`)
+  const specs = filterStoredSpecs(params)
+  const values: Record<string, number> = {}
+  if (args.values !== undefined) {
+    if (args.values === null || typeof args.values !== 'object' || Array.isArray(args.values)) throw new ExportJobError('invalid_params', 'values must be { "<stored key>": <number> }')
+    for (const [k, v] of Object.entries(args.values as Record<string, unknown>)) {
+      const s = Object.hasOwn(specs, k) ? specs[k]! : null
+      if (!s) throw new ExportJobError('invalid_params', `values.${k} is not a param of the draft — its stored keys are ${Object.keys(specs).join(', ') || 'none'}`)
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < s.range[0] || v > s.range[1]) throw new ExportJobError('invalid_params', `values.${k} must be a number in [${s.range[0]}, ${s.range[1]}]`)
+      values[k] = v
+    }
+  }
+  const compare = args.compare === undefined ? false : args.compare
+  if (typeof compare !== 'boolean') throw new ExportJobError('invalid_params', 'compare must be a boolean')
+  const width = args.width === undefined ? 640 : args.width
+  if (!Number.isInteger(width) || (width as number) < 160 || (width as number) > 1920) throw new ExportJobError('invalid_params', 'width must be an integer from 160 to 1920')
+  const sheet = args.sheet === undefined ? true : args.sheet
+  if (typeof sheet !== 'boolean') throw new ExportJobError('invalid_params', 'sheet must be a boolean')
+  // Sampled over the layer's span when no times are given: a root layer only.
+  if (args.t_us === undefined && hit.comp.id !== snap.root_id) throw new ExportJobError('invalid_params', `layer ${hit.layer.id} is inside a Group: pass t_us (root timeline times)`)
+  const decls = filterParamDecls(params)
+  const compiled = await sharedFilterCompiler().compile(source, decls)
+  if (!compiled.ok) return (await filterCompileRefusal(source, params))!
+  // With filter_id the draft stands in for that filter, drawn as the layer's
+  // own effect of it when there is one; else it is appended to the chain.
+  const kind = filterId !== null ? `custom.${filterId}` : null
+  const own = kind !== null ? hit.layer.effects.find((e) => e.kind === kind) : undefined
+  const effectId = own?.id ?? DRAFT_EFFECT_ID
+  const samples = await timelineSamples(backend, getTsHost, tsHost, args.t_us, args.t_us === undefined ? [hit.layer.id] : undefined, compare ? 12 : 24)
+  const r = await jobs.renderStills({
+    times_us: samples.map((s) => s.t_us), width: width as number, sheet,
+    ...(compare ? { compare_effect_ids: [effectId] } : {}),
+    draft_filter: {
+      filter_id: filterId ?? DRAFT_FILTER_ID, name: filterId !== null ? snap.filters[filterId]!.name : 'draft', params,
+      compiled: { key: filterVersionKey(source, params), wgsl: compiled.wgsl, glsl: compiled.glsl },
+      layer_id: hit.layer.id, effect_id: effectId, ...(own ? {} : { values }),
+    },
+  })
+  const near = (t: number) => samples.reduce((best, s) => (Math.abs(s.t_us - t) < Math.abs(best.t_us - t) ? s : best), samples[0]!)
+  const frames = r.frames.map((f) => { const s = near(f.t_us); return { t_us: f.t_us, ...(f.variant ? { variant: f.variant } : {}), ...(s.why ? { why: s.why } : {}) } })
+  const b64 = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.byteLength).toString('base64')
+  const images = r.sheet ? [{ type: 'image', data: b64(r.sheet.jpeg), mimeType: 'image/jpeg' }] : r.frames.map((f) => ({ type: 'image', data: b64(f.jpeg!), mimeType: 'image/jpeg' }))
+  const record = {
+    compiled: true, layer_id: hit.layer.id, ...(filterId !== null ? { filter_id: filterId } : {}),
+    ...(own ? { values: 'the layer\'s own effect values' } : { values }), frames,
+    ...(r.sheet ? { sheet: { width: r.sheet.width, height: r.sheet.height, columns: Math.min(compare ? 2 : 4, frames.length) } } : {}),
+  }
+  return { content: [...images, { type: 'text', text: JSON.stringify(record) }] } as unknown as ServerResult
 }
 
 /** `render_frames`: export-path stills of the root, at given times or sampled

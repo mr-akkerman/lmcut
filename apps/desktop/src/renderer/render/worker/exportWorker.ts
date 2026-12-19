@@ -19,6 +19,7 @@
 //     awaits each output frame and returns credits after consuming its pixels.
 //     VideoClip / ImageOverlay / Color / Text render fine.
 
+import { ensureCustomFilters, setCustomFilterLoader } from "../effects/filters/customFilters";
 import { Application, Container, DOMAdapter, RenderTexture, TexturePool, WebWorkerAdapter } from "pixi.js";
 import type { WebGLRenderer } from "pixi.js";
 
@@ -144,6 +145,14 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
   setLutLoader(async (id) => luts[id] ?? null);
   const missingLuts = await ensureLutTextures(Object.keys(luts));
   if (missingLuts.length > 0) throw new Error(`LUT ${missingLuts.join(", ")} could not be prepared for export`);
+  // The same for the project filters the main thread compiled.
+  {
+    const compiled = req.customFilters ?? {};
+    setCustomFilterLoader(async (id) => compiled[id] ?? null);
+    const filters = (req.project.summary as ProjectSummary).filters ?? {};
+    const missing = await ensureCustomFilters(filters, Object.keys(compiled));
+    if (missing.length > 0) throw new Error(`filter ${missing.map((m) => `${filters[m.id]?.name ?? m.id} (${m.reason})`).join(", ")} could not be prepared for export`);
+  }
   // 1. PixiJS Application against the transferred OffscreenCanvas.
   // Any native-sink export (8-bit or 10-bit) needs WebGL2 — the pack shaders
   // (PackYuv420p10 / PackYuvPlanar) need a GL renderer, and 10-bit additionally
@@ -164,6 +173,10 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
     preference: needsGl ? "webgl" : "webgpu",
   });
 
+  // A device or context lost mid-export fails it (checked per frame).
+  let deviceLost: string | null = null;
+  webgpuDeviceOf(app.renderer)?.lost.then((info) => { if (info.reason !== "destroyed") deviceLost = info.message || "device lost"; }, () => { });
+  (req.canvas as unknown as OffscreenCanvas).addEventListener?.("webglcontextlost", () => { deviceLost = "WebGL context lost"; });
   // `preference` is a PREFERENCE, not a requirement: PixiJS silently falls back
   // to another renderer when the worker context cannot create a WebGL2 context,
   // and every GL-dependent pass then reads `renderer.gl` as undefined — which
@@ -535,6 +548,9 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
         waitMs += performance.now() - motifWaitT0;
         const compT0 = performance.now();
         try {
+          // A lost device draws nothing: fail rather than write frames
+          // without what it held (ADR 0174).
+          if (deviceLost !== null) throw new Error(`export failed: the GPU device was lost (${deviceLost}); no frames were drawn after it`);
           compositor.setAnchorTime(tUs);
           compositor.compositeFrame(tUs);
 

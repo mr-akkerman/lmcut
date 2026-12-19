@@ -5,6 +5,8 @@
 //
 // Plan: docs/render.md
 
+import { disableDrawnCustomFilters } from "./effects/filters/customFilters";
+import { LostFiltersNotice } from "./LostFiltersNotice";
 import { useCropEditingStore } from '../state/cropEditingStore';
 import {
   type CSSProperties,
@@ -237,6 +239,10 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
   const unsubTransformOverridesRef = useRef<(() => void) | null>(null);
   const unsubCropRef = useRef<(() => void) | null>(null);
   const [initializing, setInitializing] = useState(true);
+  // A lost GPU device rebuilds the renderer (a new key remounts it) without
+  // the custom filters that frame drew, and says which (ADR 0174).
+  const [rendererEpoch, setRendererEpoch] = useState(0);
+  const [lostFilters, setLostFilters] = useState<string[]>([]);
   // On-screen media the Compositor can't decode with any engine — fed ONLY
   // by `Compositor.onUnsupported` (membership-change snapshots, never
   // per-frame; see that field's contract). This component must NEVER clear
@@ -336,6 +342,15 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       // whatever is still wired to it.
       if (!mountedRef.current) return;
       applicationRef.current = app;
+      const onLost = (why: string) => {
+        if (applicationRef.current !== app) return;
+        const off = disableDrawnCustomFilters();
+        console.warn(`[preview] GPU device lost (${why}); rebuilding the renderer${off.length ? ` without filters ${off.map((f) => f.name).join(", ")}` : ""}`);
+        if (off.length) setLostFilters((cur) => [...new Set([...cur, ...off.map((f) => f.name)])]);
+        setRendererEpoch((n) => n + 1);
+      };
+      device?.lost.then((info) => { if (info.reason !== "destroyed") onLost(info.message || "device lost"); }, () => { });
+      (app.canvas as HTMLCanvasElement).addEventListener("webglcontextlost", () => onLost("WebGL context lost"), { once: true });
       app.stage.once("destroyed", () => {
         if (applicationRef.current !== app) return;
         engineRef.current?.dispose();
@@ -980,6 +995,7 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       }
     >
       <PixiApplication
+        key={rendererEpoch}
         width={composition.width}
         height={composition.height}
         background={0x000000}
@@ -1011,6 +1027,7 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       {(import.meta.env.DEV || import.meta.env.VITE_LMCUT_E2E === "1") && (
         <PerfTelemetryBridge compositorRef={compositorRef} engineRef={engineRef} />
       )}
+      {lostFilters.length > 0 && <LostFiltersNotice names={lostFilters} onDismiss={() => setLostFilters([])} />}
       {unsupportedMediaId !== undefined && (
         <UnsupportedClipCard mediaId={unsupportedMediaId} />
       )}
@@ -1041,6 +1058,8 @@ async function handlePixiExport(
     burnCaptions?: boolean;
     /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
     disabledEffectIds?: ReadonlySet<string>;
+    /// Stills only: programs for filters a draft replaces (`preview_filter`).
+    customFilters?: Readonly<Record<string, import("../../shared/filters/contract").CompiledFilterView>>;
     /// Stills only: the project as the caller read it, so every pass of one
     /// request (a compare's before and after) draws the same edit, not the
     /// store's, which trails main's events.
@@ -1057,6 +1076,7 @@ async function handlePixiExport(
     // The media of the snapshot the caller read, so both match (a clip
     // imported just before the call is in the summary but not yet the store).
     mediaById: opts.summary ? new Map(opts.summary.media.map((m) => [m.id, m])) : store.mediaById,
+    ...(opts.customFilters ? { customFilters: opts.customFilters } : {}),
     writeChunk: opts.writeChunk,
     finalizationToken: opts.finalizationToken,
     resourcePlan: opts.resourcePlan,

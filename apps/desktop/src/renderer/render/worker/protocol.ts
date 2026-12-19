@@ -168,6 +168,9 @@ export type ExportRequest =
       /// The parsed LUT tables the export's `lut` effects read, by media id
       /// (ADR 0175): read by the main thread, since the Worker has no IPC.
       luts?: Record<string, import("../../../shared/look/cube").CubeLut>;
+      /// The compiled project filters the export's `custom.<id>` effects
+      /// draw (ADR 0174), read by the main thread for the same reason.
+      customFilters?: Record<string, import("../../../shared/filters/contract").CompiledFilterView>;
     }
   | { type: "cancel" }
   | { type: "motif:frame"; packet: MotifFramePacket }

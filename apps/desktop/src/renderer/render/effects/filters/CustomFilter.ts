@@ -1,5 +1,6 @@
 import { Buffer, BufferResource, BufferUsage, defaultFilterVert, Filter, GlProgram, GpuProgram } from "pixi.js";
-import { FILTER_UNIFORM_FLOATS } from "../../../../shared/filters/contract";
+import type { FilterSystem, RenderSurface, Texture } from "pixi.js";
+import { FILTER_PARAM_SLOTS, FILTER_UNIFORM_FLOATS } from "../../../../shared/filters/contract";
 
 /// A project's own filter (ADR 0174), drawn from main's compiled output: the
 /// re-emitted WGSL for WebGPU and the GLSL ES 3.00 shell for WebGL2
@@ -36,6 +37,18 @@ export class CustomFilter extends Filter {
   setUniforms(values: Float32Array): void {
     this.data.set(values.subarray(0, FILTER_UNIFORM_FLOATS));
     this.block.update();
+  }
+
+  /// `ctx.resolution` is the frame this pass draws, known only here.
+  override apply(filterManager: FilterSystem, input: Texture, output: RenderSurface, clearMode: boolean): void {
+    const at = FILTER_PARAM_SLOTS * 4 + 4;
+    const w = input.frame.width, h = input.frame.height;
+    if (this.data[at] !== w || this.data[at + 1] !== h) {
+      this.data[at] = w;
+      this.data[at + 1] = h;
+      this.block.update();
+    }
+    filterManager.applyFilter(this, input, output, clearMode);
   }
 
   override destroy(destroyPrograms = false): void {

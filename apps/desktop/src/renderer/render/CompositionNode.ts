@@ -798,7 +798,7 @@ export class CompositionNode {
   ): void {
     if (effects) {
       const tEffects = stageNow();
-      sprite.displayObject.filters = effectsFor(effects, layer, tInLayerUs, effectOpts);
+      sprite.displayObject.filters = effectsFor(effects, layer, tInLayerUs, { ...effectOpts, fpsNum: this.host.fpsNum(), fpsDen: this.host.fpsDen() });
       stageAdd(STAGE.Effects, tEffects);
     }
     if (layer.params.kind === 'VideoClip') {

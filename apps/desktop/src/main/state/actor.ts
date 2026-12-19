@@ -47,11 +47,13 @@ import { applyDurationAutofit, compositionOf, locateLayer, locateTrack, requireL
 import { applyAttachMarker, applyDetachMarker, applyUpdateMarker, applyRemoveMarker, type MarkerPatch } from './mutations/markers'
 import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/tracks'
 import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectPatch } from './mutations/effects'
+import { applyCreateFilter, applyDeleteFilter, applyUpdateFilter, filterUses } from './mutations/filters'
+import { customFilterId } from '../../shared/filters/contract'
 import { applyAddTransition, applyRemoveTransition, applyUpdateTransition, type TransitionBounce } from './mutations/transitions'
 import { videoClipParams, audioParams, imageOverlayParams, mediaExtent, applySeparateAudio, mediaItemTemplate,
   applySetMediaDerivatives, applySetMediaWorkspacePaths, applySetMediaHash, applySetMediaRotation, referencingLayers, assetReferences,
   type MediaDerivativesPatch, type WorkspacePaths } from './mutations/media'
-import type { MediaItem } from './model'
+import type { CustomFilter, MediaItem } from './model'
 import { applyParamsPatch, applyUpdateLayerParams, applyUpdateLayerParamTrack, type LayerParamsPatch } from './mutations/params'
 import { applySetScaleLinked, copyTrackFreshIds, enforceScaleLinkInvariant, transformOf } from './mutations/scaleLink'
 import { MotifCatalog, type Manifest } from '../../shared/motifs/catalog'
@@ -65,7 +67,7 @@ import { upsertKeyframe, removeKeyframe, retimeKeyframe, setSegmentEasing, setAu
 import { resolvePointer } from './pointerResolve'
 import { momentsRecord, type SearchArgs } from '../search/momentsRecord'
 import { projectTexts } from '../search/projectMoments'
-import { MCP_RESULT_READERS, adjusted, committedTrackResult, keyframeByIdResult, linkRecord, markerRecord, newLayerIds, paramTrackResult, setKeyframeResult, splitSiblings, toolRecord, type ResultCtx } from './mcp-results'
+import { MCP_RESULT_READERS, filterRecord, adjusted, committedTrackResult, keyframeByIdResult, linkRecord, markerRecord, newLayerIds, paramTrackResult, setKeyframeResult, splitSiblings, toolRecord, type ResultCtx } from './mcp-results'
 import { readLayerTrack, parseEffectParamKey } from './mutations/params'
 import { effectsCatalogView } from '../../shared/effects/catalogView'
 import { applySetPosition, applyTranslatePath, applyTranslatePosition } from './mutations/position'
@@ -137,7 +139,7 @@ function checkEffectKeyframeValues(p: Project, layerId: Uuid, paramKey: string, 
   const eff = parseEffectParamKey(paramKey)
   if (!eff) return
   const kind = locateLayer(p, layerId)?.layer.effects.find((e) => e.id === eff[0])?.kind
-  if (kind) checkEffectParamValues(kind, eff[1], values, field)
+  if (kind) checkEffectParamValues(kind, eff[1], values, field, p.filters)
 }
 
 /** Status-log row payload — structurally matches TsActorHostDeps.emitLog so the
@@ -2122,6 +2124,37 @@ export function createActor(opts: ActorOptions): ActorHandle {
         // success is one undo step. What reads the pool or the Motif catalog and
         // can refuse is planned first, against the composition each layer lands
         // in (`planAddLayer`).
+        // A project filter (ADR 0174). Its source was compiled by the MCP host
+        // before this call (create_filter / update_filter route hybrid).
+        case 'create_filter': {
+          const p = mcpDef('create_filter').parseDedicated!(a) as Omit<CustomFilter, 'revision'>
+          const id = idGen()
+          commit(HISTORY_SUMMARY.filterCreate, [], { kind: 'Coarse' }, (d) => applyCreateFilter(d, id, { ...p, meta: { ...p.meta, created_at: clock() } }))
+          return { ok: true, result: toolRecord(filterRecord(current(), id)!) }
+        }
+        case 'update_filter': {
+          const p = mcpDef('update_filter').parseDedicated!(a) as Partial<CustomFilter> & { filter_id: string }
+          const { filter_id: id, ...patch } = p
+          const cur = current().filters
+          if (!Object.hasOwn(cur, id)) throw new McpArgError(`unknown filter '${id}' — effects://catalog lists the project's filters`, 'filter_id')
+          if (patch.meta) patch.meta = { ...patch.meta, created_at: cur[id]!.meta.created_at }
+          commit(HISTORY_SUMMARY.filterUpdate, [], { kind: 'Coarse' }, (d) => applyUpdateFilter(d, id, patch))
+          return { ok: true, result: toolRecord(filterRecord(current(), id)!) }
+        }
+        case 'delete_filter': {
+          const p = mcpDef('delete_filter').parseDedicated!(a) as { filter_id: string; force: boolean }
+          const snap = current()
+          if (!Object.hasOwn(snap.filters, p.filter_id)) throw new McpArgError(`unknown filter '${p.filter_id}' — effects://catalog lists the project's filters`, 'filter_id')
+          const uses = filterUses(snap, p.filter_id)
+          const used = uses.effects.length + uses.looks.length > 0
+          if (used && !p.force) {
+            const layers = [...new Set(uses.effects.map((u) => u.layer))]
+            throw new McpArgError(`filter '${p.filter_id}' is in use: ${uses.effects.length} effect(s) on layer(s) ${layers.join(', ')}${uses.looks.length ? `, look(s) ${uses.looks.join(', ')}` : ''} — remove them, or delete_filter { force: true } to remove them with it`, 'filter_id')
+          }
+          const hosts = [...new Set(uses.effects.map((u) => u.layer))]
+          commit(HISTORY_SUMMARY.filterDelete, hosts.map((l) => ({ kind: 'Layer' as const, id: l })), { kind: 'Coarse' }, (d) => applyDeleteFilter(d, p.filter_id, used))
+          return { ok: true, result: toolRecord({ filter_id: p.filter_id, deleted: true, removed_effects: uses.effects, removed_from_looks: uses.looks }) }
+        }
         case 'add_layers': {
           const p = mcpDef('add_layers').parseDedicated!(a) as { composition_id: Uuid | null; layers: AddLayerSpec[] }
           const snap = current()
@@ -2476,7 +2509,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
           // The effects vocabulary is a catalog, not project state, so it needs
           // no snapshot. The work session and the two picture views live in the
           // MCP host, which answers them before a call reaches the actor.
-          if (view === 'effects') return { ok: true, result: toolRecord(effectsCatalogView()) }
+          if (view === 'effects') return { ok: true, result: toolRecord(effectsCatalogView(current().filters)) }
           if (view === 'session' || view === 'tacks' || view === 'briefs' || view === 'taste' || view === 'media_thumbnail' || view === 'media_frame')
             return { ok: false, error: { code: 'invalid_params', message: `view '${view}' is served by the MCP host, not by the state actor — call it over MCP, or read the matching resource` } }
           const compositionId = p.composition_id as string | null
@@ -2505,7 +2538,17 @@ export function createActor(opts: ActorOptions): ActorHandle {
       // kind is refused here, before dispatch (mcp-commands.ts owns the rule).
       if (name === 'update_effect') {
         const eff = locateLayer(current(), args.layer as Uuid)?.layer.effects.find((e) => e.id === args.effect)
-        if (eff) checkEffectPatchAgainst(eff.kind, args.patch as EffectPatch)
+        if (eff) checkEffectPatchAgainst(eff.kind, args.patch as EffectPatch, 'patch.params', current().filters)
+      }
+      // A project filter's kind names a filter the project holds, and its
+      // params are that filter's (ADR 0174).
+      if (name === 'add_effect') {
+        const fid = customFilterId(args.kind as string)
+        if (fid !== null) {
+          const filters = current().filters
+          if (!Object.hasOwn(filters, fid)) throw new McpArgError(`unknown filter '${fid}' — effects://catalog lists the project's filters; create_filter makes one`, 'kind')
+          if (args.params) checkEffectPatchAgainst(args.kind as string, { params: args.params as Record<string, Animated<number>> }, 'params', filters)
+        }
       }
       const r = dispatch(op, args)
       if (!r.ok) return { ok: false, error: mapCommandError(orientOverlap(r.error, before, subjectsOf(args)), name) }

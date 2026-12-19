@@ -8,6 +8,7 @@ import { mediaPictureKey, parseMediaRef } from '../../shared/motifs/mediaProp'
 // apps/desktop/src/main/state/summary.ts
 import type { Animated, Composition, Effect, Karaoke, Link, Layer, LayerParams, Marker, MarkerAnchor, MediaItem, Outline, Project, Rational, Rgba, RoleMixSettings, Shadow, TextAlign, TextAnimPreset, Track, TransitionKind, Uuid, VAlign } from './model'
 import { videoDisplaySize } from './model'
+import { filterVersionKey, type FilterView } from '../../shared/filters/contract'
 import type { HistoryStatus } from './history'
 import type { MediaFiles } from './poolFiles'
 import { hasSourceWindow, locateLayer } from './mutations/helpers'
@@ -442,6 +443,8 @@ export interface ProjectSummary {
   track_count: number; layer_count: number
   history: HistoryView
   media: MediaSummary[]; audio_roles: RoleMixView[]
+  /** The project's own filters (ADR 0174), without their sources. */
+  filters: Record<string, FilterView>
 }
 
 // The kebab wire form of TrackRole — what renderer/ipc/index.ts declares. The
@@ -563,6 +566,7 @@ export function buildProjectSummary(
     track_count, layer_count,
     history: { cursor: history.cursor, len: history.len, can_undo: history.can_undo, can_redo: history.can_redo },
     media, audio_roles,
+    filters: Object.fromEntries(Object.entries(p.filters ?? {}).map(([id, f]) => [id, { name: f.name, revision: f.revision, key: filterVersionKey(f.source_wgsl, f.params), params: f.params }])),
   }
   if (history.lock_reason !== undefined) view.history.lock_reason = history.lock_reason
   return view

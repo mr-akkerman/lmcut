@@ -992,6 +992,8 @@ const ruRU: RussianResources<Resources> = {
     groups_rename_confirm: "Переименовать",
   },
   preview: {
+    filters_lost: "Видеоустройство потеряно. Превью перезапущено без фильтров: {{names}}",
+    filters_lost_dismiss: "Закрыть",
     transport_label: "Управление превью",
     edit_text: "Изменить текст",
     empty_hint: "Добавьте клип, чтобы запустить превью",
@@ -1312,6 +1314,10 @@ const ruRU: RussianResources<Resources> = {
       "apply_subtitles": "Применить субтитры",
       "auto_split_by_shot": "Разрезать по планам",
       "create_lut": "Создать LUT",
+      "create_filter": "Создать фильтр",
+      "update_filter": "Изменить фильтр",
+      "delete_filter": "Удалить фильтр",
+      "preview_filter": "Примерить фильтр",
       "match_look": "Подобрать цвет по образцу",
       "remove_pauses": "Удалить паузы",
       "resources/read": "Прочитать ресурс",
@@ -2946,6 +2952,11 @@ const ruRU: RussianResources<Resources> = {
       update: "Эффект изменён",
       reorder: "Изменён порядок эффектов",
       remove: "Эффект удалён",
+    },
+    filter: {
+      create: "Добавлен фильтр",
+      update: "Изменён фильтр",
+      delete: "Удалён фильтр",
     },
     transition: {
       add: "Добавлен переход",

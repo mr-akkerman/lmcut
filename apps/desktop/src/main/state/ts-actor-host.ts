@@ -1,4 +1,5 @@
 // apps/desktop/src/main/state/ts-actor-host.ts
+import { sharedFilterCompiler } from '../filters/compileFilter'
 import { resolve as resolvePath } from 'node:path'
 import { createActor, type ActorHandle, type ChangeEvent } from './actor'
 import type { EntityRef } from './history'
@@ -1136,7 +1137,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     audits: new AuditStore((id) => motifCatalog.get(id) ?? null, {
       installed: () => deps.installedFonts?.() ?? null,
       present: (item) => poolFiles.read({ [item.id]: item })(item).source === 'present',
-    }),
+    }, sharedFilterCompiler()),
     projectStatus: () => ({
       project: opened === null ? null : { name: actor.snapshot().metadata.name, dir: opened.dir },
       recent_projects: (deps.recents?.list() ?? []).map((e) => ({ name: e.name, path: e.path })),

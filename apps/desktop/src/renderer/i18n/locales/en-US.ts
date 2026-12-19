@@ -1183,6 +1183,9 @@ const enUS = {
     groups_rename_confirm: "Rename",
   },
   preview: {
+    // A lost GPU device rebuilt the preview without these custom filters.
+    filters_lost: "The GPU device was lost. The preview restarted without filters: {{names}}",
+    filters_lost_dismiss: "Dismiss",
     transport_label: "Preview transport",
     edit_text: "Edit text",
     empty_hint: "Add a clip to start the preview",
@@ -1550,6 +1553,10 @@ const enUS = {
     "apply_subtitles": "Apply subtitles",
     "auto_split_by_shot": "Split into shots",
     "create_lut": "Create LUT",
+    "create_filter": "Create filter",
+    "update_filter": "Update filter",
+    "delete_filter": "Delete filter",
+    "preview_filter": "Preview filter",
     "match_look": "Match look",
     "remove_pauses": "Remove pauses",
     "resources/read": "Read resource",
@@ -3289,6 +3296,11 @@ const enUS = {
       update: "Updated effect",
       reorder: "Reordered effect",
       remove: "Removed effect",
+    },
+    filter: {
+      create: "Added filter",
+      update: "Updated filter",
+      delete: "Removed filter",
     },
     transition: {
       add: "Added transition",

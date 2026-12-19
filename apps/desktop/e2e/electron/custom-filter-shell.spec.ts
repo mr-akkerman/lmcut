@@ -45,7 +45,7 @@ test('a compiled custom filter draws the same on WebGL2 and WebGPU', async () =>
 
     const tint = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f {\n  return vec4f(mix(color.rgb, p.tint, p.amount), color.a);\n}\n', [{ key: 'amount', kind: 'number' }, { key: 'tint', kind: 'color3' }])
     const uv = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f { return vec4f(uv.x, uv.y, 0.0, 1.0); }\n')
-    const ctx = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f { return vec4f(fract(ctx.time_s), ctx.frame / 255.0, ctx.resolution.x / 4096.0, 1.0); }\n')
+    const ctx = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f { return vec4f(fract(ctx.time_s), ctx.frame / 255.0, ctx.resolution.x / 16.0, 1.0); }\n')
     const identity = await compile('fn shade(color: vec4f, uv: vec2f) -> vec4f { return color; }\n')
     // Reads far outside the frame: src clamps them to its edge, never into
     // the pooled texture's spare area.
@@ -80,7 +80,8 @@ test('a compiled custom filter draws the same on WebGL2 and WebGPU', async () =>
       expectNear(at(r.tint, 4, 4), [255, 128, 0, 255])
       // Half-way to white from the 0x80 grey the shade reads through src.
       expectNear(at(r.half, 4, 4), [192, 192, 192, 255])
-      // Frame context: fract(2.25), frame 51, resolution 2048 / 4096.
+      // Frame context: fract(2.25), frame 51 from the block; the resolution is
+      // the filter's own input frame (8 px wide), written by the filter: 8 / 16.
       expectNear(at(r.ctx, 4, 4), [64, 51, 128, 255])
       // uv spans the frame: red grows left to right, green top to bottom.
       expect(at(r.uv, 12, 6)[0]).toBeGreaterThan(at(r.uv, 0, 6)[0] + 200)

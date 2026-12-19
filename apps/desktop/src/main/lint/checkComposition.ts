@@ -11,6 +11,7 @@
 // depend on them say so in their message and err toward silence: a finding
 // that is wrong costs the agent a round, a missed one costs nothing new.
 
+import { customFilterId } from '../../shared/filters/contract'
 import { createHash } from 'node:crypto'
 import { captionLimits, craftRule, ruleThreshold, type CraftSeverity } from '../../shared/craft'
 import type { Animated, Composition, CompositionRefParams, Layer, MediaItem, MotifParams, Project, Rgba, TextParams } from '../state/model'
@@ -221,6 +222,10 @@ export interface CheckOptions {
   /** Whether a pool item's file is there; a `lut` effect whose table is gone
    *  is `lut-unavailable`. Without it only a missing or wrong item is. */
   filePresent?: (item: MediaItem) => boolean
+  /** Why a project filter does not compile, null when it does, undefined
+   *  when not known yet (ADR 0174). Without it only a missing filter is
+   *  `filter-invalid`. */
+  filterProblem?: (filterId: string) => string | null | undefined
 }
 
 export function checkComposition(project: Project, compositionId: string, taste: TasteView | null, range?: [number, number], opts: CheckOptions = {}): CheckResult {
@@ -256,6 +261,9 @@ export function checkComposition(project: Project, compositionId: string, taste:
   const unavailable = new Map<string, At[]>()
   // LUT pool items no enabled `lut` effect can read, with the layers using them.
   const lutsGone = new Map<string, At[]>()
+  // Project filters an enabled effect names that are missing or do not
+  // compile, with why and the layers using them.
+  const filtersBad = new Map<string, { why: string; xs: At[] }>()
   const walk = (c: Composition, cid: string, at: Place, window: [number, number] | null) => {
     if (visited.has(cid)) return
     visited.add(cid)
@@ -267,6 +275,15 @@ export function checkComposition(project: Project, compositionId: string, taste:
         if (window && (l.t_end_us <= window[0] || l.t_start_us >= window[1])) continue
         const x: At = { l, at }
         for (const e of l.effects ?? []) {
+          const fid = e.enabled ? customFilterId(e.kind) : null
+          if (fid !== null) {
+            const why = Object.hasOwn(project.filters, fid) ? opts.filterProblem?.(fid) ?? null : 'the project holds no such filter'
+            if (why !== null) {
+              const bad = filtersBad.get(fid) ?? { why, xs: [] }
+              if (!bad.xs.some((u) => u.l.id === l.id)) bad.xs.push(x)
+              filtersBad.set(fid, bad)
+            }
+          }
           if (!e.enabled || e.kind !== 'lut' || !e.asset) continue
           const item = project.media_pool[e.asset.media_id]
           const users = lutsGone.get(e.asset.media_id) ?? []
@@ -352,6 +369,12 @@ export function checkComposition(project: Project, compositionId: string, taste:
     const label = project.media_pool[id]?.label ?? project.media_pool[id]?.path_abs.split(/[\\/]/).pop() ?? id
     add('lut-unavailable', xs, `LUT "${label}" cannot be read: its file is missing or the item is gone, so export refuses`,
       'relink the LUT in the media pool (or import it again and update_effect the asset), or delete the lut effect')
+  }
+
+  for (const [id, bad] of filtersBad) {
+    const name = project.filters[id]?.name ?? id
+    add('filter-invalid', bad.xs, `filter "${name}" cannot be drawn: ${bad.why}, so export refuses`,
+      Object.hasOwn(project.filters, id) ? `fix its source with update_filter (preview_filter shows the errors), or delete its effect` : 'delete the effect, or create_filter again and point a new effect at it')
   }
 
   for (const [family, xs] of unavailable)

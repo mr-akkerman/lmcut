@@ -16,6 +16,7 @@
 // Plan: docs/render.md
 
 import { onLutChange, syncLutMedia } from "./effects/filters/lutTextures";
+import { beginCustomFilterFrame, onCustomFilterChange, syncCustomFilters } from "./effects/filters/customFilters";
 import { Application, Container } from "pixi.js";
 import { PreviewSyncTracker, type PreviewSyncSnapshot } from "./previewSync";
 import { observePreviewSubmit } from "./previewPresentation";
@@ -309,6 +310,7 @@ export class Compositor {
 
   /// Repaints when a LUT table lands, so a grade shows without a seek.
   private readonly stopLutWatch: () => void = onLutChange(() => this.scheduleRepaint());
+  private readonly stopFilterWatch: () => void = onCustomFilterChange(() => this.scheduleRepaint());
 
   constructor(init: CompositorInit) {
     this.app = init.app;
@@ -631,6 +633,8 @@ export class Compositor {
     // A LUT whose file was relinked or changed is read again; with no
     // project, every table is released.
     syncLutMedia(summary?.media ?? []);
+    // A project filter's new version loads; a removed one is forgotten.
+    syncCustomFilters(summary?.filters);
     const composition = compositionOrRoot(summary, openId) ?? EMPTY_COMPOSITION;
     const sameNode =
       composition.id === this.root.composition.id &&
@@ -681,6 +685,7 @@ export class Compositor {
     if (this.suspended) return;
     this.lastTUs = tUs;
     if (!this.projectSummary) return;
+    beginCustomFilterFrame();
     const compositeStart = performance.now();
 
     // Snap wall-clock tUs to the project's frame grid. Without this, rAF
@@ -922,6 +927,7 @@ export class Compositor {
   /// touch the Application — the host owns its lifecycle.
   dispose(): void {
     this.stopLutWatch();
+    this.stopFilterWatch();
     // The tables are textures of this renderer: a later one (the same
     // project reopened) reads them again rather than reuse dead ones.
     syncLutMedia([]);

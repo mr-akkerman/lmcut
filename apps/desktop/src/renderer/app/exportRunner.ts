@@ -1,4 +1,5 @@
 import { listen } from "@/bridge/events";
+import { withDraftFilter, type DraftFilter } from "../render/exportFilters";
 import { remove, writeFile } from "@/bridge/fs";
 import { convertFileSrc } from "@/bridge/ipc";
 import { getAudioEffect } from "../../shared/audioEffects/catalog";
@@ -291,15 +292,19 @@ export function createExportRunner(deps: {
   /// switched off and "after" as the project stands, in that order;
   /// `disabled_effect_ids` renders each time once with those effects off.
   async function runStills(
-    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[]; compare_effect_ids?: readonly string[]; disabled_effect_ids?: readonly string[] },
+    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[]; compare_effect_ids?: readonly string[]; disabled_effect_ids?: readonly string[]; draft_filter?: DraftFilter },
     signal: AbortSignal,
   ): Promise<Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[]; variant?: "before" | "after" }>> {
     if (runningRef.current || pendingFinalization.current) throw new Error("an export is running; render frames after it finishes");
     runningRef.current = true;
     const restorePreview = previewRef.current?.suspendForExport("agent");
     try {
-      const summary = await projectSummary().catch(() => useProjectStore.getState().summary);
-      if (!summary) throw new Error("No project loaded.");
+      const read = await projectSummary().catch(() => useProjectStore.getState().summary);
+      if (!read) throw new Error("No project loaded.");
+      // `preview_filter`'s draft, drawn as if committed; nothing is written.
+      const draft = request.draft_filter;
+      if (draft && !Object.values(read.compositions).some((c) => c.tracks.some((t) => t.layers.some((l) => l.id === draft.layer_id)))) throw new Error(`layer ${draft.layer_id} is not in this project`);
+      const summary = draft ? withDraftFilter(read, draft) : read;
       const comp = rootCompositionOf(summary);
       const frameUs = Math.ceil((1_000_000 * comp.fps_den) / comp.fps_num);
       const times = [...new Set(request.times_us.map((t) => Math.max(0, Math.min(Math.round(t), Math.max(0, comp.duration_us - frameUs)))))].sort((a, b) => a - b);
@@ -349,6 +354,7 @@ export function createExportRunner(deps: {
             stills: effects ? { width: request.width } : { width: request.width, effects: false },
             onStill: (s) => { if (!got) got = { width: s.width, height: s.height, jpeg: s.jpeg }; },
             ...(pass.disabled ? { disabledEffectIds: pass.disabled } : {}),
+            ...(draft ? { customFilters: { [draft.filter_id]: draft.compiled } } : {}),
             summary,
           });
           if (!got) throw new Error(`no frame rendered at ${t} µs`);

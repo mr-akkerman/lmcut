@@ -122,6 +122,22 @@ a prompt, because nothing in it reaches script or the file system:
   never reaches a program either: every program is named `custom-filter`.
 - Translations are derived and cached by a hash of the source and its params
   (`main/filters/compileFilter.ts`), never stored in the project.
+- **How a translation reaches a renderer.** `filter:compiled` takes a filter
+  id (a UUID) and answers only the main window's main frame, as the font reads
+  do: main compiles the open project's own filter of that id and answers
+  `{ key, wgsl, glsl }` or its errors, never anything a path or a source from
+  the renderer names. The renderer checks `key` (a hash of the source and the
+  params) against the project summary, so a stale answer is never drawn. An
+  export reads its filters' translations up front and hands them to the
+  render worker; a filter that is missing or does not compile refuses the
+  export.
+- **Drafts write nothing.** `preview_filter` compiles an agent's draft the same
+  way and draws it through the export path's stills; the draft travels only in
+  that request, never into the project or the cache of project filters.
+- **Name and meta are data.** A filter's name and meta strings are bounded
+  (name 80, summary and request 300, list items 60, lists 12) and refuse
+  control characters, line separators and direction marks; MCP answers them
+  marked `written_by: "project"`, and the UI shows them as text, never markup.
 
 ## Motif documents
 

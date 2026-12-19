@@ -648,6 +648,8 @@ export interface ProjectSummary {
   /// `docs/audio.md`. Always exactly 4 entries in canonical role order
   /// (dialogue, music, sfx, voiceover) — the project-level role mixer.
   audio_roles: RoleMixView[];
+  /// The project's own filters by id (ADR 0174); absent in older fixtures.
+  filters?: Record<string, import("../../shared/filters/contract").FilterView>;
 }
 
 export interface LinkSummary {

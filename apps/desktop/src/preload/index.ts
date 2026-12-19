@@ -212,6 +212,11 @@ const api: LmcutApi = {
     readPooled: (mediaId: string): Promise<Uint8Array | null> =>
       ipcRenderer.invoke('font:readPooled', { mediaId }) as Promise<Uint8Array | null>,
   },
+  filters: {
+    /** A project filter compiled by main, named by its id (ADR 0174). */
+    compiled: (filterId: string): Promise<{ key: string; wgsl: string; glsl: string } | { key: string; errors: Array<{ message: string; line: number; column: number }> } | null> =>
+      ipcRenderer.invoke('filter:compiled', { filterId }) as Promise<{ key: string; wgsl: string; glsl: string } | { key: string; errors: Array<{ message: string; line: number; column: number }> } | null>,
+  },
   lut: {
     /** A project LUT parsed by main, named by its media id (ADR 0175). */
     readPooled: (mediaId: string): Promise<import('../shared/look/cube').CubeLut | null> =>

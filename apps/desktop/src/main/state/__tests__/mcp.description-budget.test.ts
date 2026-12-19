@@ -61,8 +61,12 @@ const PROPERTY_DESCRIPTION_CAP = 260
  *
  *  Stage 21 (filters, 2026-12) raised it to the 163,000 B that bound allows:
  *  an effect's `asset` (the LUT it reads), `create_lut`, `match_look` and the
- *  filter and look tools are new surface an agent acts on, not prose. */
-const CATALOG_BYTE_BUDGET = 163_000
+ *  filter and look tools are new surface an agent acts on, not prose.
+ *  Task 21.9 raised it to 167,500 B: the four custom filter tools
+ *  (create/update/delete_filter, preview_filter: about 4,200 B after their
+ *  prose was cut to what the schema does not say) and add_effect's
+ *  `custom.<filter_id>` kind. */
+const CATALOG_BYTE_BUDGET = 167_500
 
 function compact(v: unknown): string { return JSON.stringify(v) }
 

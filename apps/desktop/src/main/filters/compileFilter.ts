@@ -3,7 +3,7 @@
 // param declarations. Translations are derived, never stored in the project.
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import type { FilterParamDecl } from '../../shared/filters/contract'
+import { filterParamDecls, filterVersionKey, type FilterParamDecl } from '../../shared/filters/contract'
 
 /** A problem at a 1-based line and column of the author's source; 0 and 0
  *  when it is about the whole filter. */
@@ -25,6 +25,8 @@ export function filterSourceHash(source: string, decls: readonly FilterParamDecl
 
 export function createFilterCompiler(load: () => FilterCompilerNative = () => createRequire(import.meta.url)('@lmcut/core') as FilterCompilerNative) {
   const cache = new Map<string, Promise<FilterCompileResult>>()
+  // The settled answers of the cached compiles, for a synchronous reader.
+  const settled = new Map<string, FilterCompileResult>()
   let native: FilterCompilerNative | null = null
   const run = async (hash: string, source: string, decls: readonly FilterParamDecl[]): Promise<FilterCompileResult> => {
     native ??= load()
@@ -49,18 +51,28 @@ export function createFilterCompiler(load: () => FilterCompilerNative = () => cr
       }
       // Only this compile's own entry leaves: a newer one for the same hash
       // may have taken its place after it was evicted.
-      const forget = () => { if (cache.get(hash) === pending) cache.delete(hash) }
+      const forget = () => { if (cache.get(hash) === pending) { cache.delete(hash); settled.delete(hash) } }
       const pending: Promise<FilterCompileResult> = run(hash, source, decls).then((r) => {
         // A busy compiler is about this moment, not the source.
         if (!r.ok && r.retry) forget()
+        else if (cache.get(hash) === pending) settled.set(hash, r)
         return r
       }, (e: unknown) => {
         forget()
         throw e
       })
       cache.set(hash, pending)
-      while (cache.size > FILTER_CACHE_MAX) cache.delete(cache.keys().next().value as string)
+      while (cache.size > FILTER_CACHE_MAX) {
+        const oldest = cache.keys().next().value as string
+        cache.delete(oldest)
+        settled.delete(oldest)
+      }
       return pending
+    },
+    /** The answer a finished compile of this pair gave, or undefined when
+     *  none is cached (not asked, still running, or evicted). */
+    peek(source: string, decls: readonly FilterParamDecl[]): FilterCompileResult | undefined {
+      return settled.get(filterSourceHash(source, decls))
     },
     /** Compiled entries held now. */
     size: () => cache.size,
@@ -68,3 +80,26 @@ export function createFilterCompiler(load: () => FilterCompilerNative = () => cr
 }
 
 export type FilterCompiler = ReturnType<typeof createFilterCompiler>
+
+let shared: FilterCompiler | null = null
+/** The app's one compiler, so MCP, the renderer's reads and the audit share
+ *  its cache and its four-at-once bound. */
+export function sharedFilterCompiler(): FilterCompiler {
+  shared ??= createFilterCompiler()
+  return shared
+}
+
+/** A project filter compiled for the renderer: its programs under the
+ *  version key the summary names, or why it does not compile. Null for an id
+ *  the project does not hold. */
+export async function compiledProjectFilter(
+  p: { filters: Record<string, { source_wgsl: string; params: Record<string, { kind: FilterParamDecl['kind'] }> }> } | null,
+  id: string,
+  compiler: FilterCompiler = sharedFilterCompiler(),
+): Promise<{ key: string; wgsl: string; glsl: string } | { key: string; errors: FilterDiagnostic[] } | null> {
+  const f = p && Object.hasOwn(p.filters, id) ? p.filters[id]! : null
+  if (!f) return null
+  const key = filterVersionKey(f.source_wgsl, f.params)
+  const r = await compiler.compile(f.source_wgsl, filterParamDecls(f.params))
+  return r.ok ? { key, wgsl: r.wgsl, glsl: r.glsl } : { key, errors: r.errors }
+}

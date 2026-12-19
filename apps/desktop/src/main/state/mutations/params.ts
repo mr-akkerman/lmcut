@@ -616,7 +616,7 @@ export function readLayerTrack(p: Project, id: Uuid, paramKey: string): { tStart
     const e = layer.effects.find((x) => x.id === eff[0])
     if (!e) throw new CommandFailure({ error: 'EffectNotFound', effect: eff[0] })
     const stored = e.params[eff[1]]
-    const dflt = effectParamDefault(e.kind, eff[1])
+    const dflt = effectParamDefault(e.kind, eff[1], p.filters)
     if (stored) return { tStartUs: layer.t_start_us, track: stored }
     if (dflt !== null) return { tStartUs: layer.t_start_us, track: { mode: 'Static', value: dflt } }
     throw new CommandFailure({ error: 'UnknownKeyframeParam', layer: id, param_key: paramKey })

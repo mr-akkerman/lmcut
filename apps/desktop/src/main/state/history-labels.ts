@@ -82,6 +82,10 @@ export const HISTORY_SUMMARY = {
   effectReorder: { key: 'history.effect.reorder', text: 'Reordered effect' },
   effectRemove: { key: 'history.effect.remove', text: 'Removed effect' },
 
+  filterCreate: { key: 'history.filter.create', text: 'Added filter' },
+  filterUpdate: { key: 'history.filter.update', text: 'Updated filter' },
+  filterDelete: { key: 'history.filter.delete', text: 'Removed filter' },
+
   transitionAdd: { key: 'history.transition.add', text: 'Added transition' },
   transitionUpdate: { key: 'history.transition.update', text: 'Updated transition' },
   transitionRemove: { key: 'history.transition.remove', text: 'Removed transition' },

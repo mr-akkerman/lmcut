@@ -12,7 +12,7 @@ export type McpRoute = 'ts' | 'rust' | 'hybrid' | 'motif' | 'export'
  *  has to merge into the catalog from the TS side. */
 export const HYBRID_TOOLS: ReadonlySet<string> = new Set([
   'import_media', 'apply_subtitles', 'synthesize_speech', 'auto_split_by_shot',
-  'remove_pauses', 'create_lut', 'match_look',
+  'remove_pauses', 'create_lut', 'match_look', 'create_filter', 'update_filter',
 ])
 
 /** Motif catalog-read + authoring + proposal tools, served in TS by

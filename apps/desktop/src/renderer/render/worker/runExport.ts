@@ -18,6 +18,8 @@ import { resolveDecode } from "../decodeRoute";
 import { referencedVideoMediaIds } from "../activeVideoLayers";
 import { forEachLayer } from "../compositionWalk";
 import { collectLutMediaIds, lutUnavailableMessage, unavailableExportLut } from "../exportLuts";
+import { compiledExportFilters } from "../exportFilters";
+import type { CompiledFilterView } from "../../../shared/filters/contract";
 import { rootCompositionOf } from "../../ipc/compositions";
 import { exportMotifPlanner } from "../exportMotifSource";
 import { motifLayersToBake } from "../exportBake";
@@ -41,6 +43,9 @@ export interface RunExportInit {
   finalizationToken: string;
   /// Live project summary from the Zustand store.
   summary: ProjectSummary;
+  /// Programs that replace main's compile for these filter ids: a draft
+  /// `preview_filter` draws (its view is in `summary.filters`).
+  customFilters?: Readonly<Record<string, CompiledFilterView>>;
   /// Media lookup, also from the store. Required for asset URL
   /// pre-resolution.
   mediaById: ReadonlyMap<string, MediaSummary>;
@@ -234,6 +239,9 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
       luts[id] = lut;
     }
   }
+  // The project filters' programs, compiled by main now, for the same
+  // reason: a filter that does not compile refuses the export.
+  const customFilters = init.stills?.effects !== false ? await compiledExportFilters(summary, init.customFilters) : {};
   init.signal?.throwIfAborted();
 
   // 4. Spawn the Worker. Vite resolves the URL at bundle time via
@@ -319,6 +327,7 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
       : {}),
     fonts: fontBytes,
     ...(Object.keys(luts).length > 0 ? { luts } : {}),
+    ...(Object.keys(customFilters).length > 0 ? { customFilters } : {}),
   };
 
   let framesEncoded = 0;

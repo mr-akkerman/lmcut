@@ -22,7 +22,8 @@ import { isUuid, uuidV7Gen, type IdGen } from './ids'
 import type { EffectPatch } from './mutations/effects'
 import type { MarkerPatch } from './mutations/markers'
 import type { LayerParamsPatch } from './mutations/params'
-import { EFFECT_KINDS, effectParamSpecs } from '../../shared/effects/params'
+import { EFFECT_KINDS, effectParamSpecs, type FilterSpecSource } from '../../shared/effects/params'
+import { parseFilterCategory, parseFilterMeta, parseFilterName, parseFilterParams, parseFilterSource } from '../filters/filterDefinition'
 import { positionProblem } from '../../shared/position'
 import { sortKeys } from './canonical'
 import { CANVAS_MAX, CANVAS_MIN, DEFAULT_CANVAS, FPS_OPTIONS, canvasSizeError, validateProjectName } from '../../shared/newProject'
@@ -605,16 +606,25 @@ export function parseLayerParamsPatch(v: unknown): LayerParamsPatch & { scale_li
  *  The mutation stays permissive for a project written by a newer build (ADR
  *  0027); an agent inventing `audio.compressor` is not that case. */
 export function parseEffectKind(v: unknown): string {
-  if (typeof v !== 'string' || !EFFECT_KINDS.includes(v)) throw new McpArgError(`unknown effect kind ${typeof v === 'string' ? `'${v}'` : describeValue(v)} — kinds: ${EFFECT_KINDS.join(', ')}`, 'kind')
+  // A project filter's kind; whether the project holds it is the actor's to
+  // check (`mcpCall`), the only place that sees the project.
+  if (typeof v === 'string' && CUSTOM_KIND_PATTERN.test(v)) return v
+  if (typeof v !== 'string' || !EFFECT_KINDS.includes(v)) throw new McpArgError(`unknown effect kind ${typeof v === 'string' ? `'${v}'` : describeValue(v)} — kinds: ${EFFECT_KINDS.join(', ')}, or custom.<filter_id> for a project filter (effects://catalog)`, 'kind')
   return v
 }
+
+/** A placeholder clock for meta parsed before the actor stamps it. */
+const EPOCH = () => new Date(0)
+
+/** A project filter's effect kind: `custom.` and the filter's uuid. */
+export const CUSTOM_KIND_PATTERN = /^custom\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** An effect param written as keyframes (`set_keyframe` / `set_param_track` on
  *  `effects[<id>].params[<key>]`): every value must sit inside the kind's
  *  catalogued range, exactly as `update_effect` refuses it — one rule whichever
  *  tool writes the param. A kind or key no catalog knows passes untouched. */
-export function checkEffectParamValues(kind: string, key: string, values: readonly unknown[], field: string): void {
-  const specs = effectParamSpecs(kind)
+export function checkEffectParamValues(kind: string, key: string, values: readonly unknown[], field: string, filters?: FilterSpecSource): void {
+  const specs = effectParamSpecs(kind, filters)
   if (specs === null || !(key in specs)) return
   const [lo, hi] = specs[key].range
   for (const value of values) {
@@ -626,9 +636,9 @@ export function checkEffectParamValues(kind: string, key: string, values: readon
  *  value outside the catalogued range is refused, naming the set or the
  *  bound. A kind no catalog knows passes untouched. Called by the actor arm,
  *  which is the only place the kind is known. */
-export function checkEffectPatchAgainst(kind: string, patch: EffectPatch, field = 'patch.params'): void {
+export function checkEffectPatchAgainst(kind: string, patch: EffectPatch, field = 'patch.params', filters?: FilterSpecSource): void {
   if (!patch.params) return
-  const specs = effectParamSpecs(kind)
+  const specs = effectParamSpecs(kind, filters)
   if (specs === null) return
   for (const [k, track] of Object.entries(patch.params)) {
     if (!(k in specs)) throw new McpArgError(`invalid ${field}: '${k}' is not a param of effect kind '${kind}' — its params are ${Object.keys(specs).join(', ')}`, field)
@@ -723,6 +733,13 @@ export function parseEffectPatch(v: unknown): EffectPatch {
   }
   return out
 }
+
+/** A custom filter's param definitions and meta (ADR 0174, ADR 0177). */
+const FILTER_PARAMS_SCHEMA = { type: 'object', description: 'key → { kind: number|color3|toggle, default (color3 [r,g,b]), range [min,max], step? }, ≤ 24, in slot order; WGSL reads p.<key>.', additionalProperties: { type: 'object', description: 'One param.' } } as const
+const FILTER_META_SCHEMA = { type: 'object', description: '{ summary ≤300, use_for, avoid_for?, tags?, mood?, content?, pairs_with? (≤12 items ≤60), strength_hint?, source_request? }.', properties: {
+  summary: { type: 'string', description: 'What it does.' },
+  use_for: { type: 'array', items: { type: 'string' }, description: 'What it suits.' },
+}, required: ['summary', 'use_for'] } as const
 
 /** The file an effect reads (ADR 0175), as `{ media_id }` and nothing else. */
 const ASSET_SCHEMA = { type: 'object', description: 'The file the effect reads: kind lut needs { media_id } of a Lut item (import_media a .cube, or create_lut).', properties: { media_id: { type: 'string', description: 'A Lut media id from project://media.' } }, required: ['media_id'], additionalProperties: false } as const
@@ -2017,7 +2034,7 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
   { name: 'add_effect', exec: 'table', annotations: ANN_WRITE,
     description: "Append an effect to a layer's chain (applied last), with `params` as plain numbers, and return its record (`effect_id`, `kind`, `index`, `params`). An unset param is its catalog default (`effects://catalog`: every kind's params, defaults and ranges), and can be keyframed at once as `effects[<effect_id>].params[<key>]`. Visual kinds (every non-`audio.` kind: blur, keying, colour grades, stylise and optics; lengths in composition pixels) go on visual layers and default to no change except blur, chromakey (keys green) and black_white; kind lut needs `asset: { media_id }` of a Lut item (import_media a .cube or create_lut); chromakey's key colour `keyR`/`keyG`/`keyB` is 0..1, not 0..255. `audio.*` kinds go on Audio layers ONLY, params STATIC ONLY (`AudioEffectParamStatic`); a kind on the wrong layer kind is `EffectKindNotApplicable`. \"audio.denoise\" (`strength`, `margin` dB) does nothing until `profile_in_us`/`profile_out_us`, SOURCE-time bounds of a noise-only span ≥ 250000 µs, are set.",
     inputSchema: { type: 'object', properties: {
-      kind: { type: 'string', enum: [...EFFECT_KINDS], description: 'Catalog key: visual kinds on visual layers, audio.* on Audio layers.' },
+      kind: { type: 'string', anyOf: [{ enum: [...EFFECT_KINDS] }, { pattern: CUSTOM_KIND_PATTERN.source }], description: 'Catalog key: visual kinds on visual layers, audio.* on Audio layers; a project filter is custom.<filter_id>.' },
       layer_id: LAYER_ID_SCHEMA,
       params: { type: 'object', description: 'Initial values, param key → number, each within its catalog range, e.g. {"amount": -20}. Omitted keys take the catalog default.', additionalProperties: { type: 'number', description: 'A static value.' } },
       asset: ASSET_SCHEMA,
@@ -2627,6 +2644,49 @@ export const MCP_TOOL_DEFS: ReadonlyArray<McpToolDef> = [
       const check = checkCubeText(a.cube_text)
       if (!check.ok) throw new McpArgError(check.message, 'cube_text')
       return { cube_text: a.cube_text, name: lutFileStem(a.name) }
+    } },
+  { name: 'create_filter', exec: 'dedicated', annotations: ANN_WRITE,
+    description: "Add a project filter: WGSL defining fn shade(color: vec4f, uv: vec2f) -> vec4f (contract: effects://catalog custom_filter), params and meta. Compiled first; errors carry line and column, nothing written. Returns the record (`filter_id`, `kind` custom.<filter_id>). Apply: add_effect { kind }. Try first: preview_filter.",
+    inputSchema: { type: 'object', properties: {
+      name: { type: 'string', description: 'At most 80 characters.' },
+      category: { type: 'string', enum: ['color', 'stylize', 'blur', 'keying'], description: 'Default stylize.' },
+      source_wgsl: { type: 'string', description: 'At most 64 KB.' },
+      params: FILTER_PARAMS_SCHEMA,
+      meta: FILTER_META_SCHEMA,
+    }, required: ['name', 'source_wgsl', 'meta'] },
+    parseDedicated: (a) => {
+      refuseUnknownArgs(a, ['name', 'category', 'source_wgsl', 'params', 'meta'], 'create_filter')
+      return { name: parseFilterName(a.name), category: parseFilterCategory(a.category), source_wgsl: parseFilterSource(a.source_wgsl), params: parseFilterParams(a.params), meta: parseFilterMeta(a.meta, EPOCH) }
+    } },
+  { name: 'update_filter', exec: 'dedicated', annotations: ANN_SET,
+    description: "Revise a project filter as a new revision: the fields sent replace the stored ones (meta whole). New source or params compile first; errors carry line and column, nothing written. Layers using it redraw. Returns the record.",
+    inputSchema: { type: 'object', properties: {
+      filter_id: ID_SCHEMA('Filter'),
+      name: { type: 'string', description: 'At most 80 characters.' },
+      category: { type: 'string', enum: ['color', 'stylize', 'blur', 'keying'], description: 'Picker group.' },
+      source_wgsl: { type: 'string', description: 'The whole new source.' },
+      params: FILTER_PARAMS_SCHEMA,
+      meta: FILTER_META_SCHEMA,
+    }, required: ['filter_id'] },
+    parseDedicated: (a) => {
+      refuseUnknownArgs(a, ['filter_id', 'name', 'category', 'source_wgsl', 'params', 'meta'], 'update_filter')
+      const out: Record<string, unknown> = { filter_id: parseUuid(a.filter_id, 'filter_id') }
+      if (a.name !== undefined) out.name = parseFilterName(a.name)
+      if (a.category !== undefined) out.category = parseFilterCategory(a.category)
+      if (a.source_wgsl !== undefined) out.source_wgsl = parseFilterSource(a.source_wgsl)
+      if (a.params !== undefined) out.params = parseFilterParams(a.params)
+      // `created_at` is the actor's to set (kept from the stored meta).
+      if (a.meta !== undefined) out.meta = parseFilterMeta(a.meta, EPOCH)
+      if (Object.keys(out).length === 1) throw new McpArgError('update_filter names no field to change: send name, category, source_wgsl, params or meta', 'filter_id')
+      return out
+    } },
+  { name: 'delete_filter', exec: 'dedicated', annotations: ANN_DESTRUCTIVE,
+    description: "Remove a project filter. Refused while an effect or look uses it, naming them; force removes those too (layers and looks stay).",
+    inputSchema: { type: 'object', properties: { filter_id: ID_SCHEMA('Filter'), force: { type: 'boolean', description: 'Default false.' } }, required: ['filter_id'] },
+    parseDedicated: (a) => {
+      refuseUnknownArgs(a, ['filter_id', 'force'], 'delete_filter')
+      if (a.force !== undefined && typeof a.force !== 'boolean') throw new McpArgError('force must be a boolean', 'force')
+      return { filter_id: parseUuid(a.filter_id, 'filter_id'), force: a.force === true }
     } },
   { name: 'match_look', exec: 'dedicated', annotations: ANN_WRITE,
     description: "Grade a layer toward a reference picture: measures both, fits a CIELAB transfer (lightness follows the reference's distribution, cast and colourfulness its mean and spread; slope, highlights and skin protected), bakes it into a 33³ LUT media item and adds a lut effect reading it on the layer (last in its chain). Refuses a locked, disabled or Audio target before rendering. Returns `lut_media_id`, `effect_id`, `effect` (added/updated), `t_target_us`, Lab summaries `reference`/`before`/`after` and `distance` {before, after} (lower is closer). Again with effect_id repoints (and enables) that effect. A table you compute yourself: create_lut. Check it: render_frames { compare }.",

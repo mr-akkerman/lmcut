@@ -71,6 +71,70 @@ export function packFilterUniforms(
   return out
 }
 
+/** An effect kind that draws a project filter: `custom.<filter_id>`. */
+export const CUSTOM_KIND_PREFIX = 'custom.'
+
+/** The filter id an effect kind names, or null for any other kind. */
+export function customFilterId(kind: string): string | null {
+  return kind.startsWith(CUSTOM_KIND_PREFIX) && kind.length > CUSTOM_KIND_PREFIX.length ? kind.slice(CUSTOM_KIND_PREFIX.length) : null
+}
+
+/** How a project stores one param of its filter (`project.filters[id].params`). */
+export interface FilterParamDefLike {
+  kind: FilterParamKind
+  default: number | readonly number[]
+  range: readonly [number, number] | readonly number[]
+  step?: number
+}
+
+/** A stored effect param's default and range, as the built-in catalog has them. */
+export interface StoredParamSpec { default: number; range: [number, number]; step?: number }
+
+/** The stored effect params a filter's definition stands for, with defaults
+ *  and ranges: a `color3` key `tint` gives `tint_r`/`_g`/`_b`, each with its
+ *  default's component; a `toggle` is 0 or 1. */
+export function filterStoredSpecs(params: Readonly<Record<string, FilterParamDefLike>>): Record<string, StoredParamSpec> {
+  const out: Record<string, StoredParamSpec> = {}
+  for (const [key, def] of Object.entries(params)) {
+    const range: [number, number] = def.kind === 'toggle' ? [0, 1] : [Number(def.range[0]), Number(def.range[1])]
+    const step = def.kind === 'toggle' ? 1 : def.step
+    storedParamKeys({ key, kind: def.kind }).forEach((k, c) => {
+      const d = Array.isArray(def.default) ? Number(def.default[c] ?? 0) : Number(def.default)
+      out[k] = { default: d, range, ...(step !== undefined ? { step } : {}) }
+    })
+  }
+  return out
+}
+
+/** What the renderer knows of a project filter (`ProjectSummary.filters`):
+ *  enough to name it, pack its params and tell one version of its source
+ *  from another; the source itself stays in main. */
+export interface FilterView {
+  name: string
+  revision: number
+  /** `filterVersionKey` of the stored source and params. */
+  key: string
+  params: Record<string, FilterParamDefLike>
+}
+
+/** A filter's compiled programs, as main hands them to the renderer. */
+export interface CompiledFilterView { key: string; wgsl: string; glsl: string }
+
+/** A short key for one version of a filter: its source and its param
+ *  declarations. Two FNV-1a passes (64 bits), plain JS so both sides compute
+ *  it; it tells versions apart, it guards nothing. Undo can bring back an
+ *  older revision number with another source, so the revision alone cannot. */
+export function filterVersionKey(source: string, params: Readonly<Record<string, { kind: FilterParamKind }>>): string {
+  const text = JSON.stringify([source, filterParamDecls(params).map((d) => [d.key, d.kind])])
+  let a = 0x811c9dc5, b = 0x050c5d1f
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193) >>> 0
+    b = Math.imul(b ^ c, 0x01000193 ^ 0x5bd1e995) >>> 0
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
+}
+
 /** The noise seed of an effect instance: FNV-1a of its id, cut to 24 bits so
  *  a float holds it exactly. The same in preview and export; two instances
  *  differ. */

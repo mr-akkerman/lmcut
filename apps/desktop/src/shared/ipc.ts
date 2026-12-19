@@ -529,6 +529,12 @@ export interface LmcutApi {
      *  item is gone, not a font, or its file is missing or no longer a font. */
     readPooled(mediaId: string): Promise<Uint8Array | null>
   }
+  filters: {
+    /** A project filter compiled by main from its stored source, by filter
+     *  id (ADR 0174): the programs under the summary's version key, or the
+     *  compile errors; null for an id the open project does not hold. */
+    compiled(filterId: string): Promise<import('./filters/contract').CompiledFilterView | { key: string; errors: Array<{ message: string; line: number; column: number }> } | null>
+  }
   lut: {
     /** A project LUT (a `Lut` pool item, by media id) parsed by main; null
      *  when the item is gone, not a LUT, or its file is missing or no longer

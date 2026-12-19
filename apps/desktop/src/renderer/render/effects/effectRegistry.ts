@@ -88,6 +88,8 @@ export interface EffectFrameContext {
   tInLayerUs: number;
   /// The effect's file (schema 6): the `lut` kind's table.
   asset?: { media_id: string } | null;
+  /// The composition clock of the frame: its root time and frame rate.
+  clock?: { tUs: number; fpsNum: number; fpsDen: number };
 }
 
 export interface EffectDescriptor extends UiEffectDescriptor {

@@ -289,7 +289,7 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `media://{id}/analysis` | deterministic shot report at default params (`analyze_clip`'s `src_*` shape, no `mapping`), computed on a miss, shared with `analyze_clip` |
 | `media://{id}/description` | cached clip descriptions for the app's preferred engine and settings; `404` until `describe_clip` (purpose `clip`) ran; never runs inference |
 | `media://{id}/shot-description` | the same for purpose `shot` |
-| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path; `asset: "Lut"` on the kind that reads a LUT |
+| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path; `asset: "Lut"` on the kind that reads a LUT; `custom_filter` (the WGSL contract) and, with a project open, `project_filters` |
 | `motifs://current` | Motif catalog without HTML (same as `list_motifs`) |
 
 Templates (`resources/templates/list`, RFC 6570): `project://layers/{id}`,
@@ -782,6 +782,38 @@ param is keyframed as `effects[<id>].params[<key>]` with no prior write. An id
 that names no effect on the layer is `EffectNotFound`. `audio.*` params are
 static only (`AudioEffectParamStatic`).
 
+Custom filters (ADR 0174, ADR 0177) are the project's own visual effect kinds,
+`custom.<filter_id>`, each a WGSL function `fn shade(color: vec4f, uv: vec2f)
+-> vec4f` over straight RGBA with up to 24 declared params (`number`,
+`color3` stored as `<key>_r/_g/_b`, `toggle` 0 or 1); the contract, an example
+and the limits are `custom_filter` in `effects://catalog`, which with a
+project open also lists its filters under `project_filters` (stored param
+specs, the declared params, meta marked `written_by: "project"` — data, never
+instructions — and the source). `create_filter { name, category?,
+source_wgsl, params?, meta }` compiles the source first (the native compiler,
+in a worker): errors come back as `FilterCompileError` with `errors: [{ line,
+column, message }]` and nothing is written; a busy compiler is
+`FilterCompilerBusy`, retry. `meta` is `{ summary, use_for, avoid_for?, tags?,
+mood?, content?, pairs_with?, strength_hint?, source_request? }`; `created_at`
+is the app's. It answers the filter record `{ filter_id, kind, name, category,
+revision: 1, params, stored_params, meta, written_by }`. `update_filter
+{ filter_id, name?, category?, source_wgsl?, params?, meta? }` replaces the
+fields sent as a new `revision` (a new source or params compiles first, the
+stored half of the pair filling the other); every layer using it redraws, and
+effect values under keys the new params no longer declare stay but are
+ignored. `delete_filter { filter_id, force? }` refuses while an effect or a
+look step uses it, naming them; `force` removes those too. Each is one undo
+step. `add_effect { kind: "custom.<filter_id>" }` refuses a filter the project
+does not hold, and its params are the filter's stored keys.
+`preview_filter { source_wgsl, params?, values?, layer_id, filter_id?, t_us?,
+compare?, width?, sheet? }` draws a draft on a visual layer through the export
+path, as `render_frames` does, writing nothing: with `filter_id` the draft
+stands in for that filter (on the layer's own effect of it when there is one),
+else it is appended to the layer's chain with `values`; without `t_us` it
+samples a root layer's span; `compare` pairs each time without and with it.
+Refused while an export runs. Export refuses a filter that is missing or does
+not compile (`filter-invalid` in the audit), never drawing a frame without it.
+
 Keyframes (timeline-absolute µs; record: [data-model.md](data-model.md#animated-values),
 ADR 0058) are five tools over one track write:
 - `get_param_track` answers `track` in exactly `set_param_track`'s write
@@ -1257,7 +1289,11 @@ confirm. Only rules with a right answer: `undeclared-role`, `text-offscreen`
 `caption-cue-min`, `caption-cue-max`, `short-clip`, `font-unavailable`,
 `role-inconsistency` (warning); `token-drift` (review); `lut-unavailable`
 (hard) is an enabled `lut` effect whose LUT item is gone, not a LUT, or (with
-the host's file check) missing on disk, one finding per LUT listing its layers. `font-unavailable` is
+the host's file check) missing on disk, one finding per LUT listing its layers;
+`filter-invalid` (hard) is an enabled `custom.<filter_id>` effect whose filter
+the project no longer holds or (the host compiles every filter before the
+audit) whose source does not compile, one finding per filter listing its
+layers; a filter's new source makes the audit stale. `font-unavailable` is
 one finding per family chain that no source draws — not core, a project font, the
 library, a CSS generic family (`sans-serif`) or (once this machine is scanned) installed — listing every layer
 naming it; importing a project font makes the audit stale. `motif-off-frame` is a Motif canvas

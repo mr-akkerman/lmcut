@@ -76,6 +76,7 @@ import { IMPORT_DIAGNOSTIC_MILESTONE } from '../shared/import-diagnostics'
 import { listSystemFontFamilies, resolveSystemFont } from './fonts/resolveSystemFont.js'
 import { readPooledFont } from './fonts/pooledFontFile.js'
 import { readPooledLut } from './luts/lutFile.js'
+import { compiledProjectFilter } from './filters/compileFilter.js'
 import { stageGeneratedFile } from './luts/createLut.js'
 import { collectMetrics } from './metrics.js'
 import { isAllowed } from './fsGuard.js'
@@ -2904,6 +2905,15 @@ app.whenReady().then(async () => {
     const mediaId = (args as { mediaId?: unknown } | null)?.mediaId
     if (typeof mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error('Invalid media id')
     return readPooledLut(tsHost?.actor.snapshot() ?? null, mediaId, tsHost ? (item) => tsHost!.poolFiles.settle(item) : undefined)
+  })
+
+  // A project filter's compiled programs (ADR 0174), named by its id: main
+  // compiles the open project's stored source; the renderer never sends one.
+  ipcMain.handle('filter:compiled', async (event, args: unknown) => {
+    assertFontSender(event)
+    const filterId = (args as { filterId?: unknown } | null)?.filterId
+    if (typeof filterId !== 'string' || !/^[0-9a-f-]{36}$/i.test(filterId)) throw new Error('Invalid filter id')
+    return compiledProjectFilter(tsHost?.actor.snapshot() ?? null, filterId)
   })
 
   // Native IPC video-sink write. Binary frame in (ArrayBuffer/typed array),

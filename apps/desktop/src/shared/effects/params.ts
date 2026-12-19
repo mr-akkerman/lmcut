@@ -11,6 +11,10 @@
 // `effectParamSpecs` below.
 
 import { AUDIO_EFFECTS } from '../audioEffects/catalog'
+import { customFilterId, filterStoredSpecs, type FilterParamDefLike } from '../filters/contract'
+
+/** A project's filters as far as their params go (`project.filters`). */
+export type FilterSpecSource = Readonly<Record<string, { params: Readonly<Record<string, FilterParamDefLike>> }>>
 
 export interface EffectParamRange {
   default: number
@@ -119,8 +123,15 @@ export const EFFECT_KINDS: readonly string[] = [...Object.keys(VISUAL_EFFECT_PAR
 
 /** The params a KNOWN kind takes, with ranges, or null for a kind neither
  *  catalog describes — which stays permissive, because the project may have
- *  come from a build that knows more kinds than this one. */
-export function effectParamSpecs(kind: string): Readonly<Record<string, EffectParamRange>> | null {
+ *  come from a build that knows more kinds than this one. A `custom.<id>`
+ *  kind is described by the project's filter of that id, when `filters` is
+ *  given and holds it (ADR 0174). */
+export function effectParamSpecs(kind: string, filters?: FilterSpecSource): Readonly<Record<string, EffectParamRange>> | null {
+  const custom = customFilterId(kind)
+  if (custom !== null) {
+    const def = filters !== undefined && Object.hasOwn(filters, custom) ? filters[custom] : undefined
+    return def ? filterStoredSpecs(def.params) : null
+  }
   const visual = VISUAL_EFFECT_PARAMS[kind]
   if (visual) return visual
   const audio = AUDIO_EFFECTS[kind]
@@ -136,8 +147,9 @@ export function effectParamSpecs(kind: string): Readonly<Record<string, EffectPa
  *  value the render and the inspector use — or null when there is none: a
  *  kind or key no catalog knows, or a sample-region bound, whose unset state
  *  means "no region yet" rather than any number. */
-export function effectParamDefault(kind: string, key: string): number | null {
+export function effectParamDefault(kind: string, key: string, filters?: FilterSpecSource): number | null {
   const region = AUDIO_EFFECTS[kind]?.region
   if (region && (key === region.inKey || key === region.outKey)) return null
-  return effectParamSpecs(kind)?.[key]?.default ?? null
+  const specs = effectParamSpecs(kind, filters)
+  return specs !== null && Object.hasOwn(specs, key) ? specs[key]!.default : null
 }
