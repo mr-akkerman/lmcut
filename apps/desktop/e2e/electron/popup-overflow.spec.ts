@@ -175,8 +175,10 @@ test('form dropdowns constrain long option lists and keep keyboard selection usa
     await expect(popup).toHaveCount(0);
     await expect(select).toBeFocused();
     // Grow back so the Settings sidebar tablist has room to switch to General.
+    // The screen caps the height a window can take (a CI runner's is short), so
+    // wait for the growth itself, not for an exact height.
     await resize(app, 1000, 700);
-    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 700))).toBeLessThanOrEqual(2);
+    await expect.poll(() => page.evaluate(() => innerHeight)).toBeGreaterThan(600);
     await page.getByRole('tab', { name: 'General', exact: true }).click();
     await resize(app, 1000, 300);
     await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);

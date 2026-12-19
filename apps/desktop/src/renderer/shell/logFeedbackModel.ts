@@ -89,6 +89,16 @@ export function isUserFacingLogFeedback(
     return false;
   }
   if (isComputeNoticeCovered(entry, details)) return false;
+  // Decoder diagnostics (which engine and lane a clip opened on) describe the
+  // machine, not a command: a host with no hardware decoder logs one per clip,
+  // and a corner card for each would sit over the timeline. They stay in the
+  // activity log.
+  if (
+    entry.category.kind === "Other" &&
+    entry.category.name.startsWith("decode-")
+  ) {
+    return false;
+  }
 
   if (ctx.fromSeed) {
     if (entry.level === "warn") {
