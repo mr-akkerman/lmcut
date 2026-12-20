@@ -1,7 +1,7 @@
 {
   "name": "@lmcut/desktop",
   "productName": "LMCut",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "LMCut video editor desktop app",
   "homepage": "https://github.com/mr-akkerman/lmcut",
   "author": {
