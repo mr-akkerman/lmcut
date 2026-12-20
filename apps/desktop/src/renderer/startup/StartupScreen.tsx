@@ -436,22 +436,22 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                         onClick={() => openRecent(entry)}
                       />
                     ))}
-                    {!sidebarCollapsed && canSearchRecents && (
-                      <SidebarRow
-                        muted
-                        indent
-                        label={
-                          recentsExpanded
-                            ? t("startup.recent_show_less")
-                            : t("startup.recent_show_all", { count: recents.length })
-                        }
-                        aria-expanded={recentsExpanded}
-                        aria-controls={sidebarRecentsListId}
-                        data-testid="startup-sidebar-recents-toggle"
-                        onClick={toggleRecentsExpanded}
-                      />
-                    )}
                   </div>
+                  {!sidebarCollapsed && canSearchRecents && (
+                    <SidebarRow
+                      muted
+                      indent
+                      label={
+                        recentsExpanded
+                          ? t("startup.recent_show_less")
+                          : t("startup.recent_show_all", { count: recents.length })
+                      }
+                      aria-expanded={recentsExpanded}
+                      aria-controls={sidebarRecentsListId}
+                      data-testid="startup-sidebar-recents-toggle"
+                      onClick={toggleRecentsExpanded}
+                    />
+                  )}
                 </nav>
               )}
             </>

@@ -1007,9 +1007,8 @@ html.platform-mac .perf-titlebar {
   /* Stays square: the canvas inside is sized in percent of the stage, so a
    * wide stage would draw the chosen format with the wrong proportions. */
   .project-create-stage {
-    justify-self: center;
-    width: auto;
-    height: calc(140 * var(--ui-px));
+    align-self: center;
+    width: min(calc(140 * var(--ui-px)), 100%);
   }
 }
 
@@ -1085,7 +1084,7 @@ html.platform-mac .perf-titlebar {
 }
 
 
-/* --- Compact form dialog (new project, workspace name, rename, checkpoint) --- */
+/* --- Compact form dialog (workspace name, rename, checkpoint) --- */
 
 .new-project-panel {
   width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));

@@ -8,8 +8,6 @@
 // The panel root is the focus region of its kind (ADR 0041), so a shortcut
 // scoped to the Media Pool works while it holds the keyboard.
 import {
-  useLayoutEffect,
-  useRef,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
@@ -34,7 +32,8 @@ import { AppIcon } from "@/components/AppIcon";
 import { SidebarRow } from "@/components/SidebarRow";
 import { blurAfterMouseActivation } from "@/components/blurAfterMouseActivation";
 import { cn } from "@/lib/utils";
-import { FOCUS_REGION_ATTR, regionRootOf } from "../focus/focusRegion";
+import { FOCUS_REGION_ATTR } from "../focus/focusRegion";
+import { useReturnFocusOnUnmount } from "../focus/useReturnFocusOnUnmount";
 import {
   CaptionPanelBody,
   HistoryPanelBody,
@@ -215,17 +214,7 @@ function DrawerToggleButton({
   label: string;
   onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
-  const ref = useRef<HTMLButtonElement | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const region = regionRootOf(el);
-    return () => {
-      if (!el.contains(document.activeElement)) return;
-      const target = regionRootOf(el) ?? region;
-      if (target?.isConnected) target.focus({ preventScroll: true });
-    };
-  }, []);
+  const ref = useReturnFocusOnUnmount<HTMLButtonElement>();
 
   return (
     <button
