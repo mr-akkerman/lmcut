@@ -1579,6 +1579,10 @@ const ruRU: RussianResources<Resources> = {
     track_not_removable: "Дорожка «{{track}}» служебная, её нельзя удалить.",
     link_locked_member:
       "«{{layer}}» связан с заблокированным клипом «{{locked}}».",
+    heavy_effects_full:
+      "На «{{layer}}» уже {{limit}} тяжёлых эффектов (размытия и свечения). Уберите один, чтобы добавить новый.",
+    heavy_effects_chain:
+      "В этих эффектах {{count}} тяжёлых (размытия и свечения), а на клипе их может быть не больше {{limit}}.",
     trim_edge_out_of_range:
       "Нельзя обрезать «{{layer}}» до {{time}}: это за пределами клипа.",
     split_outside_layer:

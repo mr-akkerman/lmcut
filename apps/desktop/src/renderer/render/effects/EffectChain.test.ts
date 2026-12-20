@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlphaFilter, BlurFilter } from "pixi.js";
 import type { EffectView } from "../../ipc";
 import { EffectChain } from "./EffectChain";
+import { HEAVY_EFFECTS_PER_LAYER } from "../../../shared/effects/params";
 import { getDescriptor } from "./effectRegistry";
 import {
   resetEffectOverrides,
@@ -80,6 +81,20 @@ describe("EffectChain", () => {
     const disabled: EffectView = { ...blur("a", 5), enabled: false };
     const unknown: EffectView = { id: "u", kind: "nope", enabled: true, params: {} };
     expect(chain.sync([disabled, unknown], 0)).toHaveLength(0);
+  });
+  it("draws only the first heavy effects of a chain past the cap, light ones all", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const chain = new EffectChain();
+    const views = [
+      ...Array.from({ length: HEAVY_EFFECTS_PER_LAYER + 2 }, (_, i) => blur(`b${i}`, i + 1)),
+      chromaView("light"),
+    ];
+    const filters = chain.sync(views, 0);
+    expect(filters).toHaveLength(HEAVY_EFFECTS_PER_LAYER + 1);
+    expect(filters.filter((f) => f instanceof BlurFilter).map((f) => (f as BlurFilter).strength))
+      .toEqual(Array.from({ length: HEAVY_EFFECTS_PER_LAYER }, (_, i) => i + 1));
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });
 

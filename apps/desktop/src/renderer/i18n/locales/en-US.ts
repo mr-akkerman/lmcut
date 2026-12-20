@@ -1829,6 +1829,10 @@ const enUS = {
     track_not_removable: "{{track}} is reserved and can't be removed.",
     link_locked_member:
       "“{{layer}}” is linked with the locked clip “{{locked}}”.",
+    heavy_effects_full:
+      "“{{layer}}” already has {{limit}} heavy effects (blurs and glows). Remove one before adding another.",
+    heavy_effects_chain:
+      "These effects hold {{count}} heavy effects (blurs and glows); a clip takes at most {{limit}}.",
     trim_edge_out_of_range:
       "Can't trim “{{layer}}” to {{time}} — outside the clip's range.",
     split_outside_layer:

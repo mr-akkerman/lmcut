@@ -461,6 +461,23 @@ function composeCurated<E>(
   };
 }
 
+/** The heavy-effects cap (`checkHeavyRoom` / `checkHeavyChain` in
+ *  main/state/mutations/effects.ts) reaches the UI as an InvalidArgument on
+ *  `kind`; the inspector, the Filters panel and a drop on a clip all meet it,
+ *  so it is worded for a person rather than shown as its MCP detail. */
+function heavyEffectsRefusal(err: CommandError): Extract<Spec<CommandError>, { tier: "curated" }> | null {
+  if (err.error !== "InvalidArgument") return null;
+  const { field, detail } = err as { field?: unknown; detail?: unknown };
+  if (field !== "kind" || typeof detail !== "string") return null;
+  const onLayer = /^layer (\S+) would hold (\d+) heavy effects .*at most (\d+)/.exec(detail);
+  if (onLayer) {
+    return { tier: "curated", key: "errors.heavy_effects_full", args: (_e, ctx) => ({ layer: ctx.layer(onLayer[1]!), limit: Number(onLayer[3]) }) };
+  }
+  const chain = /^these effects hold (\d+) heavy effects .*at most (\d+)/.exec(detail);
+  if (chain) return { tier: "curated", key: "errors.heavy_effects_chain", args: () => ({ count: Number(chain[1]), limit: Number(chain[2]) }) };
+  return null;
+}
+
 export function formatCommandError(err: CommandError): FormattedRefusal {
   if (err.error === "ValidationFailed") {
     const detail = err.detail;
@@ -477,6 +494,8 @@ export function formatCommandError(err: CommandError): FormattedRefusal {
       "rule",
     );
   }
+  const heavy = heavyEffectsRefusal(err);
+  if (heavy) return composeCurated(heavy, err);
   const spec = COMMAND_COPY[err.error] as Spec<CommandError>;
   if (spec.tier === "curated") return composeCurated(spec, err);
   if (spec.tier === "suppress") {

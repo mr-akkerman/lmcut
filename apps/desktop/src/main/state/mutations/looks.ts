@@ -35,7 +35,9 @@ export function applyDeleteLook(d: Project, id: string): void {
  *  effects (Audio) refuses the whole call. */
 export function applyApplyLook(d: Project, idGen: IdGen, layerIds: readonly Uuid[], templates: readonly EffectTemplate[]): Array<{ layer_id: Uuid; effect_ids: Uuid[] }> {
   // Every layer is checked before any is written, so a refusal leaves the
-  // project as it was.
+  // project as it was. A layer named twice would be checked twice against
+  // the chain it holds now and take the templates twice.
+  if (new Set(layerIds).size !== layerIds.length) throw new CommandFailure({ error: 'InvalidArgument', field: 'layer_ids', detail: 'layer_ids names a layer more than once' })
   const layers = layerIds.map((id) => {
     const { layer } = checkLayerEditable(d, id)
     if (layer.params.kind === 'Audio') throw new CommandFailure({ error: 'EffectKindNotApplicable', kind: templates[0]?.kind ?? 'look', layer_kind: 'Audio' })

@@ -402,7 +402,10 @@ finalColor = vec4(c * a, a); }`;
           // format the target holds, rather than failing the gate on a read.
           function readImage(rt) {
             renderer.renderTarget.bind(rt, false);
-            gl.getError();
+            // An error left by the render before it is the phase's to report,
+            // never taken for a refused read nor cleared.
+            const before = gl.getError();
+            if (before !== gl.NO_ERROR) throw new Error(`GL error ${before} before readImage`);
             const buf = new Float32Array(IW * IH * 4);
             gl.readPixels(0, 0, IW, IH, gl.RGBA, gl.FLOAT, buf);
             if (gl.getError() === gl.NO_ERROR) return { width: IW, height: IH, data: Array.from(buf) };
@@ -426,7 +429,7 @@ finalColor = vec4(c * a, a); }`;
             try { viaHalf = readImage(imageRT); } finally { gl.readPixels = realRead; gl.getError = realError; }
             let maxDiff = 0;
             for (let i = 0; i < viaHalf.data.length; i++) maxDiff = Math.max(maxDiff, Math.abs(viaHalf.data[i] - sourceImage.data[i]));
-            return { refused, maxDiff, length: viaHalf.data.length, glError: gl.getError() };
+            return { refused, maxDiff, length: viaHalf.data.length, sameLength: viaHalf.data.length === sourceImage.data.length, glError: gl.getError() };
           });
           function through(kind, params) {
             const target = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });

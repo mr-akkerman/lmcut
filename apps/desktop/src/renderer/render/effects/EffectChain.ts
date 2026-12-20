@@ -9,6 +9,7 @@ import { getDescriptor, type EffectDescriptor, type EffectFrameContext } from ".
 import { customDescriptor } from "./filters/customFilters";
 import { customFilterId } from "../../../shared/filters/contract";
 import { MASK_DEFAULTS, MASK_FIELDS } from "../../../shared/effects/mask";
+import { HEAVY_EFFECT_KINDS, HEAVY_EFFECTS_PER_LAYER } from "../../../shared/effects/params";
 import { MaskFilter, type MaskTarget, type MaskValues } from "./filters/MaskFilter";
 
 interface Instance { id: string; kind: string; descriptor: EffectDescriptor; filter: Filter; }
@@ -26,7 +27,15 @@ export class EffectChain {
 
   /** Returns the ordered, param-updated filter list for the current frame. */
   sync(views: EffectView[], tInLayerUs: number, input?: { effectId: string; tap: Filter }, clock?: EffectFrameContext["clock"]): Filter[] {
-    const wanted = views.filter((v) => v.enabled && describe(v.kind) !== null);
+    // A chain past the heavy cap (a project written elsewhere; the command
+    // layer refuses a ninth) draws only its first heavy effects, so one layer
+    // cannot stall the GPU on every frame.
+    let heavy = 0;
+    const wanted = views.filter((v) => v.enabled && describe(v.kind) !== null && (!HEAVY_EFFECT_KINDS.has(v.kind) || ++heavy <= HEAVY_EFFECTS_PER_LAYER));
+    if (heavy > HEAVY_EFFECTS_PER_LAYER && !this.warned.has("heavy-cap")) {
+      this.warned.add("heavy-cap");
+      console.warn(`[effects] ${heavy} heavy effects on one layer — only the first ${HEAVY_EFFECTS_PER_LAYER} draw`);
+    }
 
     // Rebuild instance list only on a structural change: the id+kind
     // sequence, or a project filter's new version (a new descriptor).

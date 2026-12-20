@@ -375,7 +375,10 @@ renderer-side). A visual `kind` is a realtime Pixi filter
 bake catalogued in `shared/audioEffects/` (ADR 0063). The command layer enforces
 `audio.*` only on Audio layers and nothing else on them
 (`EffectKindNotApplicable`); audio effect params are static only, and the baked
-artifact is derived, never stored.
+artifact is derived, never stored. A layer holds at most 8 heavy visual effects
+(`HEAVY_EFFECT_KINDS` in `shared/effects/params.ts`, enabled or not): the
+command layer refuses a ninth (`InvalidArgument`, field `kind`), loading does
+not, and the renderer draws only the first 8 of a chain past the cap.
 
 Two optional effect fields arrived with schema 6; both are absent (or `null`)
 on an effect without them, and written only when set:

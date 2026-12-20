@@ -13,7 +13,7 @@ import type { FilterMeta } from '../model'
 function mk(edit?: (p: ReturnType<typeof groupedProject>['p']) => void) {
   const g = groupedProject()
   edit?.(g.p)
-  return { actor: createActor({ initial: g.p, idGen: g.idGen, clock: () => '<TS>' }), layer: g.refLayerId }
+  return { actor: createActor({ initial: g.p, idGen: g.idGen, clock: () => '<TS>' }), layer: g.refLayerId, inner: g.innerId, idGen: g.idGen }
 }
 type Actor = ReturnType<typeof mk>['actor']
 const call = (actor: Actor, name: string, args: object) => actor.mcpCall(name, JSON.stringify(args))
@@ -88,6 +88,55 @@ describe('looks', () => {
     const after = locateLayer(actor.snapshot(), layer)!.layer.effects
     expect(after.filter((e) => HEAVY_EFFECT_KINDS.has(e.kind))).toHaveLength(HEAVY_EFFECTS_PER_LAYER)
     expect(JSON.stringify(after.slice(0, -1))).toBe(before)
+  })
+
+  it('counts disabled heavy effects and refuses the ninth as InvalidArgument on kind', () => {
+    const { actor, layer } = mk()
+    for (let i = 0; i < HEAVY_EFFECTS_PER_LAYER; i++) {
+      const rec = json(call(actor, 'add_effect', { layer_id: layer, kind: 'blur' })) as { effect_id: string }
+      expect(call(actor, 'update_effect', { layer_id: layer, effect_id: rec.effect_id, patch: { enabled: false } }).ok).toBe(true)
+    }
+    const over = call(actor, 'add_effect', { layer_id: layer, kind: 'glow' }) as { ok: boolean; error?: unknown }
+    expect(over.ok).toBe(false)
+    const error = JSON.stringify(over.error)
+    expect(error).toMatch(/InvalidArgument|invalid/i)
+    expect(error).toMatch(/kind/)
+  })
+
+  it('a project already past the cap opens, takes light effects and refuses heavy ones', () => {
+    const { actor, layer, idGen } = mk()
+    for (let i = 0; i < HEAVY_EFFECTS_PER_LAYER; i++) call(actor, 'add_effect', { layer_id: layer, kind: 'blur' })
+    const p = structuredClone(actor.snapshot())
+    const effects = locateLayer(p, layer)!.layer.effects
+    effects.push({ ...structuredClone(effects[0]!), id: idGen() })
+    const opened = createActor({ initial: parseProject(JSON.parse(JSON.stringify(serializeProject(p)))), idGen, clock: () => '<TS>' })
+    expect(locateLayer(opened.snapshot(), layer)!.layer.effects).toHaveLength(HEAVY_EFFECTS_PER_LAYER + 1)
+    expect(call(opened, 'add_effect', { layer_id: layer, kind: 'fade' }).ok).toBe(true)
+    expect(call(opened, 'add_effect', { layer_id: layer, kind: 'tilt_shift' }).ok).toBe(false)
+  })
+
+  it('apply_look writes nothing when one of its layers is full, and refuses a layer named twice', () => {
+    const { actor, layer, inner } = mk()
+    const free = { layer_id: inner }
+    for (let i = 0; i < HEAVY_EFFECTS_PER_LAYER; i++) call(actor, 'add_effect', { layer_id: layer, kind: 'blur' })
+    const look = json(call(actor, 'save_look', { name: 'Mixed', meta, effects: [{ kind: 'fade', params: { amount: 10 } }, { kind: 'glow' }] })) as { look_id: string }
+    const before = JSON.stringify(actor.snapshot().compositions)
+    expect(call(actor, 'apply_look', { look_id: look.look_id, layer_ids: [free.layer_id, layer] }).ok).toBe(false)
+    expect(JSON.stringify(actor.snapshot().compositions)).toBe(before)
+    expect(call(actor, 'apply_look', { look_id: look.look_id, layer_ids: [free.layer_id, free.layer_id] }).ok).toBe(false)
+    expect(JSON.stringify(actor.snapshot().compositions)).toBe(before)
+    // The free layer alone takes it: the refusals above were the full layer's and the repeat's.
+    expect(call(actor, 'apply_look', { look_id: look.look_id, layer_ids: [free.layer_id] }).ok).toBe(true)
+  })
+
+  it('apply_look with adjustment refuses a look past the cap before making a layer', () => {
+    const { actor } = mk()
+    const look = json(call(actor, 'save_look', { name: 'Haze', meta, effects: Array.from({ length: HEAVY_EFFECTS_PER_LAYER + 1 }, () => ({ kind: 'blur' })) })) as { look_id: string }
+    const before = JSON.stringify(actor.snapshot().compositions)
+    const r = call(actor, 'apply_look', { look_id: look.look_id, adjustment: { t_start_us: 0, t_end_us: 1_000_000 } }) as { ok: boolean; error?: unknown }
+    expect(r.ok).toBe(false)
+    expect(JSON.stringify(r.error)).toMatch(/these effects hold 9 heavy effects/)
+    expect(JSON.stringify(actor.snapshot().compositions)).toBe(before)
   })
 
   it('save_look refuses an out-of-range param, an audio kind and a layer with no effects, writing nothing', () => {

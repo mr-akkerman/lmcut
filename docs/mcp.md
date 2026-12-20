@@ -802,7 +802,7 @@ call adds a working effect; kind `lut` requires `asset: { media_id }` naming a
 `Lut` item, and no other kind takes one; a layer holds at most 8 heavy effects —
 `blur`, `lens_blur`, `tilt_shift`, `glow`, `halation`, enabled or not — and a
 ninth is refused as `InvalidArgument` on `kind`; a project already over it opens
-and draws), `update_effect { patch: { enabled?, params?, asset?, mask? } }`
+and draws its first 8 heavy effects), `update_effect { patch: { enabled?, params?, asset?, mask? } }`
 (params as plain numbers, `{ "strength": 8 }`; `null` unsets a key; a value
 written to a keyframed param replaces its keys; `asset` swaps a `lut` effect's
 table and cannot be cleared), `move_effect`,
@@ -888,7 +888,7 @@ pooled Lut item for `lut`, a mask's shape and ranges); at most 16 effects and
 64 looks per project. `apply_look { look_id, layer_ids | adjustment }`
 appends a copy of the chain, fresh effect ids, to visual layers (an Audio
 layer refuses the call, and so does a layer the chain would take past 8 heavy
-effects, as `add_effect` does), or makes one Adjustment layer over `adjustment {
+effects, as `add_effect` does, or a layer named twice), or makes one Adjustment layer over `adjustment {
 t_start_us, t_end_us, composition_id? }` on a fresh lane above the pictures and
 grades everything beneath it; it answers `applied: [{ layer_id, effect_ids }]`
 and, with `adjustment`, `adjustment_layer_id`, `track_id`, `t_start_us`,

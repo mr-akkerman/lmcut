@@ -46,7 +46,7 @@ import { applyFitComposition } from './mutations/composition'
 import { applyDurationAutofit, compositionOf, locateLayer, locateTrack, requireLayer, requireSameComposition, requireTrack, scopeComposition, topPictureLane } from './mutations/helpers'
 import { applyAttachMarker, applyDetachMarker, applyUpdateMarker, applyRemoveMarker, type MarkerPatch } from './mutations/markers'
 import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/tracks'
-import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectMaskPatch, type EffectPatch } from './mutations/effects'
+import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, checkHeavyChain, type EffectMaskPatch, type EffectPatch } from './mutations/effects'
 import { applyCreateFilter, applyDeleteFilter, applyUpdateFilter, filterUses } from './mutations/filters'
 import { applyApplyLook, applySaveLook, applyDeleteLook, quantizedTemplates } from './mutations/looks'
 import { projectPartsOfEntry } from '../filters/libraryProject'
@@ -2254,6 +2254,8 @@ export function createActor(opts: ActorOptions): ActorHandle {
             return { ok: true, result: toolRecord({ look_id: p.look_id, applied }) }
           }
           const adj = p.adjustment!
+          // Refused before the new layer exists, so the refusal names no layer.
+          checkHeavyChain(templates.map((t) => t.kind))
           const scope = scopeComposition(snap, adj.composition_id)
           const plan = planAddLayer({ at: 'adjustment', track: null, t_start_us: adj.t_start_us, t_end_us: adj.t_end_us, label: found.look.name.slice(0, 80), transform: null, content: { kind: 'adjustment' } }, snap, scope, adj.composition_id)
           const r = commit(HISTORY_SUMMARY.lookApply, (x: { layer: Uuid }) => layerRefs([x.layer]), { kind: 'Coarse' }, (d) => {

@@ -83,11 +83,21 @@ export function applyAddEffect(p: Project, idGen: IdGen, layerId: Uuid, kind: st
  *  effects than `HEAVY_EFFECTS_PER_LAYER`. A chain already over the cap (an
  *  older project) only refuses adding more heavy ones. */
 export function checkHeavyRoom(layer: Layer, kinds: readonly string[]): void {
+  checkHeavyChain(kinds)
   const adding = kinds.filter((k) => HEAVY_EFFECT_KINDS.has(k)).length
   if (adding === 0) return
   const held = layer.effects.filter((e) => HEAVY_EFFECT_KINDS.has(e.kind)).length
   if (held + adding > HEAVY_EFFECTS_PER_LAYER) {
     throw new CommandFailure({ error: 'InvalidArgument', field: 'kind', detail: `layer ${layer.id} would hold ${held + adding} heavy effects (${[...HEAVY_EFFECT_KINDS].join(', ')}); a layer holds at most ${HEAVY_EFFECTS_PER_LAYER}: remove one first` })
+  }
+}
+
+/** Refuses `kinds` that alone hold more heavy effects than a layer may: no
+ *  layer, a new one included, could take them. */
+export function checkHeavyChain(kinds: readonly string[]): void {
+  const adding = kinds.filter((k) => HEAVY_EFFECT_KINDS.has(k)).length
+  if (adding > HEAVY_EFFECTS_PER_LAYER) {
+    throw new CommandFailure({ error: 'InvalidArgument', field: 'kind', detail: `these effects hold ${adding} heavy effects (${[...HEAVY_EFFECT_KINDS].join(', ')}); a layer holds at most ${HEAVY_EFFECTS_PER_LAYER}` })
   }
 }
 

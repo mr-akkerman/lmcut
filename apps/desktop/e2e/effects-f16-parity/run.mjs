@@ -287,7 +287,7 @@ for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", 
 // it was refused once, then read the same image to a float16 step near 1.
 for (const [label, result] of [["default", defaultResult], ["f16", f16Result]]) {
   const p = result.phases?.["readImage:halfFallback"];
-  const ok = p && !p.error && p.glError === 0 && p.refused === 1 && p.length > 0 && p.maxDiff <= 0.001;
+  const ok = p && !p.error && p.glError === 0 && p.refused === 1 && p.length > 0 && p.sameLength === true && typeof p.maxDiff === "number" && p.maxDiff <= 0.001;
   console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} readImage:halfFallback`, JSON.stringify(p));
   if (!ok) failed = true;
 }
