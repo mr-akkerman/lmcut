@@ -1004,8 +1004,11 @@ html.platform-mac .perf-titlebar {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Stays square: the canvas inside is sized in percent of the stage, so a
+   * wide stage would draw the chosen format with the wrong proportions. */
   .project-create-stage {
-    aspect-ratio: auto;
+    justify-self: center;
+    width: auto;
     height: calc(140 * var(--ui-px));
   }
 }
@@ -1166,9 +1169,9 @@ html.platform-mac .perf-titlebar {
 
 
 
-/* width × height, side by side. Wraps as a unit on a narrow dialog rather
+/* width × height, side by side. Wraps as a unit on a narrow form rather
  * than squeezing the number fields. Mirrors .settings-size-fields, minus the
- * Apply button — the New Project dialog commits on Create, not per field. */
+ * Apply button — the new-project form commits on Create, not per field. */
 .new-project-size-fields {
   display: flex;
   align-items: center;

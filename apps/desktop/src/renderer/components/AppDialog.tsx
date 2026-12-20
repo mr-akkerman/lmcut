@@ -18,9 +18,8 @@ interface AppDialogProps {
   dismissOnPointerOutside?: boolean;
   /// Set false to draw no ✕ at all — for a dialog that stays dismissable by
   /// Escape and backdrop while an in-flight operation must not be abandoned
-  /// mid-click, and for the new-project dialog, which closes via its footer
-  /// buttons and backdrop only. A dialog with no `onClose` has no ✕ either
-  /// way, so `saving ? undefined : handler` needs nothing here.
+  /// mid-click. A dialog with no `onClose` has no ✕ either way, so
+  /// `saving ? undefined : handler` needs nothing here.
   showClose?: boolean | undefined;
   /// Legacy panel skin: "settings-panel", "motif-picker", ...
   /// The popup carries only centering; the

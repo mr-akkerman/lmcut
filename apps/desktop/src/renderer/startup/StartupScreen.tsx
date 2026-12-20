@@ -117,6 +117,8 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   const [reportOpen, setReportOpen] = useState(false);
   const [keybindings, setKeybindings] = useState<KeybindingsMap>({});
   const [recentsExpanded, setRecentsExpanded] = useState(readRecentsExpanded);
+  const sidebarRecentsListId = useId();
+  const recentListId = useId();
   const [recentQuery, setRecentQuery] = useState("");
   const [newProjectFormat, setNewProjectFormat] = useState<CanvasFormatId | "custom" | null>(null);
   const [dropActive, setDropActive] = useState(false);
@@ -420,7 +422,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                       {t("startup.recent_heading")}
                     </span>
                   </div>
-                  <div className="startup-sidebar-recents-list">
+                  <div id={sidebarRecentsListId} className="startup-sidebar-recents-list">
                     {sidebarRecents.map((entry) => (
                       <SidebarRow
                         key={entry.path}
@@ -444,6 +446,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                             : t("startup.recent_show_all", { count: recents.length })
                         }
                         aria-expanded={recentsExpanded}
+                        aria-controls={sidebarRecentsListId}
                         data-testid="startup-sidebar-recents-toggle"
                         onClick={toggleRecentsExpanded}
                       />
@@ -590,6 +593,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                       className="startup-recent-toggle"
                       onClick={toggleRecentsExpanded}
                       aria-expanded={recentsExpanded}
+                      aria-controls={recentListId}
                     >
                       {recentsExpanded
                         ? t("startup.recent_show_less")
@@ -614,7 +618,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                 ) : shownRecents.length === 0 ? (
                   <p className="startup-recent-empty">{t("startup.recent_no_match")}</p>
                 ) : (
-                  <ul className="startup-recent-list">
+                  <ul id={recentListId} className="startup-recent-list">
                     {shownRecents.map((entry) => (
                       <li key={entry.path}>
                         <button
