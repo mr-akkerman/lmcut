@@ -132,6 +132,23 @@ describe('place from a read tool', () => {
     expect(derive([r])?.place).toEqual({ composition_id: ROOT_ID, t_us: 6 * S, t_end_us: 8 * S, layer_ids: ['c'], track_id: 'v1' })
   })
 
+  it('analyze_look measures where render_frames looks; a compare alone names its layer', () => {
+    expect(derive([row({ tool: 'analyze_look', args: { t_us: [3 * S] } })])?.place).toEqual({ composition_id: ROOT_ID, t_us: 3 * S })
+    expect(derive([row({ tool: 'analyze_look', args: { layer_ids: ['c'] } })])?.place).toMatchObject({ layer_ids: ['c'], t_us: 6 * S })
+    expect(derive([row({ tool: 'render_frames', args: { compare: { layer_id: 'b', without: 'effects' } } })])?.place).toMatchObject({ layer_ids: ['b'], t_us: 2 * S })
+  })
+
+  it('preview_filter: the clip it draws on', () => {
+    expect(derive([row({ tool: 'preview_filter', args: { layer_id: 'd', source_wgsl: 'x' } })])?.place).toEqual({ composition_id: ROOT_ID, layer_ids: ['d'], track_id: 'v2' })
+  })
+
+  it('a running match_look: the target its arguments name, before it records anything', () => {
+    const running = row({ tool: 'match_look', kind: 'operation', endedMs: null, args: { reference: { t_us: 0 }, target: { layer_id: 'inner' } } })
+    expect(derive([running])?.place).toEqual({ composition_id: 'grp', layer_ids: ['inner'], track_id: 'g1' })
+    // Another running operation still names nothing until it records.
+    expect(derive([row({ tool: 'move_layers', kind: 'operation', endedMs: null, args: { layer_id: 'a' } })])?.place).toBeNull()
+  })
+
   it('describe_clip and analyze_clip: the clip, without a time', () => {
     expect(derive([row({ tool: 'describe_clip', affected: [{ kind: 'Layer', id: 'inner' }] })])?.place).toEqual({ composition_id: 'grp', layer_ids: ['inner'], track_id: 'g1' })
     expect(derive([row({ tool: 'analyze_clip', args: { layer_id: 'd' } })])?.place).toEqual({ composition_id: ROOT_ID, layer_ids: ['d'], track_id: 'v2' })

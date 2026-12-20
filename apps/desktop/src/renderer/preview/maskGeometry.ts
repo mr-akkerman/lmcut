@@ -77,14 +77,29 @@ export function dragMask(start: MaskBox, size: FrameSize, handle: MaskHandle, d:
   }
   const [sx, sy] = SIGN[handle];
   const c = Math.cos(rad(start.rotation)), s = Math.sin(rad(start.rotation));
-  const lx = d.x * W, ly = d.y * H;
-  const bx = c * lx + s * ly, by = -s * lx + c * ly;
-  const bw = start.w * W, bh = start.h * H;
-  // Bounded before the centre moves, so a size held at its limit keeps the
-  // opposite edge pinned instead of dragging the box along.
-  const nw = Math.min(MASK_RANGES.w[1] * W, Math.max(0, bw + sx * bx)), nh = Math.min(MASK_RANGES.h[1] * H, Math.max(0, bh + sy * by));
-  const ex = (sx * (nw - bw)) / 2, ey = (sy * (nh - bh)) / 2;
-  const ncx = cx + c * ex - s * ey, ncy = cy + s * ex + c * ey;
-  const w = clamp('w', nw / W), h = clamp('h', nh / H);
-  return { ...start, w, h, x: clamp('x', ncx / W - w / 2), y: clamp('y', ncy / H - h / 2) };
+  const resize = (k: number): MaskBox => {
+    const lx = d.x * k * W, ly = d.y * k * H;
+    const bx = c * lx + s * ly, by = -s * lx + c * ly;
+    const bw = start.w * W, bh = start.h * H;
+    // Bounded before the centre moves, so a size held at its limit keeps the
+    // opposite edge pinned instead of dragging the box along.
+    const nw = Math.min(MASK_RANGES.w[1] * W, Math.max(0, bw + sx * bx)), nh = Math.min(MASK_RANGES.h[1] * H, Math.max(0, bh + sy * by));
+    const ex = (sx * (nw - bw)) / 2, ey = (sy * (nh - bh)) / 2;
+    const ncx = cx + c * ex - s * ey, ncy = cy + s * ex + c * ey;
+    const w = clamp('w', nw / W), h = clamp('h', nh / H);
+    return { ...start, w, h, x: ncx / W - w / 2, y: ncy / H - h / 2 };
+  };
+  const inRange = (b: MaskBox) => b.x === clamp('x', b.x) && b.y === clamp('y', b.y);
+  const full = resize(1);
+  if (inRange(full)) return full;
+  // The dragged edge would carry the box's corner out of x/y's range: clamping
+  // the corner would move the opposite edge instead. Take the longest part of
+  // the drag that stays in range, so the opposite edge holds.
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (inRange(resize(mid))) lo = mid; else hi = mid;
+  }
+  const held = resize(lo);
+  return { ...held, x: clamp('x', held.x), y: clamp('y', held.y) };
 }

@@ -126,6 +126,29 @@ const EXPORT_REFUSALS: Record<string, { code: McpErrorCode; error: string; next?
   source_changed: { code: 'invalid_request', error: 'SourceChanged' },
   export_unavailable: { code: 'internal', error: 'ExportUnavailable' },
 }
+/** The tools that take `without: ["effects"]`, the way out of a refusal whose
+ *  only blocker is effects. */
+const TAKES_WITHOUT = new Set(['render_frames', 'analyze_look'])
+
+/** A `RendererCannotDraw` refusal as the tool that asked for the stills says
+ *  it: the renderer words it for `render_frames`, whose stills every
+ *  frame-drawing tool shares. The `without` way out stays only for a tool
+ *  that takes it, named as that tool. */
+export function cannotDrawAs(e: { code: string; message: string; data?: unknown }, tool: string): { code: string; message: string; data?: unknown } {
+  if (e.code !== 'renderer_cannot_draw' || tool === 'render_frames') return e
+  let message = e.message.replace(/^render_frames refused/, `${tool} refused`)
+  let data = e.data
+  if (TAKES_WITHOUT.has(tool)) {
+    if (data !== null && typeof data === 'object' && Array.isArray((data as { options?: unknown }).options)) {
+      data = { ...(data as object), options: ((data as { options: Array<Record<string, unknown>> }).options).map((o) => (o.tool === 'render_frames' ? { ...o, tool } : o)) }
+    }
+  } else {
+    message = message.replace(/ To look anyway, pass without: \["effects"\].*$/, '')
+    if (data !== null && typeof data === 'object') { const { options: _o, ...rest } = data as Record<string, unknown>; data = rest }
+  }
+  return { code: e.code, message, data }
+}
+
 export function exportRefusal(e: { code: string; message: string; data?: unknown }): McpToolErrorJson {
   const known = EXPORT_REFUSALS[e.code]
   // A typed refusal names its own variant in its data and is passed on whole.

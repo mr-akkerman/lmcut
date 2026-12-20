@@ -140,20 +140,37 @@ function focusOf(spans: Array<LayerSpan & { id: string }>, shown: string | null)
 /** An operation places presence only when it recorded something and was not
  *  reverted: refused calls, undo, redo and restores give none. */
 function operationPlace(row: AgentActivity, ctx: Ctx): AgentPresencePlace | null {
-  if (row.kind !== 'operation' || row.history_ids.length === 0 || row.effect === 'reverted') return null
+  if (row.kind !== 'operation') return null
+  // A long operation still running that has recorded nothing yet: the layer
+  // its arguments name is where it works.
+  if (row.history_ids.length === 0 || row.effect === 'reverted') {
+    return row.state === 'running' ? RUNNING_PLACES.get(row.tool)?.(row, ctx) ?? null : null
+  }
   return focusOf(layerRefs(row).flatMap(id => spanOf(id, ctx) ?? []), ctx.shown)
 }
+
+/** Running operations whose target sits inside their arguments. */
+const RUNNING_PLACES = new Map<string, (row: AgentActivity, ctx: Ctx) => AgentPresencePlace | null>([
+  ['match_look', (row, ctx) => {
+    const target = readableArgs(readableArgs(row.args)?.target)
+    return typeof target?.layer_id === 'string' ? layerPlace(target.layer_id, ctx) : null
+  }],
+])
 
 /** The read tools that name a place on a timeline, and how. The one place to
  *  extend: a tool missing here gives no place, never a guess from its name.
  *  Source times (`src_us`, `media_id`) are never mapped to the timeline. */
 const READ_PLACES = new Map<string, (row: AgentActivity, ctx: Ctx) => AgentPresencePlace | null>([
   ['render_frames', renderFramesPlace],
+  ['analyze_look', renderFramesPlace],
+  ['preview_filter', clipPlace],
   ['describe_clip', clipPlace],
   ['analyze_clip', clipPlace],
 ])
 
-/** `render_frames` samples the root timeline: its first `t_us`, or its root `layer_ids`. */
+/** `render_frames` (and `analyze_look`, which measures the same frames)
+ *  samples the root timeline: its first `t_us`, or its root `layer_ids`, or
+ *  the layer its `compare` names. */
 function renderFramesPlace(row: AgentActivity, ctx: Ctx): AgentPresencePlace | null {
   const summary = ctx.index.summary
   const root = summary?.compositions[summary.root_id]
@@ -163,8 +180,16 @@ function renderFramesPlace(row: AgentActivity, ctx: Ctx): AgentPresencePlace | n
   if (typeof t === 'number' && Number.isInteger(t) && t >= 0 && t < root.duration_us) return { composition_id: root.id, t_us: t }
   let ids = layerRefs(row)
   if (ids.length === 0 && args && Array.isArray(args.layer_ids)) ids = args.layer_ids.filter((v): v is string => typeof v === 'string')
+  const compared = readableArgs(args?.compare)?.layer_id
+  if (ids.length === 0 && typeof compared === 'string') ids = [compared]
   const spans = ids.flatMap(id => currentSpan(id, ctx.index) ?? []).filter(s => s.composition_id === root.id)
   return focusOf(spans, root.id)
+}
+
+/** One layer: that clip, without a playhead time. */
+function layerPlace(id: string, ctx: Ctx): AgentPresencePlace | null {
+  const s = currentSpan(id, ctx.index)
+  return s ? { composition_id: s.composition_id, layer_ids: [id], track_id: s.track_id } : null
 }
 
 /** A tool naming one `layer_id`: that clip, without a playhead time. */

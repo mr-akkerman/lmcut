@@ -165,11 +165,23 @@ export class FilterLibrary {
     for (const id of names) {
       try {
         const { entry, bytes, thumbnail } = await this.readEntry(id)
+        await this.checkLutFiles(id, entry)
         entries.push({ entry, bytes, thumbnail })
       } catch { unreadable++ }
     }
     entries.sort((a, b) => (a.entry.saved_at < b.entry.saved_at ? 1 : a.entry.saved_at > b.entry.saved_at ? -1 : 0))
     return { entries, unreadable }
+  }
+
+  /** Each LUT the entry names is there, a plain file within its cap: an entry
+   *  missing one is listed as unreadable, not offered and refused on use. The
+   *  tables are parsed only when the entry is read for use. */
+  private async checkLutFiles(id: string, entry: LibraryEntry): Promise<void> {
+    const dir = this.entryDir(id)
+    for (let i = 0; i < entry.luts.length; i++) {
+      const st = await lstat(join(dir, LUT_FILE(i))).catch(() => null)
+      if (!st || !st.isFile() || st.size > CUBE_MAX_BYTES) throw new LibraryError('invalid', `library entry ${id}: ${LUT_FILE(i)} is missing or too large`)
+    }
   }
 
   /** The entry and the text of each LUT it carries, each parsed again. */

@@ -30,6 +30,16 @@ describe('mask box geometry', () => {
     expect(l.h).toBeCloseTo(0.5);
   });
 
+  it('stops a resize at the edge of x/y\'s range rather than moving the opposite edge', () => {
+    // The left edge dragged far past x = -1: the right edge stays at 0.75.
+    const l = dragMask(box, wide, 'w', { x: -5, y: 0 });
+    expect(l.x).toBeCloseTo(-1, 4);
+    expect(l.x + l.w).toBeCloseTo(0.75, 4);
+    const t = dragMask(box, wide, 'nw', { x: -5, y: -5 });
+    expect(t.x + t.w).toBeCloseTo(0.75, 4);
+    expect(t.y + t.h).toBeCloseTo(0.75, 4);
+  });
+
   it('pins the opposite edge of a rotated box too', () => {
     const rotated = { ...box, rotation: 30 };
     const before = maskBoxPoint(rotated, wide, -1, 0);

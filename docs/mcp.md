@@ -1478,6 +1478,9 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   frame held one, each skipped frame labelled "effects off" on the sheet; crops
   and transitions still refuse. An export whose range holds them fails before
   encoding with the same variant on the job's `error`; export takes no `without`.
+  Another tool that draws frames (`analyze_look`, `preview_filter`) answers
+  the refusal in its own name; the `without` way out stays only where the
+  tool takes `without` (`analyze_look`).
   `encoder_engine` / `decode_engine: auto` pick what the host runs: no WebGL
   means WebCodecs encode (8-bit H.264/HEVC/AV1 at a bitrate) and no native
   decode; anything else fails as `EncoderUnavailable` naming `encoder_engine`.

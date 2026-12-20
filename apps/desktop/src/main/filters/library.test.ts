@@ -1,11 +1,11 @@
 // The app filter library on disk (ADR 0177): an entry saved reads back whole,
 // one edited or planted outside the app is skipped, links are refused, the
 // entry and size caps hold, and a delete goes to the trash.
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FilterLibrary, LIBRARY_ENTRIES_MAX, type LibraryDraft } from './library'
+import { FilterLibrary, LIBRARY_BYTES_MAX, LIBRARY_ENTRIES_MAX, type LibraryDraft } from './library'
 import { writeCube } from '../../shared/look/cube'
 
 const meta = { summary: 'Test.', use_for: ['tests'], avoid_for: [], tags: ['warm'], mood: [], content: [], pairs_with: [], strength_hint: '', created_at: '2026-01-01T00:00:00.000Z' }
@@ -116,6 +116,36 @@ describe('FilterLibrary', () => {
     const { library } = lib()
     await expect(library.save({ ...lookDraft, filters: {} }, [cube])).rejects.toThrow(/names a filter that is not here/)
     await expect(library.save(lookDraft, [])).rejects.toThrow(/needs its table/)
+  })
+
+  it('lists an entry whose LUT file went missing as unreadable', async () => {
+    const { root, library } = lib()
+    const entry = await library.save(lookDraft, [cube])
+    rmSync(join(root, entry.entry_id, 'lut-0.cube'))
+    expect(await library.list()).toEqual({ entries: [], unreadable: 1 })
+  })
+
+  it('refuses a save or a thumbnail past the size cap, writing nothing', async () => {
+    const { root, library } = lib()
+    const entry = await library.save(filterDraft, [])
+    // A sparse file stands for the rest of the library: sized, not written.
+    const pad = join(root, entry.entry_id, 'pad.bin')
+    writeFileSync(pad, '')
+    truncateSync(pad, LIBRARY_BYTES_MAX)
+    await expect(library.save(filterDraft, [])).rejects.toThrow(/at most 256 MB/)
+    await expect(library.writeThumbnail(entry.entry_id, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]))).rejects.toThrow(/at most 256 MB/)
+    expect((await library.list()).entries).toHaveLength(1)
+    expect(await library.readThumbnail(entry.entry_id)).toBeNull()
+  })
+
+  it('keeps a thumbnail only when it is a JPEG, and reads it back', async () => {
+    const { library } = lib()
+    const entry = await library.save(filterDraft, [])
+    await expect(library.writeThumbnail(entry.entry_id, new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).rejects.toThrow(/JPEG/)
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9])
+    await library.writeThumbnail(entry.entry_id, jpeg)
+    expect([...(await library.readThumbnail(entry.entry_id))!]).toEqual([...jpeg])
+    expect((await library.list()).entries[0]!.thumbnail).toBe(true)
   })
 
   it('moves a deleted entry to the trash', async () => {

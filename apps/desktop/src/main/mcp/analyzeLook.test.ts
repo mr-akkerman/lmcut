@@ -14,6 +14,8 @@ const L1 = '00000000-0000-7000-8000-000000000001'
 const E1 = '00000000-0000-7000-8000-0000000000e1'
 const E2 = '00000000-0000-7000-8000-0000000000e2'
 const OTHER = '00000000-0000-7000-8000-0000000000e9'
+const GROUP = '00000000-0000-7000-8000-0000000000c1'
+const INNER = '00000000-0000-7000-8000-000000000002'
 
 type StillsReq = { times_us: number[]; width: number; sheet: boolean; without?: string[]; compare_effect_ids?: string[]; rect?: unknown }
 
@@ -27,6 +29,12 @@ function host(stills: (req: StillsReq) => unknown) {
     params: { kind: 'Solid' } as never,
     effects: [{ id: E1, kind: 'vignette', enabled: true, params: {} }, { id: E2, kind: 'glow', enabled: false, params: {} }],
   })
+  // A Group composition holding one layer: not on the root timeline.
+  const track = comp.tracks[0]!
+  ;(initial.compositions as Record<string, unknown>)[GROUP] = {
+    ...comp, id: GROUP, name: 'Group',
+    tracks: [{ ...track, id: '00000000-0000-7000-8000-0000000000c2', layers: [{ ...track.layers[0]!, id: INNER, effects: [{ id: '00000000-0000-7000-8000-0000000000e3', kind: 'vignette', enabled: true, params: {} }] }] }],
+  }
   // Pool items the media_id branch reads; only the fields it looks at.
   for (const [id, kind] of [['ref-still', 'Image'], ['clip', 'Video'], ['gone', 'Image'], ['song', 'Audio']] as const)
     (initial.media_pool as Record<string, unknown>)[id] = { id, kind, path_abs: `/home/u/${id}` }
@@ -148,6 +156,8 @@ describe('render_frames { compare, rect }', () => {
     [{ t_us: Array.from({ length: 13 }, (_, i) => i), compare: { layer_id: L1, without: 'effects' } }, '1 to 12'],
     [{ t_us: [0], rect: { x: 0, y: 0, w: 0, h: 1 } }, 'rect must be'],
     [{ t_us: [0], compare: { layer_id: L1, without: 'effects', mode: 'split' } }, 'compare must be'],
+    // A Group's layer has no span on the root timeline to sample.
+    [{ compare: { layer_id: INNER, without: 'effects' } }, 'inside a Group: pass t_us'],
   ])('refuses %j', async (args, why) => {
     const r = await call(args)
     expect(r.isError).toBe(true)

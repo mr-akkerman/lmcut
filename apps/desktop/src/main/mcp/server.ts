@@ -1,4 +1,4 @@
-import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, unknownExportArguments } from "./exportTools";
+import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, cannotDrawAs, unknownExportArguments } from "./exportTools";
 import { matchLook, MatchLookRefusal, type MatchLookArgs } from '../luts/matchLook'
 import { stillDimensions } from './stillHeader'
 import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
@@ -445,7 +445,7 @@ export async function handleCallTool(
     return await dispatchTool(backend, getTsHost, route, name, args, getSpeech, getVlm, peaksPathFor, client, compute, captureMotifPng)
   } catch (e) {
     if (e instanceof ComputeCancelledError) return cancelledToolResult(e)
-    if (e instanceof ExportValidationError || e instanceof ExportJobError) return toolErrorResult(exportRefusal(e))
+    if (e instanceof ExportValidationError || e instanceof ExportJobError) return toolErrorResult(exportRefusal(cannotDrawAs(e, name)))
     if (e instanceof UnknownToolError) throw e
     // The motif store's failures are the caller's — an unknown draft, an id
     // already installed — so a plain message there is `invalid_params`. A
