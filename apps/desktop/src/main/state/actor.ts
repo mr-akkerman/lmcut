@@ -48,7 +48,7 @@ import { applyAttachMarker, applyDetachMarker, applyUpdateMarker, applyRemoveMar
 import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/tracks'
 import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectMaskPatch, type EffectPatch } from './mutations/effects'
 import { applyCreateFilter, applyDeleteFilter, applyUpdateFilter, filterUses } from './mutations/filters'
-import { applyApplyLook, applySaveLook, applyDeleteLook } from './mutations/looks'
+import { applyApplyLook, applySaveLook, applyDeleteLook, quantizedTemplates } from './mutations/looks'
 import { projectPartsOfEntry } from '../filters/libraryProject'
 import type { LibraryEntry } from '../filters/library'
 import { LOOKS_MAX, LOOK_EFFECTS_MAX, allLooks, checkLookAppliable, lookById, metaMatches, resolveLookTemplates, templatesOfChain, type LookTemplateArg } from '../filters/lookDefinition'
@@ -2236,6 +2236,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
             if (hit.layer.effects.length > LOOK_EFFECTS_MAX) throw new McpArgError(`a look holds at most ${LOOK_EFFECTS_MAX} effects; layer ${p.layer_id} has ${hit.layer.effects.length}`, 'layer_id')
             effects = templatesOfChain(hit.layer.effects)
           } else effects = resolveLookTemplates(snap, p.effects!)
+          effects = quantizedTemplates(effects)
           checkLookAppliable(snap, p.layer_id ?? 'new', { name: p.name, effects, meta: p.meta })
           const id = idGen()
           commit(HISTORY_SUMMARY.lookSave, [], { kind: 'Coarse' }, (d) => applySaveLook(d, id, { name: p.name, effects, meta: { ...p.meta, created_at: clock() } }))

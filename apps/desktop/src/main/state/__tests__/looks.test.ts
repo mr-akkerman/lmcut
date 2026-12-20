@@ -61,9 +61,17 @@ describe('looks', () => {
     const rec = json(call(actor, 'save_look', { name: 'Warm', meta, effects: [{ kind: 'white_balance', params: { temperature: precise } }] })) as { look_id: string }
     const stored = actor.snapshot().looks[rec.look_id]!.effects[0]!.params.temperature!
     expect(stored.mode).toBe('Static')
-    const v = (stored as { value: number }).value
-    expect(v).not.toBe(precise)
-    expect(v).toBeCloseTo(precise, 3)
+    expect((stored as { value: number }).value).toBe(20.123)
+  })
+
+  it('save_look judges a param range at the stored precision', () => {
+    const { actor } = mk()
+    // 100.0004 records as 100, inside [-100, 100]; 100.002 records as 100.002.
+    const rec = json(call(actor, 'save_look', { name: 'Edge', meta, effects: [{ kind: 'white_balance', params: { temperature: 100.0004 } }] })) as { look_id: string }
+    expect((actor.snapshot().looks[rec.look_id]!.effects[0]!.params.temperature as { value: number }).value).toBe(100)
+    const looks = JSON.stringify(actor.snapshot().looks)
+    expect(call(actor, 'save_look', { name: 'Over', meta, effects: [{ kind: 'white_balance', params: { temperature: 100.002 } }] }).ok).toBe(false)
+    expect(JSON.stringify(actor.snapshot().looks)).toBe(looks)
   })
 
   it('caps heavy effects per layer: add_effect and apply_look refuse the ninth, writing nothing', () => {

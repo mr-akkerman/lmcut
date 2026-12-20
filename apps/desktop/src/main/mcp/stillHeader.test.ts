@@ -42,20 +42,35 @@ describe('jpegOrientation', () => {
 })
 
 describe('orientRgba', () => {
-  // A 2×1 image: red then blue.
-  const img = { width: 2, height: 1, data: new Uint8Array([255, 0, 0, 255, 0, 0, 255, 255]) }
-  const px = (r: { width: number; data: Uint8Array }, x: number, y: number) => [...r.data.slice((y * r.width + x) * 4, (y * r.width + x) * 4 + 3)]
-  it('turns a portrait still upright: 6 a quarter turn clockwise, 8 counter-clockwise', () => {
-    const cw = orientRgba(img, 6)
-    expect([cw.width, cw.height]).toEqual([1, 2])
-    expect(px(cw, 0, 0)).toEqual([255, 0, 0])
-    expect(px(cw, 0, 1)).toEqual([0, 0, 255])
-    const ccw = orientRgba(img, 8)
-    expect(px(ccw, 0, 0)).toEqual([0, 0, 255])
-  })
-  it('mirrors for 2, turns half way for 3, and leaves 1 alone', () => {
-    expect(px(orientRgba(img, 2), 0, 0)).toEqual([0, 0, 255])
-    expect(px(orientRgba(img, 3), 0, 0)).toEqual([0, 0, 255])
-    expect(orientRgba(img, 1)).toBe(img)
+  // A 3×2 image whose six pixels differ in every channel:
+  //   0 1 2
+  //   3 4 5
+  const img = { width: 3, height: 2, data: new Uint8Array([0, 1, 2, 3, 4, 5].flatMap((n) => [n, 10 + n, 20 + n, 30 + n])) }
+  const grid = (r: { width: number; height: number; data: Uint8Array }) =>
+    Array.from({ length: r.height }, (_, y) => Array.from({ length: r.width }, (_, x) => {
+      const i = (y * r.width + x) * 4
+      const n = r.data[i]!
+      // Every channel moved together with its pixel.
+      expect([r.data[i + 1], r.data[i + 2], r.data[i + 3]]).toEqual([10 + n, 20 + n, 30 + n])
+      return n
+    }))
+  // The upright picture for each EXIF orientation, drawn by hand.
+  const upright: Record<number, number[][]> = {
+    1: [[0, 1, 2], [3, 4, 5]],
+    2: [[2, 1, 0], [5, 4, 3]], // mirrored
+    3: [[5, 4, 3], [2, 1, 0]], // half turn
+    4: [[3, 4, 5], [0, 1, 2]], // flipped
+    5: [[0, 3], [1, 4], [2, 5]], // transposed
+    6: [[3, 0], [4, 1], [5, 2]], // a quarter turn clockwise (a portrait phone photo)
+    7: [[5, 2], [4, 1], [3, 0]], // transversed
+    8: [[2, 5], [1, 4], [0, 3]], // a quarter turn counter-clockwise
+  }
+  for (const [o, want] of Object.entries(upright)) {
+    it(`turns orientation ${o} upright`, () => {
+      expect(grid(orientRgba(img, Number(o)))).toEqual(want)
+    })
+  }
+  it('leaves 1 and any value outside 1–8 untouched', () => {
+    for (const o of [1, 0, 9, 2.5, Number.NaN]) expect(orientRgba(img, o)).toBe(img)
   })
 })

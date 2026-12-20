@@ -53,6 +53,8 @@ export function jpegOrientation(b: Uint8Array): number {
     const m = b[i + 1]!
     if (m === 0xff) { i++; continue }
     if (m === 0xd9 || m === 0xda) return 1
+    // Markers with no length field.
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue }
     const len = u16(i + 2, false)
     if (len < 2 || i + 2 + len > b.length) return 1
     // APP1 "Exif\0\0", then a TIFF header and its first IFD.
@@ -81,7 +83,7 @@ export function jpegOrientation(b: Uint8Array): number {
 /** RGBA pixels turned upright for an EXIF orientation: 2–4 mirror or turn
  *  half way, 5–8 swap width and height. */
 export function orientRgba(img: { width: number; height: number; data: Uint8Array }, orientation: number): { width: number; height: number; data: Uint8Array } {
-  if (orientation < 2 || orientation > 8) return img
+  if (!Number.isInteger(orientation) || orientation < 2 || orientation > 8) return img
   const { width: w, height: h, data } = img
   const swap = orientation >= 5
   const W = swap ? h : w, H = swap ? w : h

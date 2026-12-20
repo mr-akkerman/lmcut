@@ -8,16 +8,22 @@ import { CommandFailure } from '../errors'
 import { checkLayerEditable } from './helpers'
 import { checkHeavyRoom } from './effects'
 
-/** Stores a copy of `look`, its template params and static mask fields
- *  quantized as an effect's are: a look applied later writes them to a layer
- *  unchanged, so they hold the precision a layer's own params do. */
-export function applySaveLook(d: Project, id: string, look: Look): void {
-  const copy = JSON.parse(JSON.stringify(look)) as Look
-  for (const t of copy.effects) {
+/** A copy of `templates` with their params and mask tracks quantized as an
+ *  effect's are: a look applied later writes them to a layer unchanged, so
+ *  they hold the precision a layer's own params do. Ranges are judged on this
+ *  copy, at the precision it is stored at. */
+export function quantizedTemplates(templates: readonly EffectTemplate[]): EffectTemplate[] {
+  const copy = JSON.parse(JSON.stringify(templates)) as EffectTemplate[]
+  for (const t of copy) {
     for (const track of Object.values(t.params)) quantizeEffectTrack(track)
     if (t.mask) for (const track of Object.values(t.mask)) if (typeof track === 'object' && track !== null && 'mode' in track) quantizeEffectTrack(track as Animated<number>)
   }
-  d.looks[id] = copy
+  return copy
+}
+
+/** Stores a copy of `look`, its templates quantized (`quantizedTemplates`). */
+export function applySaveLook(d: Project, id: string, look: Look): void {
+  d.looks[id] = { ...JSON.parse(JSON.stringify(look)) as Look, effects: quantizedTemplates(look.effects) }
 }
 
 export function applyDeleteLook(d: Project, id: string): void {

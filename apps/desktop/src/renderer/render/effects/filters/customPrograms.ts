@@ -13,10 +13,16 @@ import type { Renderer } from "pixi.js";
 /// renderer that drew them. The renderer caches are Pixi internals (8.x);
 /// each step checks the shape it expects and does nothing otherwise, so a Pixi
 /// that moved them leaks as before instead of failing. Pipelines built from a
-/// program are not dropped: Pixi keys them by numbers it does not expose.
+/// program are dropped by the program's layout key packed into their key.
+///
+/// LANDMINE: what stays is Pixi's `createIdFromString` table, which keeps
+/// every source string it numbered (8.x has no way to drop one), so a new
+/// source still costs its text once for the life of the page.
 export interface ProgramPair { gpu: GpuProgram; gl: GlProgram }
 
-interface Entry extends ProgramPair { refs: number; renderers: Set<Renderer> }
+/// Renderers are held weakly: one destroyed (a lost device, a new preview)
+/// while a filter still holds the pair must not be kept alive by it.
+interface Entry extends ProgramPair { refs: number; renderers: Set<WeakRef<Renderer>>; seen: WeakSet<Renderer> }
 
 const entries = new Map<string, Entry>();
 
@@ -37,6 +43,7 @@ export function acquireFilterPrograms(compiled: { wgsl: string; glsl: string }):
       gl: new GlProgram({ vertex: defaultFilterVert, fragment: compiled.glsl, name: "custom-filter" }),
       refs: 0,
       renderers: new Set(),
+      seen: new WeakSet(),
     };
     entries.set(key, e);
   }
@@ -46,13 +53,20 @@ export function acquireFilterPrograms(compiled: { wgsl: string; glsl: string }):
   return {
     gpu: entry.gpu,
     gl: entry.gl,
-    drawnBy: (r) => { entry.renderers.add(r); },
+    drawnBy: (r) => {
+      if (entry.seen.has(r)) return;
+      entry.seen.add(r);
+      entry.renderers.add(new WeakRef(r));
+    },
     release: () => {
       if (released) return;
       released = true;
       if (--entry.refs > 0) return;
       entries.delete(key);
-      for (const r of entry.renderers) evict(r, entry);
+      for (const ref of entry.renderers) {
+        const r = ref.deref();
+        if (r) evict(r, entry);
+      }
       entry.renderers.clear();
       entry.gpu.destroy();
       entry.gl.destroy();
@@ -90,4 +104,18 @@ function evict(r: Renderer, { gpu, gl }: ProgramPair): void {
     if (gpu.vertex) delete pipeline._moduleCache[gpu.vertex.source];
     if (gpu.fragment) delete pipeline._moduleCache[gpu.fragment.source];
   }
+  // The render pipelines: Pixi packs the program's layout key into bits
+  // 29..44 of each pipeline's key (`getGraphicsStateKey`).
+  if (typeof layoutKey === "number" && isDict(pipeline)) {
+    const caches = [pipeline._pipeCache, ...(isDict(pipeline._pipeStateCaches) ? Object.values(pipeline._pipeStateCaches) : [])];
+    for (const cache of caches) {
+      if (!(cache instanceof Map)) continue;
+      for (const k of [...cache.keys()]) {
+        if (typeof k === "number" && Math.floor(k / PIPELINE_SHADER_KEY_UNIT) % PIPELINE_SHADER_KEY_SPAN === layoutKey) cache.delete(k);
+      }
+    }
+  }
 }
+
+const PIPELINE_SHADER_KEY_UNIT = 536870912; // 2^29
+const PIPELINE_SHADER_KEY_SPAN = 65536; // 2^16

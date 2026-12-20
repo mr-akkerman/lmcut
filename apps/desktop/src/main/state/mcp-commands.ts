@@ -1,3 +1,4 @@
+import { EFFECT_PARAM_DECIMALS, quantize } from './quantize'
 import { RESTYLE_GROUPS } from './mutations/restyleTaste'
 import { checkCubeText, lutFileStem, LUT_NAME_ARG_MAX } from '../luts/createLut'
 import { MATCH_DEFAULT_STRENGTH, MATCH_TARGET_MAX_TIMES, parseMatchLookArgs } from '../luts/matchLook'
@@ -653,8 +654,11 @@ export function checkEffectPatchAgainst(kind: string, patch: EffectPatch, field 
     if (track === null) continue
     const [lo, hi] = specs[k].range
     const values = track.mode === 'Static' ? [track.value] : track.value.map((kf) => kf.value)
+    // Judged at the precision it is stored at (quantize.ts `authoredValue`):
+    // a value that rounds into range passes, one that rounds out of it fails.
     for (const value of values) {
-      if (value < lo || value > hi) throw new McpArgError(`invalid ${field}: ${k} ${value} is outside '${kind}'.${k}'s range [${lo}, ${hi}] — effects://catalog lists every param's range`, field)
+      const q = quantize(value, EFFECT_PARAM_DECIMALS)
+      if (q < lo || q > hi) throw new McpArgError(`invalid ${field}: ${k} ${value} is outside '${kind}'.${k}'s range [${lo}, ${hi}] — effects://catalog lists every param's range`, field)
     }
   }
 }

@@ -10,6 +10,8 @@ const glsl = (n: number) => `#version 300 es\nprecision highp float;\nout vec4 o
 const releases: Array<() => void> = [];
 afterEach(() => { for (const r of releases.splice(0)) r(); });
 
+afterEach(() => { vi.unstubAllGlobals(); });
+
 describe("acquireFilterPrograms", () => {
   it("shares one pair per source and frees it with its last holder", () => {
     const a = acquireFilterPrograms({ wgsl: wgsl(1), glsl: glsl(1) });
@@ -42,9 +44,14 @@ describe("acquireFilterPrograms", () => {
       gl: { deleteProgram },
       shader: { _programDataHash: { [glKey]: { program }, 7: { program: {} } }, _shaderSyncFunctions: { [glKey]: () => {}, 7: () => {} }, _activeProgram: p.gl },
     };
+    // Pipelines are keyed with the program's layout key at 2^29 (Pixi's
+    // getGraphicsStateKey); one of another program stays.
+    const ours = 7 * 2 ** 45 + layoutKey * 2 ** 29 + 5;
+    const theirs = 7 * 2 ** 45 + (layoutKey + 1) * 2 ** 29 + 5;
+    const pipes = new Map<number, unknown>([[ours, {}], [theirs, {}]]);
     const gpuRenderer = {
       shader: { _gpuProgramData: { [layoutKey]: {}, 9: {} } },
-      pipeline: { _moduleCache: { [p.gpu.vertex!.source]: {}, other: {} } },
+      pipeline: { _moduleCache: { [p.gpu.vertex!.source]: {}, other: {} }, _pipeStateCaches: { 3: pipes } },
     };
     p.drawnBy(glRenderer as never);
     p.drawnBy(gpuRenderer as never);
@@ -53,9 +60,9 @@ describe("acquireFilterPrograms", () => {
     expect(Object.keys(glRenderer.shader._shaderSyncFunctions)).toEqual(["7"]);
     expect(glRenderer.shader._activeProgram).toBeNull();
     expect(deleteProgram).toHaveBeenCalledWith(program);
-    vi.unstubAllGlobals();
     expect(Object.keys(gpuRenderer.shader._gpuProgramData)).toEqual(["9"]);
     expect(Object.keys(gpuRenderer.pipeline._moduleCache)).toEqual(["other"]);
+    expect([...pipes.keys()]).toEqual([theirs]);
   });
 
   it("leaves a renderer whose caches have another shape alone", () => {
