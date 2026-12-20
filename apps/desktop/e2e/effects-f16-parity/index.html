@@ -397,13 +397,37 @@ finalColor = vec4(c * a, a); }`;
             }),
             target: imageRT,
           });
+          // RGBA/FLOAT is the read EXT_color_buffer_float guarantees on a float
+          // target; a driver that refuses it anyway is read as half floats, the
+          // format the target holds, rather than failing the gate on a read.
           function readImage(rt) {
             renderer.renderTarget.bind(rt, false);
+            gl.getError();
             const buf = new Float32Array(IW * IH * 4);
             gl.readPixels(0, 0, IW, IH, gl.RGBA, gl.FLOAT, buf);
-            return { width: IW, height: IH, data: Array.from(buf) };
+            if (gl.getError() === gl.NO_ERROR) return { width: IW, height: IH, data: Array.from(buf) };
+            const half = new Uint16Array(IW * IH * 4);
+            gl.readPixels(0, 0, IW, IH, gl.RGBA, gl.HALF_FLOAT, half);
+            return { width: IW, height: IH, data: Array.from(half, halfToFloat) };
           }
           const sourceImage = readImage(imageRT);
+          // A driver that refuses RGBA/FLOAT on a float target, faked: the read
+          // records an INVALID_OPERATION and writes nothing, as such a driver
+          // does. readImage must fall back to half floats and see the same image.
+          phase("readImage:halfFallback", () => {
+            const realRead = gl.readPixels.bind(gl), realError = gl.getError.bind(gl);
+            let refused = 0, pending = false;
+            gl.readPixels = (x, y, w, h, format, type, buf) => {
+              if (type === gl.FLOAT) { refused++; pending = true; return; }
+              realRead(x, y, w, h, format, type, buf);
+            };
+            gl.getError = () => { if (pending) { pending = false; return gl.INVALID_OPERATION; } return realError(); };
+            let viaHalf;
+            try { viaHalf = readImage(imageRT); } finally { gl.readPixels = realRead; gl.getError = realError; }
+            let maxDiff = 0;
+            for (let i = 0; i < viaHalf.data.length; i++) maxDiff = Math.max(maxDiff, Math.abs(viaHalf.data[i] - sourceImage.data[i]));
+            return { refused, maxDiff, length: viaHalf.data.length, glError: gl.getError() };
+          });
           function through(kind, params) {
             const target = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
             const stage = new Container();

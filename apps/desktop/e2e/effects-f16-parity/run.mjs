@@ -283,6 +283,14 @@ for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", 
     if (!ok) failed = true;
   }
 }
+// readImage's half-float fallback, under a faked driver refusing FLOAT reads:
+// it was refused once, then read the same image to a float16 step near 1.
+for (const [label, result] of [["default", defaultResult], ["f16", f16Result]]) {
+  const p = result.phases?.["readImage:halfFallback"];
+  const ok = p && !p.error && p.glError === 0 && p.refused === 1 && p.length > 0 && p.maxDiff <= 0.001;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} readImage:halfFallback`, JSON.stringify(p));
+  if (!ok) failed = true;
+}
 // Glow: the default pool hands each filter an 8-bit input, so its limit is one
 // 8-bit step; the f16 pool's is a float16 step near 1.
 for (const [label, result, limit] of [["default", defaultResult, 1 / 255], ["f16", f16Result, 0.001]]) {

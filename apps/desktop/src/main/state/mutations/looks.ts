@@ -6,6 +6,7 @@ import { quantizeEffectTrack } from '../quantize'
 import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
 import { checkLayerEditable } from './helpers'
+import { checkHeavyRoom } from './effects'
 
 /** Stores a copy of `look`, its template params and static mask fields
  *  quantized as an effect's are: a look applied later writes them to a layer
@@ -32,6 +33,7 @@ export function applyApplyLook(d: Project, idGen: IdGen, layerIds: readonly Uuid
   const layers = layerIds.map((id) => {
     const { layer } = checkLayerEditable(d, id)
     if (layer.params.kind === 'Audio') throw new CommandFailure({ error: 'EffectKindNotApplicable', kind: templates[0]?.kind ?? 'look', layer_kind: 'Audio' })
+    checkHeavyRoom(layer, templates.map((t) => t.kind))
     return layer
   })
   return layers.map((layer) => {

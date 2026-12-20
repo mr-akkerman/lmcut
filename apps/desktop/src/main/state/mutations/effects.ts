@@ -1,4 +1,4 @@
-import type { Animated, Effect, EffectMask, Project, Uuid } from '../model'
+import type { Animated, Effect, EffectMask, Layer, Project, Uuid } from '../model'
 import { MASK_DEFAULTS, MASK_FIELDS, MASK_SHAPES, maskValueProblem, type MaskField, type MaskShape } from '../../../shared/effects/mask'
 import { checkLayerEditable } from './helpers'
 import { numberTrackProblem } from '../schema6Shapes'
@@ -6,6 +6,7 @@ import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
 import { quantizeEffectTrack } from '../quantize'
 import { isAudioKind } from '../../../shared/audioEffects/catalog'
+import { HEAVY_EFFECT_KINDS, HEAVY_EFFECTS_PER_LAYER } from '../../../shared/effects/params'
 
 /** Diverges from Rust's `EffectPatch` (`native/src/state/effect.rs`): a `null`
  *  param value removes the key, which the Rust shape cannot express. An
@@ -72,9 +73,22 @@ export function applyAddEffect(p: Project, idGen: IdGen, layerId: Uuid, kind: st
   if (isAudioKind(kind) !== (layerKind === 'Audio')) {
     throw new CommandFailure({ error: 'EffectKindNotApplicable', kind, layer_kind: layerKind })
   }
+  checkHeavyRoom(layer, [kind])
   const effect: Effect = { id, kind, enabled: true, params: {} }
   layer.effects.push(effect)
   return id
+}
+
+/** Refuses adding `kinds` to `layer` when it would then hold more heavy
+ *  effects than `HEAVY_EFFECTS_PER_LAYER`. A chain already over the cap (an
+ *  older project) only refuses adding more heavy ones. */
+export function checkHeavyRoom(layer: Layer, kinds: readonly string[]): void {
+  const adding = kinds.filter((k) => HEAVY_EFFECT_KINDS.has(k)).length
+  if (adding === 0) return
+  const held = layer.effects.filter((e) => HEAVY_EFFECT_KINDS.has(e.kind)).length
+  if (held + adding > HEAVY_EFFECTS_PER_LAYER) {
+    throw new CommandFailure({ error: 'InvalidArgument', field: 'kind', detail: `layer ${layer.id} would hold ${held + adding} heavy effects (${[...HEAVY_EFFECT_KINDS].join(', ')}); a layer holds at most ${HEAVY_EFFECTS_PER_LAYER}: remove one first` })
+  }
 }
 
 /** Replace `enabled` when present; merge `params` key-by-key when present, a

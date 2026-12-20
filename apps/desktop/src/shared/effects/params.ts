@@ -120,6 +120,13 @@ export const VISUAL_EFFECT_PARAMS: Readonly<Record<string, Readonly<Record<strin
   ...Object.fromEntries(Object.entries(BUILTIN_FILTERS).map(([kind, f]) => [kind, filterStoredSpecs(f.params)])),
 }
 
+/** Kinds that sample the picture many times per pixel (blurs, glows): a layer
+ *  holds at most `HEAVY_EFFECTS_PER_LAYER` of them, enabled or not, so one
+ *  chain cannot stall the preview however each effect's own range is capped.
+ *  A project saved over the cap still opens and draws; only adding is refused. */
+export const HEAVY_EFFECT_KINDS: ReadonlySet<string> = new Set(['blur', 'lens_blur', 'tilt_shift', 'glow', 'halation'])
+export const HEAVY_EFFECTS_PER_LAYER = 8
+
 /** Every kind `add_effect` accepts: the visual catalog, then the `audio.*`
  *  catalog. Order is the advertised enum's order. */
 export const EFFECT_KINDS: readonly string[] = [...Object.keys(VISUAL_EFFECT_PARAMS), ...Object.keys(AUDIO_EFFECTS)]

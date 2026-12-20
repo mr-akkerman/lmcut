@@ -6,7 +6,7 @@ import { createActor } from '../actor'
 import { groupedProject } from './fixtures/project'
 import { locateLayer } from '../mutations/helpers'
 import { BUILTIN_LOOKS } from '../../../shared/filters/builtinLooks'
-import { VISUAL_EFFECT_PARAMS } from '../../../shared/effects/params'
+import { HEAVY_EFFECT_KINDS, HEAVY_EFFECTS_PER_LAYER, VISUAL_EFFECT_PARAMS } from '../../../shared/effects/params'
 import { parseProject, serializeProject } from '../serialize'
 import type { FilterMeta } from '../model'
 
@@ -64,6 +64,22 @@ describe('looks', () => {
     const v = (stored as { value: number }).value
     expect(v).not.toBe(precise)
     expect(v).toBeCloseTo(precise, 3)
+  })
+
+  it('caps heavy effects per layer: add_effect and apply_look refuse the ninth, writing nothing', () => {
+    const { actor, layer } = mk()
+    for (let i = 0; i < HEAVY_EFFECTS_PER_LAYER; i++) expect(call(actor, 'add_effect', { layer_id: layer, kind: i % 2 ? 'glow' : 'blur' }).ok).toBe(true)
+    const before = JSON.stringify(locateLayer(actor.snapshot(), layer)!.layer.effects)
+    const over = call(actor, 'add_effect', { layer_id: layer, kind: 'lens_blur' })
+    expect(over.ok).toBe(false)
+    expect(JSON.stringify((over as { error?: unknown }).error)).toMatch(/at most 8/)
+    // A light effect still goes on.
+    expect(call(actor, 'add_effect', { layer_id: layer, kind: 'fade' }).ok).toBe(true)
+    const look = json(call(actor, 'save_look', { name: 'Soft', meta, effects: [{ kind: 'halation', params: { strength: 40 } }] })) as { look_id: string }
+    expect(call(actor, 'apply_look', { look_id: look.look_id, layer_ids: [layer] }).ok).toBe(false)
+    const after = locateLayer(actor.snapshot(), layer)!.layer.effects
+    expect(after.filter((e) => HEAVY_EFFECT_KINDS.has(e.kind))).toHaveLength(HEAVY_EFFECTS_PER_LAYER)
+    expect(JSON.stringify(after.slice(0, -1))).toBe(before)
   })
 
   it('save_look refuses an out-of-range param, an audio kind and a layer with no effects, writing nothing', () => {
