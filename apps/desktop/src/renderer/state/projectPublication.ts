@@ -1,5 +1,6 @@
 import type { ProjectPublication, ProjectPublicationReply, ProjectVersion } from '../../shared/projectPublication'
 import { applySnapshotPatches } from '../../shared/snapshotPatch'
+import { inSettingsWindow } from '../bridge/windowRole'
 
 export type ProjectPublicationFailure = 'read-failed' | 'stale-response' | 'superseded-session' | 'stopped' | 'unavailable'
 
@@ -224,7 +225,9 @@ export function attachProjectPublication(client: ActivePublication): () => void 
  *  opt out of an unavailable barrier; the eventual mount owns its initial read.
  *  When a mirror is mounted, even startup commands wait for their version. */
 export function awaitProjectPublication(version: ProjectVersion, allowUnmounted = false, traceId?: string): Promise<void> {
-  return active?.waitFor(version, traceId) ?? (allowUnmounted ? Promise.resolve() : Promise.reject(new ProjectPublicationError('unavailable')))
+  // The Settings window has no mirror: the editor's publishes the edit, and
+  // the window hears of it through the editor's settings context.
+  return active?.waitFor(version, traceId) ?? (allowUnmounted || inSettingsWindow() ? Promise.resolve() : Promise.reject(new ProjectPublicationError('unavailable')))
 }
 
 export function settleActiveProjectPublication(): Promise<void> {

@@ -59,7 +59,7 @@ import { spawnMotifWatcher, type MotifWatcher } from './motif/watcher.js'
 import { MotifWorkspace } from './motif/workspace.js'
 import { builtinAssetDir } from './motif/builtinAssets.js'
 import { SETTINGS_WINDOW_LABEL } from '../shared/settingsWindow.js'
-import { createSecondary, actOnSecondary, secondaryExists, secondaryWindow, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
+import { createSecondary, actOnSecondary, secondaryExists, secondaryWindow, userFacingWindows, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
 import { registerScreenPick } from './screenPick.js'
 import { mainWindowChromeConfig, type SecondaryWinOpts } from './windowConfig.js'
 import { taskbarProgressArgs } from './taskbarProgress.js'
@@ -140,6 +140,8 @@ const motifTuning = resolveMotifTuning(process.env)
 
 const APP_WIDE_EVENTS: ReadonlySet<string> = new Set([
   'app_settings:changed', MODEL_EVENTS.changed, MODEL_EVENTS.activated, AGENT_ACTIVITY_EVENT,
+  // The Data location section's migration progress.
+  'dataRoot:progress',
 ])
 
 /// Forward an `evt:*` event to the renderer, guarding against a native/backend
@@ -152,9 +154,10 @@ const APP_WIDE_EVENTS: ReadonlySet<string> = new Set([
 /// once the window (or its webContents) is gone.
 function emitToRenderer(event: string, payload: unknown): void {
   // What the Settings window shows (ADR 0178) is app state, not the editor's:
-  // those events go to every window, the editor included.
+  // those events go to every window the user sees, the editor included; the
+  // internal windows (Motif capture, SVG raster, screen pick) get none.
   if (APP_WIDE_EVENTS.has(event)) {
-    broadcastEvent(BrowserWindow.getAllWindows(), event, payload)
+    broadcastEvent(userFacingWindows(), event, payload)
     return
   }
   const w = mainWindow
@@ -258,14 +261,16 @@ async function hwEnvKey(): Promise<string> {
 }
 
 /// The menu stays the editor's while the Settings window has focus (ADR
-/// 0178), except Undo and Redo, which then act on that window's text fields:
-/// the editor's own would change the project behind the user's back.
+/// 0178), except Undo and Redo, which then act on that window's text fields,
+/// and ⌘W (Close Project), which closes that window: the editor's own would
+/// change or close the project behind the user's back.
 function undoInSettingsWindow(id: string): boolean {
-  if (id !== 'undo' && id !== 'redo') return false
+  if (id !== 'undo' && id !== 'redo' && id !== 'closeProject') return false
   const settings = secondaryWindow(SETTINGS_WINDOW_LABEL)
   if (!settings || BrowserWindow.getFocusedWindow() !== settings) return false
   if (id === 'undo') settings.webContents.undo()
-  else settings.webContents.redo()
+  else if (id === 'redo') settings.webContents.redo()
+  else settings.close()
   return true
 }
 
@@ -2419,7 +2424,7 @@ app.whenReady().then(async () => {
   // `evt:<event>`. Backs the renderer's `emit()` → `listen()` path (e.g. the
   // main window streaming on-demand telemetry to the Performance Monitor).
   ipcMain.handle('app:emit', (_e, { event, payload }: { event: string; payload?: unknown }) => {
-    broadcastEvent(BrowserWindow.getAllWindows(), event, payload)
+    broadcastEvent(userFacingWindows(), event, payload)
   })
 
   // Performance Monitor snapshot — see metrics.ts.
@@ -2437,7 +2442,7 @@ app.whenReady().then(async () => {
       ? ['openDirectory']
       : ['openFile']
     if (o.multiple) properties.push('multiSelections')
-    const res = await dialog.showOpenDialog(mainWindow!, {
+    const res = await dialog.showOpenDialog(BrowserWindow.fromWebContents(_e.sender) ?? mainWindow!, {
       title: o.title,
       defaultPath: o.defaultPath,
       // Filters are meaningless for a directory picker.
@@ -2453,7 +2458,7 @@ app.whenReady().then(async () => {
       defaultPath?: string
       filters?: { name: string; extensions: string[] }[]
     }
-    const res = await dialog.showSaveDialog(mainWindow!, {
+    const res = await dialog.showSaveDialog(BrowserWindow.fromWebContents(_e.sender) ?? mainWindow!, {
       title: o.title,
       defaultPath: o.defaultPath,
       filters: o.filters,
@@ -2499,8 +2504,8 @@ app.whenReady().then(async () => {
   // success: write data_root + the pending-delete marker, return ready-to-
   // relaunch (does NOT relaunch — the renderer times that via dataRoot:relaunch).
   // On failure: roll back the new root and return the error (data_root unchanged).
-  ipcMain.handle('dataRoot:pickAndMigrate', async (): Promise<DataRootMigrateResult> => {
-    const picked = dialog.showOpenDialogSync(mainWindow!, {
+  ipcMain.handle('dataRoot:pickAndMigrate', async (e): Promise<DataRootMigrateResult> => {
+    const picked = dialog.showOpenDialogSync(BrowserWindow.fromWebContents(e.sender) ?? mainWindow!, {
       title: localized(dialogTag(), { en: 'Choose a new data folder', ru: 'Выберите новую папку данных' }),
       properties: ['openDirectory', 'createDirectory'],
     })

@@ -199,5 +199,9 @@ test('form dropdowns constrain long option lists and keep keyboard selection usa
     await settings.keyboard.press('End');
     await expectItemVisible(settings.getByRole('option').last());
     await settings.keyboard.press('Escape');
+    // Esc is the open popup's: it closes the list, not the Settings window.
+    await expect(popup).toHaveCount(0);
+    expect(settings.isClosed()).toBe(false);
+    await expect(fontTrigger).toBeVisible();
   } finally { await app.close(); }
 });

@@ -13,23 +13,28 @@ import type { PreviewDecodeDevice } from '../render/decoder/session';
 
 type Save = (patch: AppSettingsPatch) => Promise<AppSettings | null>;
 const noDecodeDevices = (): PreviewDecodeDevice[] => [];
+export type CacheUsage = { total: number; limit: number };
+const localCacheUsage = (): CacheUsage => cacheBudget.snapshot();
 
-export function PerformanceSection({ onError, readDecodeDevices = noDecodeDevices }: {
+/** `readCacheUsage` is the editor's cache when this runs in the Settings
+ *  window, which holds none of its own. */
+export function PerformanceSection({ onError, readDecodeDevices = noDecodeDevices, readCacheUsage = localCacheUsage }: {
   onError: (message: string) => void; readDecodeDevices?: (() => PreviewDecodeDevice[]) | undefined;
+  readCacheUsage?: (() => CacheUsage) | undefined;
 }) {
   const { t } = useTranslation();
   const appSettings = useAppSettingsStore(s => s.settings);
   const loaded = useAppSettingsStore(s => s.loaded);
   const [resources, setResources] = useState<PerformanceResourceInfo | null>(null);
   const [decodeDevices, setDecodeDevices] = useState(readDecodeDevices);
-  const [cacheUsage, setCacheUsage] = useState(() => cacheBudget.snapshot());
+  const [cacheUsage, setCacheUsage] = useState(readCacheUsage);
   const [resourceFailed, setResourceFailed] = useState(false);
   const [pending, setPending] = useState(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
-      if (alive) setCacheUsage(cacheBudget.snapshot());
+      if (alive) setCacheUsage(readCacheUsage());
       if (alive) setDecodeDevices(readDecodeDevices());
       try {
         const info = await window.api.performanceResources.info();
@@ -39,7 +44,7 @@ export function PerformanceSection({ onError, readDecodeDevices = noDecodeDevice
     void refresh();
     const timer = setInterval(() => { void refresh(); }, 1000);
     return () => { alive = false; clearInterval(timer); };
-  }, [readDecodeDevices]);
+  }, [readDecodeDevices, readCacheUsage]);
   // Queue writes without disabling or blurring an input while typing. Main
   // merges each partial intent against disk, including other windows' edits.
   const commit: Save = patch => {

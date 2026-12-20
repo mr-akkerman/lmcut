@@ -11,6 +11,9 @@ import type { ProjectSummary } from "../ipc";
 import { useProjectStore } from "../state/projectStore";
 import { buildEntries, type CommandInput, type LocaleInput } from "./buildEntries";
 import type { SearchEntry } from "./types";
+import { emit } from "../bridge/events";
+import { inSettingsWindow } from "../bridge/windowRole";
+import { SETTINGS_WINDOW_EVENTS } from "../../shared/settingsWindow";
 
 /// The describe VIEW changed — drop every held description and read them again.
 ///
@@ -24,6 +27,8 @@ import type { SearchEntry } from "./types";
 /// the honest state — under the new view nothing IS described until the read
 /// lands.
 export function onDescribeViewChanged(): void {
+  // The Settings window holds no project: the editor resyncs its own.
+  if (inSettingsWindow()) { void emit(SETTINGS_WINDOW_EVENTS.describeViewChanged); return; }
   void resyncDescriptionsForView(videoSources(useProjectStore.getState().summary));
 }
 

@@ -16,6 +16,12 @@ export const SETTINGS_WINDOW_EVENTS = {
   contextRequest: 'settings:context-request',
   /** Window → editor: the keybindings the window just saved. */
   keybindingsChanged: 'keybindings:changed',
+  /** Window → editor: the window changed the project's proxy preference;
+   *  re-read the project settings. */
+  projectSettingsChanged: 'settings:project-settings-changed',
+  /** Window → editor: the description view (language, describe sampling)
+   *  changed; resync the clips' descriptions. */
+  describeViewChanged: 'settings:describe-view-changed',
 } as const
 
 /** The root composition as the Project section shows and edits it. */
@@ -47,4 +53,8 @@ export interface SettingsContext {
   composition: SettingsComposition | null
   screening: boolean
   decodeDevices: readonly SettingsDecodeDevice[]
+  /** The open project's `prefer_proxies`. */
+  preferProxies?: boolean
+  /** The editor's cache use, bytes, as the Performance section shows it. */
+  cacheUsage?: { total: number; limit: number }
 }

@@ -177,6 +177,8 @@ export interface CompositionState {
 
 interface Props {
   readDecodeDevices?: () => import('../render/decoder/session').PreviewDecodeDevice[];
+  /** The editor's cache use, from the Settings window. */
+  readCacheUsage?: () => import('./PerformanceSection').CacheUsage;
   /// Category selected when the window mounts. System-status actions use this
   /// to deep-link directly to the relevant recovery controls.
   initialCategory?: SettingsCategory;
@@ -218,6 +220,7 @@ function sameHits(
 
 export function SettingsPanel({
   readDecodeDevices,
+  readCacheUsage,
   initialCategory = "general",
   categoryRequest = 0,
   keybindings,
@@ -528,7 +531,7 @@ export function SettingsPanel({
             className="settings-pane"
           >
             <PageHeader title={t("performance.heading")} description={t("settings.page_desc_performance")} />
-            <PerformanceSection onError={setError} readDecodeDevices={readDecodeDevices} />
+            <PerformanceSection onError={setError} readDecodeDevices={readDecodeDevices} readCacheUsage={readCacheUsage} />
           </div>
 
           {showProjectCategory && (

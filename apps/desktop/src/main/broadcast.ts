@@ -8,12 +8,13 @@
 
 interface BroadcastTarget {
   isDestroyed(): boolean
-  webContents: { send(channel: string, payload?: unknown): void }
+  webContents: { isDestroyed?(): boolean; send(channel: string, payload?: unknown): void }
 }
 
 export function broadcastEvent(windows: BroadcastTarget[], event: string, payload?: unknown): void {
   for (const w of windows) {
-    if (w.isDestroyed()) continue
+    // WebContents destruction precedes BrowserWindow destruction on quit.
+    if (w.isDestroyed() || w.webContents.isDestroyed?.()) continue
     w.webContents.send('evt:' + event, payload)
   }
 }

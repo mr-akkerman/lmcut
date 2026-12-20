@@ -114,6 +114,9 @@ import {
   type SettingsCategory,
 } from "./settings/SettingsPanel";
 import { openSettingsWindow, useKeybindingsFromSettingsWindow, usePublishSettingsContext } from "./settings/settingsWindowHost";
+import { SETTINGS_WINDOW_EVENTS } from "../shared/settingsWindow";
+import { useProxyPrefStore } from "./state/proxyPreferenceStore";
+import { cacheBudget } from "./render/cacheBudget";
 import type { SettingsComposition } from "../shared/settingsWindow";
 import { MotifPicker } from "./motifs/MotifPicker";
 import { tenBitExportCapable } from "./render/exportSettings";
@@ -268,10 +271,16 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
+    let stopWindow: (() => void) | undefined;
     void listen(MODEL_EVENTS.activated, onDescribeViewChanged).then(unlisten => {
       if (disposed) unlisten(); else stop = unlisten;
     });
-    return () => { disposed = true; stop?.(); };
+    // The Settings window's language and describe controls change the view
+    // this window holds descriptions in.
+    void listen(SETTINGS_WINDOW_EVENTS.describeViewChanged, onDescribeViewChanged).then(unlisten => {
+      if (disposed) unlisten(); else stopWindow = unlisten;
+    }).catch(() => {});
+    return () => { disposed = true; stop?.(); stopWindow?.(); };
   }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const logConsoleOpen = useLogStore((state) => state.consoleOpen);
@@ -494,9 +503,14 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     height: rootComp.height,
     fpsLocked: rootComp.fps_locked,
   } : null, [rootComp]);
+  const preferProxies = useProxyPrefStore((s) => s.preferProxies);
   usePublishSettingsContext(
-    () => ({ projectOpen: true, composition: settingsComposition, screening: shellView === "screening", decodeDevices: readDecodeDevices() }),
-    JSON.stringify([settingsComposition, shellView]),
+    () => {
+      const cache = cacheBudget.snapshot();
+      return { projectOpen: true, composition: settingsComposition, screening: shellView === "screening",
+        decodeDevices: readDecodeDevices(), preferProxies, cacheUsage: { total: cache.total, limit: cache.limit } };
+    },
+    JSON.stringify([settingsComposition, shellView, preferProxies]),
   );
   useKeybindingsFromSettingsWindow(setKeybindings);
   const sidebarCollapsed = useSidebarCollapsed();

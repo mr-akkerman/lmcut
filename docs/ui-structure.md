@@ -1067,8 +1067,9 @@ About, обновлений (включая окно сохранения пер
 из `LMCut → Settings` (macOS), `≡ → File → Settings` (Win/Linux), `⌘,`, низа боковой панели
 старта, поповера пилюли агента и кнопки «Open settings» экспорта
 (`settings/settingsWindowHost.ts`). Окно одно: если оно уже открыто, команда поднимает его
-и переключает на нужную страницу. Esc и `⌘W` закрывают окно (если внутри не открыт свой
-диалог), окно закрывается вместе с редактором. Настройки приложения окно читает из общего
+и переключает на нужную страницу. Esc закрывает окно, если внутри не открыт свой диалог;
+`⌘W` (Ctrl+W вне macOS, в любой раскладке) закрывает его всегда и никогда не доходит до
+«Save and Close» редактора. Окно закрывается вместе с редактором. Настройки приложения окно читает из общего
 потока `app_settings:changed`. Состояние редактора (холст открытого проекта, «Режиссура»,
 устройства декодирования) редактор присылает событием `settings:context`. Сохранённые
 сочетания клавиш окно объявляет событием `keybindings:changed`. Фон — `--background`
@@ -1163,6 +1164,7 @@ About, обновлений (включая окно сохранения пер
 | Окно | Где создаётся | Что это |
 |------|---------------|---------|
 | Главное окно | `main/index.ts`, `main/windowConfig.ts` | macOS: `titleBarStyle: 'hidden'` + `titleBarOverlay` + `trafficLightPosition`; Win/Linux: `frame: false`; геометрия запоминается |
+| Settings | `main/windows.ts` (`settings`) | `index.html?settings=<страница>`, `settings/SettingsWindow.tsx` (ADR 0178) |
 | Performance Monitor | `main/windows.ts` (`perf-hud`) | `index.html?perfHud=1`, `render/PerfHUD.tsx` |
 | Render & Play | `main/windows.ts` | плеер готового экспорта 960×600, `public/render-play.html` |
 | Экранная пипетка | `main/screenPick.ts` | прозрачное окно на каждый дисплей, `screen-pick.html` |

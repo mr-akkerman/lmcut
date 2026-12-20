@@ -2,7 +2,7 @@
 // section, knowing whether it is open, publishing the editor state it shows,
 // and taking the keybindings it saves.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import i18n from "../i18n";
 import { emit, listen, type UnlistenFn } from "../bridge/events";
@@ -13,7 +13,6 @@ import {
   SETTINGS_WINDOW_QUERY,
   type SettingsContext,
 } from "../../shared/settingsWindow";
-import { WIN_CLOSED_EVENT, WIN_OPENED_EVENT } from "../../shared/windowEvents";
 import type { SettingsCategory } from "./SettingsPanel";
 
 const WINDOW_OPTIONS = {
@@ -27,6 +26,9 @@ const WINDOW_OPTIONS = {
 /** Opens the Settings window on `category`, or raises the open one and moves
  *  it there. */
 export async function openSettingsWindow(category: SettingsCategory): Promise<void> {
+  // A window still loading misses `show`: it is sent again when the window
+  // says it is ready.
+  pendingCategory = category;
   if (await window.api.win.exists(SETTINGS_WINDOW_LABEL)) {
     await emit(SETTINGS_WINDOW_EVENTS.show, { category });
   } else {
@@ -39,6 +41,9 @@ export async function openSettingsWindow(category: SettingsCategory): Promise<vo
   await window.api.win.act(SETTINGS_WINDOW_LABEL, "show");
   await window.api.win.act(SETTINGS_WINDOW_LABEL, "focus");
 }
+
+/** The section last asked for, until the window reports ready. */
+let pendingCategory: SettingsCategory | null = null;
 
 /** Subscribes to `events`, dropping them all if the caller unmounted first. */
 function useEvents(subscribe: () => Array<Promise<UnlistenFn>>, deps: readonly unknown[]): void {
@@ -57,21 +62,6 @@ function useEvents(subscribe: () => Array<Promise<UnlistenFn>>, deps: readonly u
   }, deps);
 }
 
-/** Whether the Settings window is open now. */
-export function useSettingsWindowOpen(): boolean {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    void window.api.win.exists(SETTINGS_WINDOW_LABEL).then((v) => { if (alive) setOpen(v); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
-  useEvents(() => [
-    listen<{ label?: string }>(WIN_OPENED_EVENT, (e) => { if (e.payload?.label === SETTINGS_WINDOW_LABEL) setOpen(true); }),
-    listen<{ label?: string }>(WIN_CLOSED_EVENT, (e) => { if (e.payload?.label === SETTINGS_WINDOW_LABEL) setOpen(false); }),
-  ], []);
-  return open;
-}
-
 /** Publishes `context` to the Settings window whenever it changes and
  *  whenever the window asks. `context` is read when published, so a caller
  *  passes a fresh object only when what it shows changed (`key`). */
@@ -82,8 +72,12 @@ export function usePublishSettingsContext(read: () => SettingsContext, key: stri
     void emit(SETTINGS_WINDOW_EVENTS.context, readRef.current());
   }, [key]);
   useEvents(() => [
-    listen(SETTINGS_WINDOW_EVENTS.contextRequest, () => {
+    listen<{ ready?: unknown }>(SETTINGS_WINDOW_EVENTS.contextRequest, (e) => {
       void emit(SETTINGS_WINDOW_EVENTS.context, readRef.current());
+      if (e.payload?.ready === true && pendingCategory !== null) {
+        void emit(SETTINGS_WINDOW_EVENTS.show, { category: pendingCategory });
+        pendingCategory = null;
+      }
     }),
   ], []);
 }

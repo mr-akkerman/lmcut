@@ -22,4 +22,10 @@ describe('broadcastEvent', () => {
     expect(live.webContents.send).toHaveBeenCalledWith('evt:x', undefined)
     expect(dead.webContents.send).not.toHaveBeenCalled()
   })
+
+  it('skips a window whose contents are gone before the window (quit)', () => {
+    const closing = { isDestroyed: () => false, webContents: { isDestroyed: () => true, send: vi.fn() } }
+    broadcastEvent([closing], 'x')
+    expect(closing.webContents.send).not.toHaveBeenCalled()
+  })
 })
