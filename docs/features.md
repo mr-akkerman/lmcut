@@ -591,8 +591,9 @@ body that moves or stays.
 computes the plan or the refusal. The actor applies it; the renderer runs it on
 its mirror to grey the menu row, strip button and menu entry *with the reason*,
 using the same wording the action log prints for a real refusal. The actor stays
-authoritative: an unpredicted refusal lands in the action log and as a
-feedback notice. No dialog.
+authoritative: an unpredicted refusal lands in the action log and the
+sidebar's errors row (a feedback notice while the sidebar is collapsed). No
+dialog.
 
 **A selected gap** ([Timeline selection](#timeline-selection)) closes under
 `Delete`, `Backspace`, `Shift+Delete` or its menu row: the gap is the hole,
@@ -1256,8 +1257,8 @@ Entry pauses playback and opens a native textarea over the transformed box at th
 rendered font size. Enter inserts a line break; Ctrl/⌘+Enter, Escape, blur or an
 outside click finish **and save** (no cancel key; undo reverts). IME composition
 owns Enter/Escape. The draft saves only `content` in one history entry; text undo
-stays inside the field while editing. A refused save is reported on the status
-bar and keeps the draft (any finish retries; Escape then leaves without saving).
+stays inside the field while editing. A refused save is reported in the action
+log and the sidebar's errors row and keeps the draft (any finish retries; Escape then leaves without saving).
 Locked or disabled layers/tracks cannot enter. The field uses theme colours,
 grows along auto box axes and scrolls in fixed boxes; colour, effects and
 shrink-to-fit apply on save. Changing project or unmounting discards an unsaved
@@ -1299,7 +1300,7 @@ Image and Group crops, animated crops, feathering and masks are not supported.
 
 ## Screening and Editing
 
-The window has two modes, switched in the header, from View, with `Mod+1`
+The window has two modes, switched in the sidebar, from View, with `Mod+1`
 (Screening) and `Mod+2` (Editing), or with the toggle `Mod+\` (ADR 0169).
 All three stand down in a text field, since a switch unmounts the mode's own
 fields with what was typed in them. Digit keys match by physical key, so

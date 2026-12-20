@@ -200,6 +200,18 @@ describe('start-screen update row', () => {
 })
 
 describe('sidebar update row phases', () => {
+  it('opens its own update dialog and hides once the version is skipped there', async () => {
+    vi.stubEnv('DEV', false)
+    const api = setup(false)
+    api.status.mockResolvedValue({ phase: 'available', version: '1.2.0' })
+    api.check.mockResolvedValue({ phase: 'available', version: '1.2.0' })
+    render(<UpdateButton />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Update available' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip this version' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update available' })).toBeNull())
+  })
+
   it.each([
     [{ phase: 'downloading', version: '1.2.0', percent: 42 }, 'Downloading 1.2.0… 42%'],
     [{ phase: 'ready', version: '1.2.0' }, '1.2.0 is ready to install'],

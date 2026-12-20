@@ -111,8 +111,8 @@ are unavailable" and link the releases page.
 Prereleases and downgrades are off. The `content-*` releases that carry
 downloadable tools are never marked Latest, and the updater reads the version
 from GitHub's latest release, so they are never offered as app updates. Checks run 5 s after
-startup and every six hours. An available update shows as a start-screen
-button and an "Update available" status-bar pill; neither interrupts work, and
+startup and every six hours. An available update shows as an "Update available"
+row at the foot of the sidebar, on the start screen and in the editor; neither interrupts work, and
 showing them only reads status. Clicking either opens the same dialog as Help
 → Check for Updates, which is the explicit check.
 
