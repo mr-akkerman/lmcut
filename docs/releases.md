@@ -10,10 +10,11 @@ package-lock.json together; a version edit in one package fails
 Releases are published from the maintainer's machine (§ Publishing a macOS
 release). CI publishes nothing while `CI_PUBLISHES` in `release.mjs` is
 `false`: its macOS build is ad-hoc signed and has no update zip, so a release
-CI made would offer installed Macs an update they can never apply. On a push
-to `main` in `mr-akkerman/lmcut`, electron-ci's `release-plan` job then only
-warns when the version is not released yet. The rest of this section is the
-CI path that returns once releases carry the Windows and Linux installers.
+CI made would offer installed Macs an update they can never apply. electron-ci
+runs only on pull requests into `main` and by hand (`workflow_dispatch`); the
+mutation workflow by hand only. The rest of this section is the CI path that
+returns once releases carry the Windows and Linux installers, together with a
+`push` trigger on `main`.
 
 With `CI_PUBLISHES` on, `release-plan` compares the version with published
 GitHub Releases; an unpublished, higher version is a release candidate. PRs,

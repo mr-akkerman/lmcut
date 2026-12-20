@@ -30,8 +30,8 @@ npm run build:e2e                          # VITE_LMCUT_E2E=1 build — see belo
     `PATH` alone; with no ffmpeg anywhere it warns and the SSIM/encoder legs
     degrade or skip as before.
   - `LMCUT_DECODE_E2E=1` is defaulted when the native-decode component is
-    built locally. CI sets it explicitly on Linux nightly and on dispatches
-    with `decode_e2e=true`; push/PR runs leave it off. Opt out locally with
+    built locally. CI sets it only on dispatches with `decode_e2e=true`;
+    PR runs leave it off. Opt out locally with
     `LMCUT_DECODE_E2E=0`.
   - On Linux a missing `DISPLAY` fails fast with instructions (`DISPLAY=:0` or
     `xvfb-run -a`) instead of Electron launch failures deep inside a spec.
@@ -83,8 +83,8 @@ npm run build:e2e                          # VITE_LMCUT_E2E=1 build — see belo
 
 ### Native-decode CI coverage
 
-Linux nightly enables `decode-engine`, `export-native-wedges` and
-`export-prores-fidelity`. The pack places these files like any other, so each
+A dispatch with `decode_e2e=true` enables `decode-engine`,
+`export-native-wedges` and `export-prores-fidelity` (there is no nightly run). The pack places these files like any other, so each
 gate runs on whichever Linux leg owns its file, at one worker. Three scoped dispatches on `4c850942` each returned
 16 passed / 1 skipped in 17–21 minutes (#15); the one hardware-dependent
 decode-engine cell self-skips when its lane cannot engage.
@@ -304,8 +304,8 @@ single file (four minutes) is far below any leg and no longer shapes the split.
 ## Tiers: the `@matrix` sweep
 
 Both projects also drop titles tagged `@matrix` unless `LMCUT_E2E_FULL=1` is
-set (`--full` does that for you). electron-ci runs the default tier per push/PR
-and the full tier on its nightly schedule; a manual dispatch runs the default
+set (`--full` does that for you). electron-ci runs the default tier per PR into
+`main` and has no scheduled run; a manual dispatch runs the default
 tier unless `--full` is passed in its `e2e_args` input, which also scopes a
 partial run (spec files, `-g` filters) to one `os` without paying for the
 whole matrix.
