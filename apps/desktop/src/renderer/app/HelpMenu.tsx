@@ -68,6 +68,7 @@ export function HelpMenuItems({
           <MenuItem
             key={entry.id}
             label={t(entry.labelKey)}
+            {...(cmd?.actionId ? { actionId: cmd.actionId } : {})}
             disabled={disabled}
             onSelect={() => {
               const live = getCommand(entry.id);

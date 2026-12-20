@@ -7,23 +7,16 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { AppDialog } from "../components/AppDialog";
-import { setAppSettings } from "../settings/appSettingsStore";
 import { openSettingsWindow } from "../settings/settingsWindowHost";
 import { useEffectiveBindings } from "../shortcuts/bindings-context";
 import { resolveAccelerator } from "../shortcuts/match";
 import type { ActionId } from "../shortcuts/defs";
-import { ONBOARDING_VERSION, TOUR_STEPS } from "./guideContent";
+import { TOUR_STEPS } from "./guideContent";
 import { closeTour, openGuide } from "./helpStore";
 
 function useChord(id: ActionId): string {
   const binding = useEffectiveBindings(id);
   return binding ? resolveAccelerator(binding) : "";
-}
-
-/** Records the tour as seen; a failed write only means it shows again. */
-function markSeen(): void {
-  void setAppSettings({ onboarding_version: ONBOARDING_VERSION }).catch((error) =>
-    console.warn("[onboarding] could not record the tour", error));
 }
 
 export function OnboardingTour() {
@@ -37,7 +30,7 @@ export function OnboardingTour() {
     guide: useChord("openGuide"),
   };
   const last = step === TOUR_STEPS;
-  const finish = (): void => { markSeen(); closeTour(); };
+  const finish = closeTour;
 
   return (
     <AppDialog
@@ -54,7 +47,7 @@ export function OnboardingTour() {
           </Button>
         )}
         {last && (
-          <Button variant="ghost" size="sm" className="onboarding-guide-link" onClick={() => { markSeen(); openGuide(); }}>
+          <Button variant="ghost" size="sm" className="onboarding-guide-link" onClick={() => openGuide()}>
             {t("onboarding.open_guide")}
           </Button>
         )}

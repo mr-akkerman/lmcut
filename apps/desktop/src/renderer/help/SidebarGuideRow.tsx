@@ -1,5 +1,5 @@
-// The guide's place at the foot of the sidebar (ADR 0179), on the startup
-// screen and in the editor.
+// The guide's place at the foot of the startup screen's sidebar (ADR 0179);
+// the editor reaches it through Help → Guide and F1.
 
 import { CircleHelpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";

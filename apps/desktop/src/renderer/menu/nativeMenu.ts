@@ -276,6 +276,7 @@ function projectHelpMenu(
   commandsById: ReadonlyMap<string, CommandDef>,
   screening: boolean,
   t: TFunction,
+  effective: Record<ActionId, string[]>,
 ): ProjectedSubmenu | undefined {
   const entries: ProjectedMenuEntry[] = [];
   for (const entry of HELP_MENU_ENTRIES) {
@@ -289,7 +290,9 @@ function projectHelpMenu(
       kind: "command",
       id: cmd.id,
       label: t(entry.labelKey),
-      keys: [],
+      // A bare F1 gets no native accelerator (ADR 0170); a modifier chord the
+      // user bound to the guide does.
+      keys: cmd.actionId ? eligibleNativeKeys(cmd.actionId, effective[cmd.actionId]) : [],
       enabled: commandAvailable(cmd, screening),
     });
   }
@@ -381,7 +384,7 @@ function buildProjection(params: {
     t,
   );
   const insert = projectCommandSection(INSERT_MENU, commandsById, effective, screening, t);
-  const help = projectHelpMenu(commandsById, screening, t);
+  const help = projectHelpMenu(commandsById, screening, t, effective);
   const dev = projectDevMenu(commandMenus.devHandlers, t);
 
   const menus: ProjectedMenus = {

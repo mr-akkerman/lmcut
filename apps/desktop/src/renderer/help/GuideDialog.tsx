@@ -30,7 +30,7 @@ export function GuideDialog({ scenario }: { scenario: string }) {
         <nav className="guide-nav" aria-label={t("guide.scenarios")}>
           <ul role="tablist" aria-orientation="vertical">
             {GUIDE_SCENARIOS.map((s) => (
-              <li key={s.id}>
+              <li key={s.id} role="presentation">
                 <button
                   type="button"
                   role="tab"

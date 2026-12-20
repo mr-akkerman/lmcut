@@ -11,14 +11,16 @@ vi.mock("../settings/appSettingsStore", async (importActual) => ({
   ...(await importActual<typeof import("../settings/appSettingsStore")>()),
   setAppSettings: settings.set,
 }));
-vi.mock("../settings/settingsWindowHost", () => ({ openSettingsWindow: vi.fn(async () => {}) }));
+vi.mock("../settings/settingsWindowHost", () => ({ openSettingsWindow: vi.fn(async () => {}), useKeybindingsFromSettingsWindow: vi.fn() }));
+const keys = vi.hoisted(() => ({ map: {} as Record<string, string[]> }));
+vi.mock("../ipc", () => ({ keybindingsGet: vi.fn(async () => keys.map) }));
 
 import { usePreviousSessionReportState } from "../app/DiagnosticReport";
 import i18n from "../i18n";
 import { useAppSettingsStore } from "../settings/appSettingsStore";
 import { GUIDE_SCENARIOS, ONBOARDING_VERSION, TOUR_STEPS } from "./guideContent";
 import { HelpOverlays } from "./HelpOverlays";
-import { closeGuide, closeTour, openGuide, useHelpStore } from "./helpStore";
+import { openGuide, openTour, useHelpStore } from "./helpStore";
 
 const seenAs = (v: number | undefined) => act(() => {
   useAppSettingsStore.setState((s) => {
@@ -28,9 +30,10 @@ const seenAs = (v: number | undefined) => act(() => {
 });
 
 beforeEach(() => {
+  useHelpStore.setState({ tourOpen: false, guide: null });
   settings.set.mockClear();
+  keys.map = {};
   usePreviousSessionReportState.setState({ state: "done" });
-  closeTour(); closeGuide();
 });
 afterEach(cleanup);
 
@@ -75,6 +78,20 @@ describe("first-run tour", () => {
     expect(useHelpStore.getState().tourOpen).toBe(true);
   });
 
+  it("leaving the tour for the guide records it, and a newer recorded tour is never lowered", () => {
+    seenAs(undefined);
+    render(<HelpOverlays ready stage="startup" />);
+    expect(useHelpStore.getState().tourOpen).toBe(true);
+    act(() => openGuide());
+    expect(settings.set).toHaveBeenCalledWith({ onboarding_version: ONBOARDING_VERSION });
+    expect(useHelpStore.getState().guide).toBe("start");
+    settings.set.mockClear();
+    seenAs(ONBOARDING_VERSION + 5);
+    act(() => openTour());
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("onboarding.skip") }));
+    expect(settings.set).not.toHaveBeenCalled();
+  });
+
   it("a launch straight into the editor records the tour without showing it", () => {
     seenAs(undefined);
     render(<HelpOverlays ready stage="editor" />);
@@ -95,6 +112,19 @@ describe("guide", () => {
     expect(panel.textContent).toContain(i18n.t("guide.export.open"));
     // The export action's default chord, spelled for this platform.
     expect(panel.querySelector("kbd")?.textContent).toMatch(/E$/);
+  });
+
+  it("shows the user's own binding, and no chip for an unbound action", async () => {
+    keys.map = { export: ["Mod+Shift+X"], togglePlay: [] };
+    seenAs(ONBOARDING_VERSION);
+    render(<HelpOverlays ready stage="editor" />);
+    act(() => openGuide("export"));
+    await act(async () => { await Promise.resolve(); });
+    const kbd = () => screen.getByRole("tabpanel").querySelector("kbd")?.textContent ?? "";
+    expect(kbd()).toMatch(/X$/);
+    fireEvent.click(screen.getByTestId("guide-tab-edit"));
+    const play = [...screen.getByRole("tabpanel").querySelectorAll("li")].find((li) => li.textContent?.startsWith(i18n.t("guide.edit.play")));
+    expect(play?.querySelector("kbd")).toBeNull();
   });
 
   it("has a string for every scenario's title and step in both languages", async () => {

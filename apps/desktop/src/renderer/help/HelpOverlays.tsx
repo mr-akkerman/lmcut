@@ -5,14 +5,18 @@
 // straight into the editor is an existing user's: the tour is recorded as
 // seen without showing it.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { usePreviousSessionReportState } from "../app/DiagnosticReport";
-import { setAppSettings, useAppSettingsStore } from "../settings/appSettingsStore";
+import { keybindingsGet, type KeybindingsMap } from "../ipc";
+import { useAppSettingsStore } from "../settings/appSettingsStore";
+import { useKeybindingsFromSettingsWindow } from "../settings/settingsWindowHost";
+import { ShortcutBindingsProvider } from "../shortcuts/bindings-context";
+import type { OverrideMap } from "../shortcuts/useShortcuts";
 import { GuideDialog } from "./GuideDialog";
 import { ONBOARDING_VERSION } from "./guideContent";
 import { OnboardingTour } from "./OnboardingTour";
-import { openTour, useHelpStore } from "./helpStore";
+import { markTourSeen, openTour, useHelpStore } from "./helpStore";
 
 /** `ready`: past the splash; `stage`: what the window shows. */
 export function HelpOverlays({ ready, stage }: { ready: boolean; stage: "boot" | "startup" | "editor" }) {
@@ -26,15 +30,33 @@ export function HelpOverlays({ ready, stage }: { ready: boolean; stage: "boot" |
   useEffect(() => {
     if (!ready || !loaded || stage === "boot" || report !== "done" || offered.current) return;
     offered.current = true;
-    if (seen >= ONBOARDING_VERSION) return;
+    // An e2e run that did not ask for the tour (LMCUT_SUPPRESS_TOUR) skips
+    // it without recording anything.
+    if (seen >= ONBOARDING_VERSION || window.api?.app?.suppressTour === true) return;
     if (stage === "startup") openTour();
-    else void setAppSettings({ onboarding_version: ONBOARDING_VERSION }).catch(() => {});
+    else markTourSeen();
   }, [ready, loaded, stage, report, seen]);
 
-  return (
-    <>
+  const open = tourOpen || guide !== null;
+  return open ? (
+    <HelpBindings>
       {tourOpen && <OnboardingTour />}
       {guide !== null && <GuideDialog scenario={guide} />}
-    </>
-  );
+    </HelpBindings>
+  ) : null;
+}
+
+/** The overlays sit above the startup screen and the editor, outside their
+ *  bindings: the user's key bindings are read when help opens and kept as the
+ *  Settings window saves them, so every chord shown is the one that works. */
+function HelpBindings({ children }: { children: React.ReactNode }) {
+  const [keybindings, setKeybindings] = useState<KeybindingsMap>({});
+  useEffect(() => {
+    let alive = true;
+    keybindingsGet().then((next) => { if (alive) setKeybindings(next); })
+      .catch((error) => console.warn("[help] key bindings unavailable", error));
+    return () => { alive = false; };
+  }, []);
+  useKeybindingsFromSettingsWindow(setKeybindings);
+  return <ShortcutBindingsProvider overrides={keybindings as OverrideMap}>{children}</ShortcutBindingsProvider>;
 }

@@ -1201,7 +1201,7 @@ About, обновлений (включая окно сохранения пер
 - **In/Out:** `I` / `O` / `⌥X` — в «Монтаже» точки таймлайна, в «Режиссуре» концы
   отрезка ленты.
 - **Прочее:** `` ⌘` `` журнал действий, `` ⌘⇧` `` поиск по журналу, `⌘K` поиск, `⌘,`
-  настройки, `Z` fit превью.
+  настройки, `F1` инструкция (ADR 0179; на macOS без нативного акселератора), `Z` fit превью.
 
 ### 8.2 Только «Монтаж»
 В «Режиссуре» эти клавиши молчат и не забирают событие: у действия с `scope` все регионы —
@@ -1236,7 +1236,7 @@ About, обновлений (включая окно сохранения пер
 - Fit / Fill / Restore size, Crop, Center H/V;
 - уровни разрешения воспроизведения;
 - Color / Text layer, Motifs, Voiceover, Checkpoint, Agent panel, Reset layout;
-- Guide, Show the Tour, Check for Updates, Report an Issue, About LMCut;
+- Show the Tour, Check for Updates, Report an Issue, About LMCut;
 - копирование ссылки для агента (`copyHerePointer` и команды контекстных меню).
 
 ---

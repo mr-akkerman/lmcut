@@ -487,6 +487,7 @@ export interface LmcutApi {
     /** Whether the floating sidebar was collapsed in `shell.json` when main
      *  created this window (see shared/shell.ts); null when main did not pass it. */
     launchSidebarCollapsed?: boolean | null
+    suppressTour?: boolean
     /** The Motif tuning main resolved for this run (see
      *  shared/motifs/tuning.ts); null when main did not pass it. */
     motifTuning: import('./motifs/tuning').ResolvedMotifTuning | null

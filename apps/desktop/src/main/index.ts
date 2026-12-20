@@ -97,7 +97,7 @@ import { openExportSw, decodeRangeExportSw, returnCreditExportSw, closeExportSw,
 import { loadNativeDecode } from './native-decode.js'
 import { mainWindowGeometryDefaults, MAIN_WINDOW_LABEL } from './mainWindowConfig.js'
 import { DEFAULT_LAYOUT_THEME, layoutThemeArgument, readLayoutTheme } from '../shared/layout-theme.js'
-import { isSidebarCollapsed, sidebarCollapsedArgument } from '../shared/shell.js'
+import { isSidebarCollapsed, sidebarCollapsedArgument, suppressTourArgument } from '../shared/shell.js'
 import { openPathRobust, revealPathRobust } from './openPath.js'
 import {
   planMigration, runCopy, verify, rollback,
@@ -416,6 +416,9 @@ async function createWindow(launchSidebarCollapsed = false): Promise<BrowserWind
         layoutThemeArgument(layoutTheme),
         sidebarCollapsedArgument(launchSidebarCollapsed),
         motifTuningArgument(motifTuning),
+        // E2E runs start past the first-run tour (ADR 0179) unless a spec
+        // asks for it, so it does not cover the screen every other spec drives.
+        ...suppressTourArgument(process.env['LMCUT_SUPPRESS_TOUR'] === '1'),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -661,11 +664,6 @@ app.whenReady().then(async () => {
       hydratePerformanceSettings(settings.performance, !!settings.performance_policy)
     },
   })
-  // E2E runs start past the first-run tour (ADR 0179) unless a spec asks for
-  // it, so it does not cover the startup screen every other spec drives.
-  if (process.env['LMCUT_SUPPRESS_TOUR'] === '1' && appSettings.get().onboarding_version === undefined) {
-    appSettings.apply({ onboarding_version: 1000 })
-  }
   const initialAppSettings = appSettings.get()
   uiLanguage = initialAppSettings.language
   layoutTheme = readLayoutTheme(initialAppSettings.layout_theme)
