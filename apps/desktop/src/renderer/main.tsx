@@ -37,6 +37,7 @@ type StartupProgress,
 // over Tailwind's layered output wherever both match (see app.css header).
 import "./app.css";
 import "./styles.css";
+import { HelpOverlays } from "./help/HelpOverlays";
 
 const launchParams = new URLSearchParams(window.location.search);
 const isPerfHudWindow = launchParams.get("perfHud") === "1";
@@ -379,6 +380,8 @@ function Root() {
         />
       )}
       {launchReady && !splashVisible && <PreviousSessionReport />}
+      {/* The tour and the guide (ADR 0179), over the startup screen or the editor. */}
+      <HelpOverlays ready={launchReady && !splashVisible} stage={stage} />
       {/* After the launch route is settled: a link handled while a reopen on
           launch is still opening would ask to open a project already coming. */}
       {stage !== "boot" && <PointerLinkHost />}

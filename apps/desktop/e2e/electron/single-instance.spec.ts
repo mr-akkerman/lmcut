@@ -34,7 +34,7 @@ function launchExpectingExit(userDataDir: string, boundMs: number): Promise<Laun
   // process with SIGTRAP before the app's code runs.
   const sandbox = process.platform === 'linux' ? ['--no-sandbox'] : []
   const child = spawn(ELECTRON, [...sandbox, ...GL_SWITCHES, `--user-data-dir=${userDataDir}`, MAIN], {
-    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1' },
+    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1', LMCUT_SUPPRESS_TOUR: '1' },
     stdio: ['ignore', 'ignore', 'pipe'],
   })
   let stderr = ''

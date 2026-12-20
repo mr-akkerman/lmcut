@@ -72,6 +72,7 @@ export type ActionId =
   | "clearRange"
   | "openSearchPalette"
   | "openSettings"
+  | "openGuide"
   | "toggleShellMode"
   | "goToScreening"
   | "goToEditing"
@@ -470,6 +471,8 @@ export const ACTION_DEFS: Record<ActionId, ActionDef> = {
   // into the macOS App menu that projects it, so the chord is rebindable,
   // listed in Settings → Keyboard, and the same on every platform.
   openSettings: { defaultKeys: ["Mod+Comma"], labelKey: "actions.settings" },
+  // The guide (ADR 0179), at the key most apps give help.
+  openGuide: { defaultKeys: ["F1"], labelKey: "guide.open" },
   // Screening ⇄ Editing (ADR 0169): global in both modes. The three mode keys
   // (this toggle and the direct pair below) share both stand-downs, because a
   // switch unmounts the mode it leaves: dead in a text field, which may be one

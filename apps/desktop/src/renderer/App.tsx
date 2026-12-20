@@ -95,6 +95,7 @@ import { ShellFrame } from "./shell/ShellFrame";
 import { SidebarBackgroundJobs } from "./shell/SidebarBackgroundJobs";
 import { SidebarCollapseButton } from "./shell/SidebarCollapseButton";
 import { SidebarMenuButton } from "./shell/SidebarMenuButton";
+import { openGuide, openTour } from "./help/helpStore";
 import { SidebarProjects } from "./shell/SidebarProjects";
 import {
   LogErrorAnnouncer,
@@ -1088,6 +1089,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     clearRange: () => (shellView === "screening" ? clearScreeningRange() : clearMarkedRange()),
     openSearchPalette: () => setPaletteOpen(true),
     openSettings: () => openSettings("general"),
+    openGuide: () => openGuide(),
     toggleShellMode,
     goToScreening: () => setShellMode("screening"),
     goToEditing: () => setShellMode("editing"),
@@ -1188,6 +1190,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
       id: "openAbout",
       labelKey: "help.about",
       run: () => setAboutOpen(true),
+    },
+    {
+      id: "showTour",
+      labelKey: "onboarding.show",
+      run: openTour,
     },
   ]);
 

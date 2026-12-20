@@ -93,7 +93,8 @@ Windows/Linux и статус-пилюлю на фоне `--background`, что�
     списке раздел не выводится);
   - **низ панели** (`StartupSidebarFooter`): строка обновления `UpdateButton`
     (`app/UpdateButton.tsx`, скрыта в релизе, пока обновления нет; при наличии
-    показывает статус/версию и акцентную точку `--ring`), **Report an Issue** и
+    показывает статус/версию и акцентную точку `--ring`), **Guide** с живым
+    хоткеем `F1` (`help/SidebarGuideRow.tsx`, ADR 0179), **Report an Issue** и
     **Settings** с живым хоткеем `⌘,`. Переключателя языка на старте нет — язык
     меняется в Settings → General.
 - **Тихая шапка контента** (`.startup-header`, `data-drag-region`): высота
@@ -967,6 +968,8 @@ ADR 0170). В редакторе строятся разделы **LMCut (App)**
 - Color layer · Text layer · Motifs…
 
 **Help** (`HELP_MENU_ENTRIES`, `app/HelpMenu.tsx`)
+- Guide (`F1`) · Show the Tour (ADR 0179)
+- ---
 - Check for Updates · Report an Issue
 - ---
 - About LMCut
@@ -1053,6 +1056,8 @@ About, обновлений (включая окно сохранения пер
 | Voiceover | `speech/VoiceoverDialog.tsx` | `Edit → Voiceover` |
 | Check audio before transcription | `speech/TranscriptionInputDialog.tsx` | Transcribe |
 | Text correction | `speech/TextCorrectionDialog.tsx` | панель Caption |
+| First-run tour | `help/OnboardingTour.tsx` | сам — один раз на старте после заставки и отчёта о сбое; `Help → Show the Tour`; из Guide (ADR 0179) |
+| Guide | `help/GuideDialog.tsx` | `Help → Guide`, `F1`, строка Guide внизу боковой панели старта, последний шаг тура |
 | About LMCut | `app/AboutDialog.tsx` | `Help → About LMCut` (macOS: также меню App) |
 | Check for Updates | `app/UpdateDialog.tsx`, `UpdateActions.tsx` | `Help → Check for Updates`, строка обновления в боковой панели |
 | Report an Issue / crash report | `app/DiagnosticReport.tsx` | `Help → Report an Issue`, низ боковой панели старта, после краша |
@@ -1231,7 +1236,7 @@ About, обновлений (включая окно сохранения пер
 - Fit / Fill / Restore size, Crop, Center H/V;
 - уровни разрешения воспроизведения;
 - Color / Text layer, Motifs, Voiceover, Checkpoint, Agent panel, Reset layout;
-- Check for Updates, Report an Issue, About LMCut;
+- Guide, Show the Tour, Check for Updates, Report an Issue, About LMCut;
 - копирование ссылки для агента (`copyHerePointer` и команды контекстных меню).
 
 ---

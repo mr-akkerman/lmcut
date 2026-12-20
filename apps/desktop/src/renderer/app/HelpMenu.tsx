@@ -10,6 +10,7 @@ import {
 import { Menu, MenuItem, MenuSeparator } from "../menu/Menu";
 import { HELP_MENU_ENTRIES, type HelpCommandId } from "../menu/menuSpec";
 import { useShellMode } from "../shell/shellStore";
+import { openGuide, openTour } from "../help/helpStore";
 import { AboutDialog } from "./AboutDialog";
 import { DiagnosticReport } from "./DiagnosticReport";
 import { UpdateDialog } from "./UpdateDialog";
@@ -23,7 +24,9 @@ export function useHelpFallbackDialogs() {
   const [reportOpen, setReportOpen] = useState(false);
 
   const openLocal = (id: HelpCommandId) => {
-    if (id === "checkForUpdates") setUpdatesOpen(true);
+    if (id === "openGuide") openGuide();
+    else if (id === "showTour") openTour();
+    else if (id === "checkForUpdates") setUpdatesOpen(true);
     else if (id === "reportIssue") setReportOpen(true);
     else setAboutOpen(true);
   };

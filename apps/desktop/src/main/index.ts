@@ -661,6 +661,11 @@ app.whenReady().then(async () => {
       hydratePerformanceSettings(settings.performance, !!settings.performance_policy)
     },
   })
+  // E2E runs start past the first-run tour (ADR 0179) unless a spec asks for
+  // it, so it does not cover the startup screen every other spec drives.
+  if (process.env['LMCUT_SUPPRESS_TOUR'] === '1' && appSettings.get().onboarding_version === undefined) {
+    appSettings.apply({ onboarding_version: 1000 })
+  }
   const initialAppSettings = appSettings.get()
   uiLanguage = initialAppSettings.language
   layoutTheme = readLayoutTheme(initialAppSettings.layout_theme)

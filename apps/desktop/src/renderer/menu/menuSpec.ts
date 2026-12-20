@@ -311,7 +311,7 @@ export const VIEW_MENU_ENTRIES: readonly ViewMenuSpecEntry[] = [
   },
 ];
 
-export type HelpCommandId = "checkForUpdates" | "reportIssue" | "openAbout";
+export type HelpCommandId = "openGuide" | "showTour" | "checkForUpdates" | "reportIssue" | "openAbout";
 
 export type HelpMenuSpecEntry =
   | { kind: "separator" }
@@ -320,6 +320,9 @@ export type HelpMenuSpecEntry =
 /// Canonical Help menu structure shared by `HelpMenu` (Windows/Linux) and the
 /// macOS native Help menu (`nativeMenu.ts`).
 export const HELP_MENU_ENTRIES: readonly HelpMenuSpecEntry[] = [
+  { kind: "command", id: "openGuide", labelKey: "guide.open" },
+  { kind: "command", id: "showTour", labelKey: "onboarding.show" },
+  { kind: "separator" },
   { kind: "command", id: "checkForUpdates", labelKey: "help.check_updates" },
   { kind: "command", id: "reportIssue", labelKey: "help.report_issue" },
   { kind: "separator" },

@@ -35,6 +35,8 @@ import {
   type SegmentedControlOption,
 } from "../components/SegmentedControl";
 import { SidebarRow } from "../components/SidebarRow";
+import { openGuide } from "../help/helpStore";
+import { SidebarGuideRow } from "../help/SidebarGuideRow";
 import { WindowControls } from "../components/WindowControls";
 import { ShellFrame } from "../shell/ShellFrame";
 import { SidebarCollapseButton } from "../shell/SidebarCollapseButton";
@@ -145,6 +147,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   const settingsHandlers = useMemo<HandlerMap>(
     () => ({
       openSettings: () => void openSettingsWindow("general"),
+      openGuide: () => openGuide(),
       toggleSidebar: toggleSidebarCollapsed,
     }),
     [],
@@ -682,6 +685,7 @@ function StartupSidebarFooter({
   return (
     <>
       <UpdateButton collapsed={collapsed} />
+      <SidebarGuideRow collapsed={collapsed} />
       <SidebarRow
         className="startup-report-toggle"
         data-testid="startup-sidebar-report"

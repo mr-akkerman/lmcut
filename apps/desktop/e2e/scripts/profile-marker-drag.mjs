@@ -64,7 +64,7 @@ if (!fs.existsSync(path.join(base, 'copy-complete'))) {
 fs.writeFileSync(path.join(profile, 'recents.json'), JSON.stringify({ reopen_on_launch: true,
   entries: [{ path: project, name: 'Diagnostic copy', last_opened: new Date().toISOString() }] }));
 const desktop = fileURLToPath(new URL('../../', import.meta.url));
-const env = { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1' };
+const env = { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1', LMCUT_SUPPRESS_TOUR: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.ELECTRON_RENDERER_URL;
 if (args['renderer-url']) env.ELECTRON_RENDERER_URL = args['renderer-url'];

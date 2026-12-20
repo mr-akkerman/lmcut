@@ -14,7 +14,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcut-packaged-probe-'))
 let app, tree, timer
 try {
   app = await _electron.launch({ executablePath, args: [`--user-data-dir=${profile}`],
-    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1' }, timeout: 30_000 })
+    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1', LMCUT_SUPPRESS_TOUR: '1' }, timeout: 30_000 })
   tree = ownProcessTree(app.process())
   await Promise.race([
     (async () => {

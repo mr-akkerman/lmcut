@@ -69,7 +69,7 @@ test('TS actor: MCP add_layers returns the layer id + the summary reflects a Mot
   let connect: { url: string; token: string } | null = null
   const app = await electron.launch({
     args: [...GL_SWITCHES, `--user-data-dir=${userDataDir}`, MAIN],
-    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1' } as Record<string, string>,
+    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1', LMCUT_SUPPRESS_TOUR: '1' } as Record<string, string>,
   })
   app.process().stdout!.on('data', (b: Buffer) => { const c = parseConnect(b.toString()); if (c) connect = c })
   try {

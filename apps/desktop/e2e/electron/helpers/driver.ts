@@ -446,6 +446,8 @@ export async function launchApp(
       LANGUAGE: `${locale.replace('-', '_')}:${localeBase}`,
       LC_ALL: processLocale,
       LMCUT_SUPPRESS_ELEVATION_NOTICE: '1',
+      // The first-run tour stays out of the way; a spec about it passes '0'.
+      LMCUT_SUPPRESS_TOUR: '1',
       ...(opts.env ?? {}),
     } as Record<string, string>,
   })

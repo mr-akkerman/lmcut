@@ -53,7 +53,7 @@ if (STRATEGY === "native-copyback" && !["nvdec", "vaapi", "videotoolbox"].includ
 // Env for every electron.launch; see `HW_LANE` above for what the pin means.
 const launchEnv = {
   ...process.env,
-  LMCUT_SUPPRESS_ELEVATION_NOTICE: "1",
+  LMCUT_SUPPRESS_ELEVATION_NOTICE: "1", LMCUT_SUPPRESS_TOUR: "1",
   ...(STRATEGY === "native-copyback" ? { LMCUT_FORCE_HW_LANE: HW_LANE } : {}),
 };
 const POOL_SWEEP = process.argv.includes("--pool-sweep");

@@ -80,7 +80,7 @@ const { _electron } = await import('@playwright/test');
 const app = await _electron.launch({
   executablePath: fs.existsSync(ELECTRON_EXE) ? ELECTRON_EXE : undefined,
   args: [`--user-data-dir=${userData}`, MAIN],
-  env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1' },
+  env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1', LMCUT_SUPPRESS_TOUR: '1' },
 });
 
 let exitCode = 1;

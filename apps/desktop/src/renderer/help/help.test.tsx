@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+// The first-run tour and the guide (ADR 0179): the tour opens once, over the
+// startup screen, after the previous session's report; a launch straight into
+// the editor records it as seen; finishing or skipping records it; the guide
+// moves between scenarios and shows a step's shortcut as the binding.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+const settings = vi.hoisted(() => ({ set: vi.fn(async (_patch: unknown) => ({})) }));
+vi.mock("../settings/appSettingsStore", async (importActual) => ({
+  ...(await importActual<typeof import("../settings/appSettingsStore")>()),
+  setAppSettings: settings.set,
+}));
+vi.mock("../settings/settingsWindowHost", () => ({ openSettingsWindow: vi.fn(async () => {}) }));
+
+import { usePreviousSessionReportState } from "../app/DiagnosticReport";
+import i18n from "../i18n";
+import { useAppSettingsStore } from "../settings/appSettingsStore";
+import { GUIDE_SCENARIOS, ONBOARDING_VERSION, TOUR_STEPS } from "./guideContent";
+import { HelpOverlays } from "./HelpOverlays";
+import { closeGuide, closeTour, openGuide, useHelpStore } from "./helpStore";
+
+const seenAs = (v: number | undefined) => act(() => {
+  useAppSettingsStore.setState((s) => {
+    const { onboarding_version: _, ...rest } = s.settings;
+    return { loaded: true, settings: v === undefined ? rest : { ...rest, onboarding_version: v } };
+  });
+});
+
+beforeEach(() => {
+  settings.set.mockClear();
+  usePreviousSessionReportState.setState({ state: "done" });
+  closeTour(); closeGuide();
+});
+afterEach(cleanup);
+
+describe("first-run tour", () => {
+  it("opens once over the startup screen when unseen, and Skip records it", () => {
+    seenAs(undefined);
+    render(<HelpOverlays ready stage="startup" />);
+    expect(screen.getByTestId("onboarding-tour").dataset.step).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("onboarding.skip") }));
+    expect(settings.set).toHaveBeenCalledWith({ onboarding_version: ONBOARDING_VERSION });
+    expect(screen.queryByTestId("onboarding-tour")).toBeNull();
+  });
+
+  it("walks every step forward and back, and Start on the last records it", () => {
+    seenAs(undefined);
+    render(<HelpOverlays ready stage="startup" />);
+    const tour = () => screen.getByTestId("onboarding-tour");
+    for (let n = 1; n < TOUR_STEPS; n++) fireEvent.click(screen.getByRole("button", { name: i18n.t("onboarding.next") }));
+    expect(tour().dataset.step).toBe(String(TOUR_STEPS));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("onboarding.back") }));
+    expect(tour().dataset.step).toBe(String(TOUR_STEPS - 1));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("onboarding.next") }));
+    expect(settings.set).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("onboarding.done") }));
+    expect(settings.set).toHaveBeenCalledWith({ onboarding_version: ONBOARDING_VERSION });
+  });
+
+  it("stays closed once seen", () => {
+    seenAs(ONBOARDING_VERSION);
+    render(<HelpOverlays ready stage="startup" />);
+    expect(useHelpStore.getState().tourOpen).toBe(false);
+  });
+
+  it("waits for the splash and for the previous session's report", () => {
+    seenAs(undefined);
+    usePreviousSessionReportState.setState({ state: "open" });
+    const { rerender } = render(<HelpOverlays ready={false} stage="startup" />);
+    expect(useHelpStore.getState().tourOpen).toBe(false);
+    rerender(<HelpOverlays ready stage="startup" />);
+    expect(useHelpStore.getState().tourOpen).toBe(false);
+    act(() => usePreviousSessionReportState.setState({ state: "done" }));
+    expect(useHelpStore.getState().tourOpen).toBe(true);
+  });
+
+  it("a launch straight into the editor records the tour without showing it", () => {
+    seenAs(undefined);
+    render(<HelpOverlays ready stage="editor" />);
+    expect(useHelpStore.getState().tourOpen).toBe(false);
+    expect(settings.set).toHaveBeenCalledWith({ onboarding_version: ONBOARDING_VERSION });
+  });
+});
+
+describe("guide", () => {
+  it("lists every scenario, switches between them, and shows a step's binding", () => {
+    seenAs(ONBOARDING_VERSION);
+    render(<HelpOverlays ready stage="editor" />);
+    act(() => openGuide());
+    for (const s of GUIDE_SCENARIOS) expect(screen.getByTestId(`guide-tab-${s.id}`)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("guide-tab-export"));
+    expect(screen.getByTestId("guide-tab-export").getAttribute("aria-selected")).toBe("true");
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.textContent).toContain(i18n.t("guide.export.open"));
+    // The export action's default chord, spelled for this platform.
+    expect(panel.querySelector("kbd")?.textContent).toMatch(/E$/);
+  });
+
+  it("has a string for every scenario's title and step in both languages", async () => {
+    for (const lng of ["en-US", "ru-RU"]) {
+      await i18n.changeLanguage(lng);
+      for (const s of GUIDE_SCENARIOS) {
+        expect(i18n.exists(`guide.${s.id}.title`)).toBe(true);
+        for (const step of s.steps) expect(i18n.exists(`guide.${s.id}.${step.key}`), `${lng} guide.${s.id}.${step.key}`).toBe(true);
+      }
+      for (let n = 1; n <= TOUR_STEPS; n++) expect(i18n.exists(`onboarding.step_${n}_body`)).toBe(true);
+      // Shortcuts come from the bindings, never from the text.
+      const texts = [
+        ...GUIDE_SCENARIOS.flatMap((s) => s.steps.map((step) => i18n.t(`guide.${s.id}.${step.key}`))),
+        ...Array.from({ length: TOUR_STEPS }, (_, i) => i18n.t(`onboarding.step_${i + 1}_body`, { directing: "", editing: "", brief: "", search: "", guide: "" })),
+      ];
+      for (const text of texts) expect(text, text).not.toMatch(/⌘|⌥|⇧|\b(Ctrl|Cmd|Alt|Shift|Mod)\+|\bF\d{1,2}\b/);
+    }
+    await i18n.changeLanguage("en-US");
+  });
+});

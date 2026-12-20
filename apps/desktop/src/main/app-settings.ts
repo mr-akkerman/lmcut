@@ -41,6 +41,11 @@ export interface AppSettingsStore {
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi)
 
+/** A tour number (ADR 0179): a whole number in 1..1000, else unseen. */
+function readOnboardingVersion(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 1000 ? v : undefined
+}
+
 export function createAppSettingsStore(deps: PerformanceEnvironment & { cores?: number; diskMiB?: () => number | undefined; fs: AppSettingsFs; path: string; dir: string; onCommitted?: (settings: AppSettings) => void }): AppSettingsStore {
   const baseline = resolvePerformancePolicy(DEFAULT_PERFORMANCE_POLICY, deps.totalMemoryMiB, deps.gpuMemoryMiB)
   const defaults: AppSettings = { ...APP_SETTINGS_DEFAULTS, resource_policy: { ...DEFAULT_RESOURCE_POLICY }, performance_budget: baseline.budgets,
@@ -88,6 +93,7 @@ export function createAppSettingsStore(deps: PerformanceEnvironment & { cores?: 
         ? parsed.auto_install_updates_on_quit : true,
       skipped_update_version: typeof parsed.skipped_update_version === 'string' && parsed.skipped_update_version !== ''
         ? parsed.skipped_update_version : undefined,
+      onboarding_version: readOnboardingVersion(parsed.onboarding_version),
       layout_theme: readLayoutTheme(parsed.layout_theme),
       resource_policy: readResourcePolicy(parsed.resource_policy),
       performance: budgets ? resolvePerformanceBudgets(budgets) : readPerformanceSettings(parsed.performance),
@@ -239,6 +245,11 @@ export function createAppSettingsStore(deps: PerformanceEnvironment & { cores?: 
       if (patch.skipped_update_version !== undefined) {
         if (typeof patch.skipped_update_version !== 'string') throw new Error('Invalid skipped update version')
         current.skipped_update_version = patch.skipped_update_version === '' ? undefined : patch.skipped_update_version
+      }
+      if (patch.onboarding_version !== undefined) {
+        const version = readOnboardingVersion(patch.onboarding_version)
+        if (version === undefined) throw new Error('Invalid onboarding version')
+        current.onboarding_version = version
       }
       if (patch.export_preset_change !== undefined) {
         current.export_presets = changeExportPresets(current.export_presets ?? [], patch.export_preset_change)

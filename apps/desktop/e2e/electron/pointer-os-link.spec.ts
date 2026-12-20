@@ -78,7 +78,7 @@ test('a link into the open project goes to its place; one into an unknown projec
 function launchWithLink(userDataDir: string, url: string, boundMs: number): Promise<string> {
   const sandbox = process.platform === 'linux' ? ['--no-sandbox'] : []
   const child = spawn(ELECTRON, [...sandbox, ...GL_SWITCHES, `--user-data-dir=${userDataDir}`, MAIN, url], {
-    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1' },
+    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: '1', LMCUT_SUPPRESS_TOUR: '1' },
     stdio: 'ignore',
   })
   return new Promise((resolve, reject) => {

@@ -40,6 +40,8 @@ export interface AppSettings {
   /** A release the user chose to skip: no passive notice, automatic download or
    *  install-on-exit for exactly this version. Help → Check for Updates still offers it. */
   skipped_update_version?: string;
+  /** The first-run tour last finished or skipped (ADR 0179); absent = never. */
+  onboarding_version?: number;
   /** One app-wide typography and dialog sizing preset; absent in old files. */
   layout_theme?: LayoutTheme;
   resource_policy?: import('./resource-policy').ResourcePolicy;
@@ -154,6 +156,8 @@ export interface AppSettingsPatch {
   auto_install_updates_on_quit?: boolean;
   /** Empty string un-skips. */
   skipped_update_version?: string;
+  /** The tour just finished or skipped (ADR 0179). */
+  onboarding_version?: number;
   layout_theme?: LayoutTheme;
   resource_policy?: import('./resource-policy').ResourcePolicyPatch | null;
   /** Merge individual budgets; null restores all performance defaults. */
