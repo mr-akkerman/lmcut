@@ -5,7 +5,7 @@
 import { test, expect } from '@playwright/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { launchApp, openInspectorTab, tmpDir, waitForHook } from './helpers/driver'
+import { invokeCmd, launchApp, openInspectorTab, tmpDir, waitForHook } from './helpers/driver'
 
 type Rgb = [number, number, number]
 
@@ -103,6 +103,13 @@ test('an effect mask limits the effect to its box, keyframes move it, and canvas
       const r = await call('get_param_track', { layer_id: layer, param_key: `effects[${effect}].mask.x` })
       return JSON.stringify(r)
     }, { timeout: 20_000, message: 'the drag moved the mask' }).not.toMatch(/"value":0\.1[,}]/)
+    // The whole drag is one history entry: one undo puts the mask back where
+    // update_effect left it.
+    await invokeCmd(page, 'project_undo', {})
+    await expect.poll(async () => {
+      const r = await call('get_param_track', { layer_id: layer, param_key: `effects[${effect}].mask.x` })
+      return JSON.stringify(r)
+    }, { timeout: 20_000, message: 'one undo reverts the whole drag' }).toMatch(/"value":0\.1[,}]/)
     await page.keyboard.press('Escape')
     await expect(overlay).toHaveCount(0)
   } finally {

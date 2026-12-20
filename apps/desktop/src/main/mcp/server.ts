@@ -1,6 +1,6 @@
 import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, cannotDrawAs, unknownExportArguments } from "./exportTools";
 import { matchLook, MatchLookRefusal, type MatchLookArgs } from '../luts/matchLook'
-import { stillDimensions } from './stillHeader'
+import { jpegOrientation, orientRgba, stillDimensions } from './stillHeader'
 import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { describeFault } from "./faultText";
 import { beatSamples } from "./frameSamples";
@@ -1462,7 +1462,9 @@ const decodeJpeg: JpegDecoder = async (input) => {
     const a = bgra[i + 3]!, k = a > 0 && a < 255 ? 255 / a : 1
     data[i] = Math.min(255, Math.round(bgra[i + 2]! * k)); data[i + 1] = Math.min(255, Math.round(bgra[i + 1]! * k)); data[i + 2] = Math.min(255, Math.round(bgra[i]! * k)); data[i + 3] = a
   }
-  return { width, height, data }
+  // The decoder leaves a JPEG as stored; a phone's portrait still is turned
+  // upright here, as ffmpeg and the renderer show it.
+  return orientRgba({ width, height, data }, jpegOrientation(bytes))
 }
 
 /** One source frame of a pooled Video or Image item, decoded, from the

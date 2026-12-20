@@ -39,3 +39,69 @@ export function stillDimensions(b: Uint8Array): { width: number; height: number 
   }
   return null
 }
+
+/** The EXIF orientation (1–8) a JPEG declares in its APP1 segment, or 1 when
+ *  it declares none. Electron's image decoder ignores the tag, so a portrait
+ *  phone photo decodes lying on its side unless the pixels are turned. */
+export function jpegOrientation(b: Uint8Array): number {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return 1
+  const u16 = (i: number, le: boolean) => (le ? b[i]! | (b[i + 1]! << 8) : (b[i]! << 8) | b[i + 1]!)
+  const u32 = (i: number, le: boolean) => (le ? (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16)) + b[i + 3]! * 0x1000000 : b[i]! * 0x1000000 + ((b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!))
+  let i = 2
+  while (i + 4 <= b.length) {
+    if (b[i] !== 0xff) return 1
+    const m = b[i + 1]!
+    if (m === 0xff) { i++; continue }
+    if (m === 0xd9 || m === 0xda) return 1
+    const len = u16(i + 2, false)
+    if (len < 2 || i + 2 + len > b.length) return 1
+    // APP1 "Exif\0\0", then a TIFF header and its first IFD.
+    if (m === 0xe1 && len >= 16 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66 && b[i + 8] === 0 && b[i + 9] === 0) {
+      const t = i + 10, end = i + 2 + len
+      const le = b[t] === 0x49 && b[t + 1] === 0x49
+      if (!le && !(b[t] === 0x4d && b[t + 1] === 0x4d)) return 1
+      const ifd = t + u32(t + 4, le)
+      if (ifd + 2 > end) return 1
+      const n = u16(ifd, le)
+      for (let k = 0; k < n; k++) {
+        const e = ifd + 2 + k * 12
+        if (e + 12 > end) return 1
+        if (u16(e, le) === 0x0112) {
+          const v = u16(e + 8, le)
+          return v >= 1 && v <= 8 ? v : 1
+        }
+      }
+      return 1
+    }
+    i += 2 + len
+  }
+  return 1
+}
+
+/** RGBA pixels turned upright for an EXIF orientation: 2–4 mirror or turn
+ *  half way, 5–8 swap width and height. */
+export function orientRgba(img: { width: number; height: number; data: Uint8Array }, orientation: number): { width: number; height: number; data: Uint8Array } {
+  if (orientation < 2 || orientation > 8) return img
+  const { width: w, height: h, data } = img
+  const swap = orientation >= 5
+  const W = swap ? h : w, H = swap ? w : h
+  const out = new Uint8Array(data.length)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      // The source pixel each upright pixel comes from (EXIF 2.32, 4.6.4).
+      let sx: number, sy: number
+      switch (orientation) {
+        case 2: sx = w - 1 - x; sy = y; break
+        case 3: sx = w - 1 - x; sy = h - 1 - y; break
+        case 4: sx = x; sy = h - 1 - y; break
+        case 5: sx = y; sy = x; break
+        case 6: sx = y; sy = h - 1 - x; break
+        case 7: sx = w - 1 - y; sy = h - 1 - x; break
+        default: sx = w - 1 - y; sy = x; break
+      }
+      const s = (sy * w + sx) * 4, d = (y * W + x) * 4
+      out[d] = data[s]!; out[d + 1] = data[s + 1]!; out[d + 2] = data[s + 2]!; out[d + 3] = data[s + 3]!
+    }
+  }
+  return { width: W, height: H, data: out }
+}

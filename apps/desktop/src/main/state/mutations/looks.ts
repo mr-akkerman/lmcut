@@ -1,13 +1,22 @@
 // A project's looks (ADR 0177): save, delete, and apply one as effects on
 // layers. Templates are checked by the caller (`main/filters/lookDefinition.ts`)
 // against the project before a recipe runs.
-import type { Effect, EffectTemplate, Look, Project, Uuid } from '../model'
+import type { Animated, Effect, EffectTemplate, Look, Project, Uuid } from '../model'
+import { quantizeEffectTrack } from '../quantize'
 import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
 import { checkLayerEditable } from './helpers'
 
+/** Stores a copy of `look`, its template params and static mask fields
+ *  quantized as an effect's are: a look applied later writes them to a layer
+ *  unchanged, so they hold the precision a layer's own params do. */
 export function applySaveLook(d: Project, id: string, look: Look): void {
-  d.looks[id] = JSON.parse(JSON.stringify(look)) as Look
+  const copy = JSON.parse(JSON.stringify(look)) as Look
+  for (const t of copy.effects) {
+    for (const track of Object.values(t.params)) quantizeEffectTrack(track)
+    if (t.mask) for (const track of Object.values(t.mask)) if (typeof track === 'object' && track !== null && 'mode' in track) quantizeEffectTrack(track as Animated<number>)
+  }
+  d.looks[id] = copy
 }
 
 export function applyDeleteLook(d: Project, id: string): void {

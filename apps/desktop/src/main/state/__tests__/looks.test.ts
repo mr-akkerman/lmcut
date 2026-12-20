@@ -55,6 +55,17 @@ describe('looks', () => {
     expect(call(actor, 'delete_look', { look_id: 'builtin.noir' }).ok).toBe(false)
   })
 
+  it('save_look stores template params at the precision an effect on a layer holds', () => {
+    const { actor } = mk()
+    const precise = 20.123456789
+    const rec = json(call(actor, 'save_look', { name: 'Warm', meta, effects: [{ kind: 'white_balance', params: { temperature: precise } }] })) as { look_id: string }
+    const stored = actor.snapshot().looks[rec.look_id]!.effects[0]!.params.temperature!
+    expect(stored.mode).toBe('Static')
+    const v = (stored as { value: number }).value
+    expect(v).not.toBe(precise)
+    expect(v).toBeCloseTo(precise, 3)
+  })
+
   it('save_look refuses an out-of-range param, an audio kind and a layer with no effects, writing nothing', () => {
     const { actor, layer } = mk()
     expect(call(actor, 'save_look', { name: 'x', meta, effects: [{ kind: 'fade', params: { amount: 500 } }] }).ok).toBe(false)

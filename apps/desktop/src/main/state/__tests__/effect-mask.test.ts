@@ -79,6 +79,24 @@ describe('effect mask', () => {
     expect(read.ok).toBe(true)
   })
 
+  it('moves mask keys with the content on an in trim and scales them on a retime', () => {
+    const { actor, layer } = mk()
+    const id = (JSON.parse(textOf(call(actor, 'add_effect', { layer_id: layer, kind: 'blur', mask: { shape: 'rect' } }))) as { effect_id: string }).effect_id
+    const key = `effects[${id}].mask.x`
+    expect(call(actor, 'set_keyframe', { layer_id: layer, param_key: key, t_us: 200_000, value: 0.1 }).ok).toBe(true)
+    expect(call(actor, 'set_keyframe', { layer_id: layer, param_key: key, t_us: 600_000, value: 0.6 }).ok).toBe(true)
+    const times = () => (effectOf(actor, layer, id).mask!.x.value as Array<{ t_us: number }>).map((k) => k.t_us)
+    const start = locateLayer(actor.snapshot(), layer)!.layer.t_start_us
+    const trimmed = call(actor, 'trim_layer', { layer_id: layer, edge: 'in', t_edge_us: start + 100_000 })
+    expect(trimmed.ok, errorOf(trimmed)).toBe(true)
+    // Keys are layer-relative and glued to content: the in edge moved 0.1 s on.
+    expect(times()).toEqual([100_000, 500_000])
+    const retimed = call(actor, 'retime_layers', { layer_ids: [layer], target: { kind: 'Rate', value: { num: 1, den: 2 } } })
+    expect(retimed.ok, errorOf(retimed)).toBe(true)
+    // Half speed: the content, and every key on it, takes twice as long.
+    expect(times()).toEqual([200_000, 1_000_000])
+  })
+
   it('refuses a null mask on add_effect and an empty one anywhere', () => {
     const { actor, layer } = mk()
     expect(call(actor, 'add_effect', { layer_id: layer, kind: 'blur', mask: null }).ok).toBe(false)
