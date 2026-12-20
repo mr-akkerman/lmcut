@@ -14,9 +14,11 @@ import type { ActionId } from "../shortcuts/defs";
 import { TOUR_STEPS } from "./guideContent";
 import { closeTour, openGuide } from "./helpStore";
 
+/** " (⌘1)" after the word it belongs to, or nothing for an unbound action,
+ *  so the sentence reads whole either way. */
 function useChord(id: ActionId): string {
   const binding = useEffectiveBindings(id);
-  return binding ? resolveAccelerator(binding) : "";
+  return binding ? ` (${resolveAccelerator(binding)})` : "";
 }
 
 export function OnboardingTour() {

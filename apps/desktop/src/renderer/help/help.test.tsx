@@ -127,6 +127,34 @@ describe("guide", () => {
     expect(play?.querySelector("kbd")).toBeNull();
   });
 
+  it("moves between scenarios with the arrow keys, Home and End", () => {
+    seenAs(ONBOARDING_VERSION);
+    render(<HelpOverlays ready stage="editor" />);
+    act(() => openGuide());
+    const list = screen.getByRole("tablist");
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    expect(useHelpStore.getState().guide).toBe(GUIDE_SCENARIOS[1]!.id);
+    expect(document.activeElement?.getAttribute("data-testid")).toBe(`guide-tab-${GUIDE_SCENARIOS[1]!.id}`);
+    fireEvent.keyDown(list, { key: "End" });
+    expect(useHelpStore.getState().guide).toBe(GUIDE_SCENARIOS.at(-1)!.id);
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    expect(useHelpStore.getState().guide).toBe(GUIDE_SCENARIOS.at(-1)!.id);
+    fireEvent.keyDown(list, { key: "Home" });
+    expect(useHelpStore.getState().guide).toBe(GUIDE_SCENARIOS[0]!.id);
+  });
+
+  it("reads whole when a quoted action is unbound", async () => {
+    keys.map = { goToScreening: [] };
+    seenAs(ONBOARDING_VERSION);
+    render(<HelpOverlays ready stage="startup" />);
+    act(() => openTour());
+    await act(async () => { await Promise.resolve(); });
+    for (let n = 1; n < 3; n++) fireEvent.click(screen.getByRole("button", { name: i18n.t("onboarding.next") }));
+    const body = screen.getByTestId("onboarding-tour").textContent ?? "";
+    expect(body).not.toMatch(/\(\s*\)/);
+    expect(body).toMatch(/Editing \(/);
+  });
+
   it("has a string for every scenario's title and step in both languages", async () => {
     for (const lng of ["en-US", "ru-RU"]) {
       await i18n.changeLanguage(lng);

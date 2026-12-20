@@ -562,16 +562,16 @@ const enUS = {
       "Start or open a project from this screen. It is a folder on your disk: media, edits and history stay in it, and nothing leaves your machine unless you choose a cloud provider.",
     step_3_title: "Two modes",
     step_3_body:
-      "Directing ({{directing}}) is for watching the film and saying what you want. Editing ({{editing}}) is a full timeline for cutting by hand. Anything the agent does, you can do yourself.",
+      "Directing{{directing}} is for watching the film and saying what you want. Editing{{editing}} is a full timeline for cutting by hand. Anything the agent does, you can do yourself.",
     step_4_title: "Briefs and review",
     step_4_body:
-      "In Directing, press {{brief}} to pin a brief to the frame, or drag a range, and say in plain words what should change. The agent answers on the card; Approve keeps its change, Revert undoes it in one step.",
+      "In Directing, pin a brief to the frame{{brief}}, or drag a range, and say in plain words what should change. The agent answers on the card; Approve keeps its change, Revert undoes it in one step.",
     step_5_title: "Connect your agent",
     step_5_body:
       "Settings → Agent connects your MCP client in one step. The agent works on the open project, and each edit it makes is a step in your undo history.",
     step_6_title: "Help is one key away",
     step_6_body:
-      "{{search}} finds any command, clip or caption. The guide ({{guide}}, or Guide in the sidebar) walks through the main tasks. Help → Show the Tour brings this back.",
+      "Search{{search}} finds any command, clip or caption. The guide{{guide}}, also Guide on the start screen, walks through the main tasks. Help → Show the Tour brings this back.",
     open_agent_settings: "Open agent settings",
     open_guide: "Open the guide",
     count: "{{step}} of {{total}}",
