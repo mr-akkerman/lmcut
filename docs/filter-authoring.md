@@ -82,6 +82,14 @@ refusal names the line and column.
 Cost is per pixel: every `src()` is a texture read. A loop of 8 reads is fine;
 a loop of 200 makes playback stutter on a laptop.
 
+Cost also adds up along a layer's chain. A layer holds at most 8 heavy
+built-ins (blur, lens_blur, tilt_shift, glow, halation); nothing else is
+capped, since what plays smoothly depends on the user's GPU. Keep a chain as
+short as the look allows, and prefer one filter that does three things to
+three filters stacked: a long chain of costly effects (keying, watercolor,
+custom filters with many reads, masked effects) may play fine on a desktop GPU
+and stutter on a laptop.
+
 ## Workflow
 
 1. Read `effects://catalog` for the contract and the built-in shader sources.

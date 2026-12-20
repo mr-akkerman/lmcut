@@ -95,14 +95,18 @@ test('an effect mask limits the effect to its box, keyframes move it, and canvas
     const outline = await overlay.locator('[data-mask-outline]').boundingBox()
     expect(outline).not.toBeNull()
     const cx = outline!.x + outline!.width / 2, cy = outline!.y + outline!.height / 2
+    const yTrack = async () => JSON.stringify(await call('get_param_track', { layer_id: layer, param_key: `effects[${effect}].mask.y` }))
+    const yBefore = await yTrack()
+    // Diagonal, so the drag carries both axes of the canvas into the mask.
     await page.mouse.move(cx, cy)
     await page.mouse.down()
-    await page.mouse.move(cx + outline!.width, cy, { steps: 6 })
+    await page.mouse.move(cx + outline!.width, cy + outline!.height / 2, { steps: 6 })
     await page.mouse.up()
     await expect.poll(async () => {
       const r = await call('get_param_track', { layer_id: layer, param_key: `effects[${effect}].mask.x` })
       return JSON.stringify(r)
     }, { timeout: 20_000, message: 'the drag moved the mask' }).not.toMatch(/"value":0\.1[,}]/)
+    await expect.poll(yTrack, { timeout: 20_000, message: 'the drag moved the mask down too' }).not.toBe(yBefore)
     // The whole drag is one history entry: one undo puts the mask back where
     // update_effect left it.
     await invokeCmd(page, 'project_undo', {})
@@ -110,6 +114,7 @@ test('an effect mask limits the effect to its box, keyframes move it, and canvas
       const r = await call('get_param_track', { layer_id: layer, param_key: `effects[${effect}].mask.x` })
       return JSON.stringify(r)
     }, { timeout: 20_000, message: 'one undo reverts the whole drag' }).toMatch(/"value":0\.1[,}]/)
+    await expect.poll(yTrack, { timeout: 20_000, message: 'the same undo puts y back' }).toBe(yBefore)
     await page.keyboard.press('Escape')
     await expect(overlay).toHaveCount(0)
   } finally {
