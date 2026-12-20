@@ -4,7 +4,9 @@
 // `params[paramKey]` is that param's `AnimTrack`.
 import type { AnimTrack, LayerSummary, Rgba } from "../ipc";
 
-export type KfWidget = "slider" | "number" | "readout";
+/// `switch` is an on/off pill for a 0/1 param (a project filter's `toggle`):
+/// it reads anything from 0.5 up as on, which an animated toggle passes through.
+export type KfWidget = "slider" | "number" | "readout" | "switch";
 
 interface ParamDescriptorBase {
   /// Wire key understood by `updateLayerParamTrack` and main's lenses.

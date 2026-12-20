@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FilterLibrary } from '../filters/library'
 import { harness, call, ok } from '../luts/lutTestHarness'
 import type { TsActorHost } from '../state/ts-actor-host'
@@ -68,6 +68,32 @@ describe('filters_ui', () => {
     const f = ok(call(actor, 'create_filter', { name: 'Gain', source_wgsl: source, params: { amount: { kind: 'number', default: 1, range: [0, 2] } }, meta }))
     await expect(runFiltersUiTool(host, { tool: 'filter_source', args: { filter_id: f.filter_id } })).resolves.toEqual({ filter_id: f.filter_id, name: 'Gain', source_wgsl: source })
     await expect(runFiltersUiTool(host, { tool: 'filter_source', args: { filter_id: 'nope' } })).rejects.toThrow(/unknown filter/)
+  })
+
+  it('draws a library thumbnail on save from the panel, with the filter on the given clip, and serves it', async () => {
+    const { host, actor } = setup()
+    const layer = colorLayer(actor)
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9])
+    const renderStills = vi.fn(async (req: { times_us: number[] }) => ({ frames: [{ t_us: req.times_us[0]!, jpeg }] }))
+    Object.assign(host, { hybridDeps: { actor, workspaceDir: () => null }, exportJobs: { assertWritable() {}, renderStills } })
+    const f = ok(call(actor, 'create_filter', { name: 'Gain', source_wgsl: source, params: { amount: { kind: 'number', default: 1, range: [0, 2] } }, meta }))
+    const saved = await runFiltersUiTool(host, { tool: 'save_to_library', args: { filter_id: f.filter_id, thumbnail_at: { t_us: 500_000, layer_id: layer } } }) as { entry_id: string; thumbnail: boolean }
+    expect(saved.thumbnail).toBe(true)
+    // The clip does not use the filter: it is drawn on it as a draft.
+    expect(renderStills).toHaveBeenCalledWith(expect.objectContaining({ times_us: [500_000], sheet: false, draft_filter: expect.objectContaining({ filter_id: f.filter_id, layer_id: layer }) }))
+    const thumb = await runFiltersUiTool(host, { tool: 'library_thumbnail', args: { entry_id: saved.entry_id } }) as { data_url: string | null }
+    expect(thumb.data_url).toBe(`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`)
+  })
+
+  it('keeps an entry whose thumbnail could not be drawn, without one', async () => {
+    const { host, actor } = setup()
+    Object.assign(host, { hybridDeps: { actor, workspaceDir: () => null }, exportJobs: { assertWritable() {}, renderStills: vi.fn().mockRejectedValue(new Error('an export is running')) } })
+    const f = ok(call(actor, 'create_filter', { name: 'Gain', source_wgsl: source, params: { amount: { kind: 'number', default: 1, range: [0, 2] } }, meta }))
+    const saved = await runFiltersUiTool(host, { tool: 'save_to_library', args: { filter_id: f.filter_id, thumbnail_at: { t_us: 0 } } }) as { entry_id: string; thumbnail: boolean }
+    expect(saved.thumbnail).toBe(false)
+    const listed = await runFiltersUiTool(host, { tool: 'list_library' }) as { entries: Array<{ entry_id: string; thumbnail: boolean }> }
+    expect(listed.entries).toEqual([expect.objectContaining({ entry_id: saved.entry_id, thumbnail: false })])
+    await expect(runFiltersUiTool(host, { tool: 'library_thumbnail', args: { entry_id: saved.entry_id } })).resolves.toEqual({ data_url: null })
   })
 
   it('lists the library with no project open, and refuses project tools then', async () => {

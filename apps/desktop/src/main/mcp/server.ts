@@ -1168,7 +1168,7 @@ function libraryHost(tsHost: TsActorHost, by: Actor): LibraryToolHost {
 /** The tools the Filters panel runs (`filters_ui`): the look and library
  *  tools and `add_effect` (a LUT with its table in one step), recorded as the
  *  user, and a filter's source for the read-only view. */
-const FILTERS_UI_TOOLS = new Set(['add_effect', 'list_looks', 'save_look', 'apply_look', 'delete_look', 'list_library', 'save_to_library', 'use_from_library', 'delete_from_library', 'filter_source'])
+const FILTERS_UI_TOOLS = new Set(['add_effect', 'list_looks', 'save_look', 'apply_look', 'delete_look', 'list_library', 'save_to_library', 'use_from_library', 'delete_from_library', 'filter_source', 'library_thumbnail'])
 const FILTERS_UI_WRITES = new Set(['add_effect', 'save_look', 'apply_look', 'delete_look', 'use_from_library'])
 
 /** The Filters panel's `filters_ui { tool, args }`: the tool's record, or a
@@ -1177,7 +1177,7 @@ export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unkn
   const tool = typeof input.tool === 'string' ? input.tool : ''
   if (!FILTERS_UI_TOOLS.has(tool)) throw new Error(`filters_ui: unknown tool '${tool}'`)
   const args = (typeof input.args === 'object' && input.args !== null && !Array.isArray(input.args) ? input.args : {}) as Record<string, unknown>
-  const libraryOnly = tool === 'list_library' || tool === 'delete_from_library'
+  const libraryOnly = tool === 'list_library' || tool === 'delete_from_library' || tool === 'library_thumbnail'
   if (!libraryOnly && noProjectOpen(tsHost)) throw new Error(NO_PROJECT_OPEN_MESSAGE)
   // A project being opened, switched or closed still answers openedProject()
   // with the old one: a write now would land in the project on its way out.
@@ -1189,13 +1189,64 @@ export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unkn
     if (!f) throw new Error(`unknown filter '${id}'`)
     return { filter_id: id, name: f.name, source_wgsl: f.source_wgsl }
   }
+  if (tool === 'library_thumbnail') {
+    const jpeg = tsHost.filterLibrary ? await tsHost.filterLibrary.readThumbnail(typeof args.entry_id === 'string' ? args.entry_id : '').catch(() => null) : null
+    return { data_url: jpeg ? `data:image/jpeg;base64,${jpeg.toString('base64')}` : null }
+  }
+  // The panel's own `thumbnail_at`, not a tool argument: where the entry's
+  // thumbnail is drawn once it is saved.
+  const thumbAt = tool === 'save_to_library' ? args.thumbnail_at : undefined
+  if (tool === 'save_to_library') delete args.thumbnail_at
   const user: Actor = { kind: 'User' }
   const out = LIBRARY_TOOLS.has(tool)
     ? await runLibraryTool(tool, args, libraryHost(tsHost, user))
     : (() => { const r = tsHost.actor.mcpCallAsUser(tool, JSON.stringify(args)); return r.ok ? r.result : toolErrorResult(r.error) })()
   const res = out as { isError?: boolean; structuredContent?: unknown; content?: Array<{ type: string; text?: string }> }
   if (res.isError) throw new Error(res.content?.find((c) => c.type === 'text')?.text ?? `${tool} was refused`)
+  const record = res.structuredContent as { entry_id?: unknown; thumbnail?: boolean } | undefined
+  if (thumbAt !== undefined && record && typeof record.entry_id === 'string') {
+    const filterId = typeof args.filter_id === 'string' ? args.filter_id : null
+    if (await writeLibraryThumbnail(tsHost, record.entry_id, thumbAt, filterId)) record.thumbnail = true
+  }
   return res.structuredContent ?? null
+}
+
+const LIBRARY_THUMB_WIDTH = 320
+
+/** A library entry's `thumb.jpg` (ADR 0177): the frame at `at.t_us` as export
+ *  draws it. With a filter and a visual `at.layer_id`, the filter is drawn on
+ *  that layer the way `preview_filter` draws a draft, so the thumbnail shows
+ *  what it does even where the clip does not use it yet. A thumbnail is extra:
+ *  any failure leaves the entry without one and answers false. */
+async function writeLibraryThumbnail(tsHost: TsActorHost, entryId: string, at: unknown, filterId: string | null): Promise<boolean> {
+  const jobs = tsHost.exportJobs
+  const library = tsHost.filterLibrary
+  if (!jobs || !library || typeof at !== 'object' || at === null) return false
+  const { t_us: t, layer_id: layerId } = at as { t_us?: unknown; layer_id?: unknown }
+  if (typeof t !== 'number' || !Number.isFinite(t) || t < 0) return false
+  try {
+    const snap = tsHost.actor.snapshot()
+    let draft: import('../../renderer/render/exportFilters').DraftFilter | undefined
+    const f = filterId !== null && Object.hasOwn(snap.filters, filterId) ? snap.filters[filterId]! : null
+    const hit = f && typeof layerId === 'string' ? locateLayer(snap, layerId) : null
+    if (f && hit && hit.layer.params.kind !== 'Audio') {
+      const compiled = await sharedFilterCompiler().compile(f.source_wgsl, filterParamDecls(f.params))
+      if (!compiled.ok) return false
+      const own = hit.layer.effects.filter((e) => e.kind === `custom.${filterId}`)
+      draft = {
+        filter_id: filterId!, name: f.name, params: f.params,
+        compiled: { key: filterVersionKey(f.source_wgsl, f.params), wgsl: compiled.wgsl, glsl: compiled.glsl },
+        layer_id: hit.layer.id, effect_id: (own.find((e) => e.enabled) ?? own[0])?.id ?? DRAFT_EFFECT_ID,
+      }
+    }
+    const r = await jobs.renderStills({ times_us: [t], width: LIBRARY_THUMB_WIDTH, sheet: false, ...(draft ? { draft_filter: draft } : {}) })
+    const jpeg = r.frames[0]?.jpeg
+    if (!jpeg) return false
+    await library.writeThumbnail(entryId, jpeg)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** The refusal for a filter source that does not compile, with each error's

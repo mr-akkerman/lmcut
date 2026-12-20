@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Menu } from "@base-ui/react/menu";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, X } from "lucide-react";
 
 import { AppIcon } from "@/components/AppIcon";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import { refusalText } from "../errors/tryMutate";
 import { filtersUi, type LibraryRecord, type LookRecord } from "../ipc";
 import { EFFECT_CATEGORY_ORDER, effectI18nBase, listEffects } from "../render/effects/effectRegistry";
 import { useProjectStore } from "../state/projectStore";
+import { playheadTimeUs } from "../state/playheadStore";
 import { BUILTIN_LOOK_PREFIX } from "../../shared/filters/builtinLooks";
 import { CUSTOM_KIND_PREFIX } from "../../shared/filters/contract";
 import { FilterSourceDialog } from "../properties/FilterSourceDialog";
@@ -38,6 +39,8 @@ interface Row {
   lines?: string[];
   badge?: string | undefined;
   tags?: string[] | undefined;
+  /** A library entry with a `thumb.jpg`: its id, to show it. */
+  thumbnailEntryId?: string | undefined;
   /** What a click applies and a drag carries; absent for a library entry,
    *  which joins the project before it can be applied. */
   payload?: FilterDragPayload;
@@ -59,6 +62,9 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
   const panelId = `${idBase}-panel`;
   const [tab, setTab] = useState<FiltersTab>("builtin");
   const [query, setQuery] = useState("");
+  // One tag picked on a row: only rows carrying it show, until it is cleared
+  // or the tab changes.
+  const [tag, setTag] = useState<string | null>(null);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
   const [looks, setLooks] = useState<LookRecord[]>([]);
   const [library, setLibrary] = useState<LibraryRecord[]>([]);
@@ -110,6 +116,10 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
     fn().then(() => { ok(label); after?.(); }, fail).finally(() => inFlight.current.delete(label));
   };
 
+  // Where a saved library entry's thumbnail is drawn: the frame under the
+  // playhead, with a saved filter on the selected clip.
+  const thumbnailAt = () => ({ t_us: playheadTimeUs(), ...(selected && selected.params.kind !== "Audio" ? { layer_id: selected.id } : {}) });
+
   const apply = (p: FilterDragPayload) => {
     if (!selected) { setStatus({ text: t("filters_panel.no_selection"), error: true }); return; }
     if (selected.params.kind === "Audio") { setStatus({ text: t("filters_panel.audio_selected"), error: true }); return; }
@@ -142,13 +152,14 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
           badge: f.category ? t(`effects.category.${f.category}`, { defaultValue: f.category }) : undefined,
           payload: { type: "effect", kind: CUSTOM_KIND_PREFIX + id, name: f.name },
           actions: [
-            { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${id}`, run: () => run(t("filters_panel.saved_to_library", { name: f.name }), () => filtersUi("save_to_library", { filter_id: id })) },
+            { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${id}`, run: () => run(t("filters_panel.saved_to_library", { name: f.name }), () => filtersUi("save_to_library", { filter_id: id, thumbnail_at: thumbnailAt() })) },
             { label: t("filters_panel.view_source"), testId: `filters-source-${id}`, run: () => setSource({ id, name: f.name }) },
           ],
         })) }];
       case "library":
         return [{ rows: library.map((e): Row => ({
           id: e.entry_id, name: e.name, summary: e.meta.summary, tags: e.meta.tags,
+          thumbnailEntryId: e.thumbnail ? e.entry_id : undefined,
           badge: e.type === "look" ? t("filters_panel.look_badge") : t("filters_panel.filter_badge"),
           lines: [
             ...(e.meta.use_for.length ? [t("filters_panel.use_for", { list: e.meta.use_for.join(", ") })] : []),
@@ -169,7 +180,7 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
             lines: l.meta.use_for.length ? [t("filters_panel.use_for", { list: l.meta.use_for.join(", ") })] : [],
             payload: { type: "look", lookId: l.look_id, name },
             ...(builtin ? {} : { actions: [
-              { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${l.look_id}`, run: () => run(t("filters_panel.saved_to_library", { name }), () => filtersUi("save_to_library", { look_id: l.look_id })) },
+              { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${l.look_id}`, run: () => run(t("filters_panel.saved_to_library", { name }), () => filtersUi("save_to_library", { look_id: l.look_id, thumbnail_at: thumbnailAt() })) },
               { label: t("filters_panel.delete_look"), testId: `filters-delete-look-${l.look_id}`, run: () => run(t("filters_panel.deleted_look", { name }), () => filtersUi("delete_look", { look_id: l.look_id }), refreshLooks) },
             ] }),
           };
@@ -182,7 +193,9 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
     // `run`, `refreshLibrary` and `refreshLooks` only close over setters.
   }, [tab, t, summary, library, looks, mediaById]);
 
-  const shown = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => matches(r, query)) })).filter((g) => g.rows.length > 0);
+  const shown = groups
+    .map((g) => ({ ...g, rows: g.rows.filter((r) => matches(r, query) && (tag === null || (r.tags ?? []).includes(tag))) }))
+    .filter((g) => g.rows.length > 0);
   const total = groups.reduce((n, g) => n + g.rows.length, 0);
   const empty =
     total > 0 ? t("filters_panel.no_results")
@@ -195,9 +208,17 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
   return (
     <div className="filters-panel-shell" data-testid="filters-panel">
       <div className="library-filter-bar filters-panel-bar">
-        <PillTabs size="compact" idPrefix={tabsId} panelId={panelId} value={tab} onValueChange={(v) => { setTab(v); setStatus(null); }} ariaLabel={t("filters_panel.tabs_label")} tabs={tabs} />
+        <PillTabs size="compact" idPrefix={tabsId} panelId={panelId} value={tab} onValueChange={(v) => { setTab(v); setStatus(null); setTag(null); }} ariaLabel={t("filters_panel.tabs_label")} tabs={tabs} />
         <AppInput type="search" clearable value={query} onValueChange={setQuery} placeholder={t("filters_panel.search")} ariaLabel={t("filters_panel.search")} data-testid="filters-search" />
       </div>
+      {tag !== null && (
+        <div className="filters-panel-tag-filter">
+          <span>{t("filters_panel.tag_filter", { tag })}</span>
+          <button type="button" className="filters-row-more" aria-label={t("filters_panel.tag_filter_clear", { tag })} data-testid="filters-tag-clear" onClick={() => setTag(null)}>
+            <AppIcon icon={X} size="caption" aria-hidden />
+          </button>
+        </div>
+      )}
       <div className="filters-panel" id={panelId} role="tabpanel" aria-labelledby={pillTabId(tabsId, tab)}>
         {tab === "looks" && (
           <Button variant="outline" size="sm" disabled={!canSaveLook} onClick={() => setSaveLookOpen(true)} data-testid="filters-save-look">
@@ -207,7 +228,7 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
         {shown.length === 0 ? <p className="filters-panel-empty">{empty}</p> : shown.map((g, gi) => (
           <section key={g.title ?? gi} className="filters-group" aria-label={g.title}>
             {g.title && <h3 className="filters-group-title">{g.title}</h3>}
-            {g.rows.map((row) => <FilterRow key={row.id} row={row} onApply={apply} />)}
+            {g.rows.map((row) => <FilterRow key={row.id} row={row} activeTag={tag} onApply={apply} onTag={(next) => setTag((cur) => (cur === next ? null : next))} />)}
           </section>
         ))}
       </div>
@@ -228,18 +249,37 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
   );
 }
 
-function FilterRow({ row, onApply }: { row: Row; onApply: (p: FilterDragPayload) => void }) {
+function FilterRow({ row, activeTag, onApply, onTag }: { row: Row; activeTag: string | null; onApply: (p: FilterDragPayload) => void; onTag: (tag: string) => void }) {
   const { t } = useTranslation();
   const body: ReactNode = (
     <>
+      {row.thumbnailEntryId && <LibraryThumbnail entryId={row.thumbnailEntryId} />}
       <span className="filters-row-head">
         <span className="filters-row-name">{row.name}</span>
         {row.badge && <span className="filters-row-badge">{row.badge}</span>}
       </span>
       {row.summary && <span className="filters-row-summary">{row.summary}</span>}
       {row.lines?.map((line) => <span key={line} className="filters-row-line">{line}</span>)}
-      {row.tags && row.tags.length > 0 && <span className="filters-row-tags">{row.tags.map((tag, i) => <span key={`${i}-${tag}`} className="filters-row-tag">{tag}</span>)}</span>}
     </>
+  );
+  // Tags are buttons of their own, beside the row's main button rather than
+  // inside it: a click on one filters the list by that tag.
+  const tags = row.tags && row.tags.length > 0 && (
+    <span className="filters-row-tags">
+      {row.tags.map((tag, i) => (
+        <button
+          key={`${i}-${tag}`}
+          type="button"
+          className="filters-row-tag"
+          aria-pressed={activeTag === tag}
+          title={t("filters_panel.tag_filter_hint", { tag })}
+          data-testid={`filters-tag-${row.id}-${i}`}
+          onClick={() => onTag(tag)}
+        >
+          {tag}
+        </button>
+      ))}
+    </span>
   );
   return (
     <div className="filters-row" data-testid={`filters-row-${row.id}`}>
@@ -279,8 +319,29 @@ function FilterRow({ row, onApply }: { row: Row; onApply: (p: FilterDragPayload)
           </Menu.Portal>
         </Menu.Root>
       )}
+      {tags}
     </div>
   );
+}
+
+/// The library entry's `thumb.jpg`, read once per entry while the panel
+/// lives: a thumbnail is written only with its entry, so it never changes.
+const thumbnailCache = new Map<string, Promise<string | null>>();
+
+function LibraryThumbnail({ entryId }: { entryId: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let read = thumbnailCache.get(entryId);
+    if (!read) {
+      read = filtersUi<{ data_url: string | null }>("library_thumbnail", { entry_id: entryId }).then((r) => r.data_url, () => null);
+      thumbnailCache.set(entryId, read);
+    }
+    void read.then((u) => { if (live) setUrl(u); });
+    return () => { live = false; };
+  }, [entryId]);
+  if (!url) return null;
+  return <img className="filters-row-thumb" src={url} alt="" draggable={false} data-testid={`filters-thumb-${entryId}`} />;
 }
 
 /** The selected clip's chain as a project look: a name and the two meta

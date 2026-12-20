@@ -34,8 +34,16 @@ export function effectParamDescriptor(
     fallback: spec.default,
     min: spec.range[0], max: spec.range[1],
     step: spec.step ?? (spec.range[1] - spec.range[0] <= 10 ? 0.1 : 1),
-    widgets: ["number"],
+    widgets: [isToggleParam(effect.kind, param) ? "switch" : "number"],
   };
+}
+
+/** A project filter's `toggle` param: one stored key, 0 or 1. */
+function isToggleParam(kind: string, param: string): boolean {
+  const id = customFilterId(kind);
+  if (id === null) return false;
+  const def = projectFilters()?.[id]?.params;
+  return def !== undefined && Object.hasOwn(def, param) && def[param]!.kind === "toggle";
 }
 
 /** A mask field of an effect that has a mask (ADR 0176), keyed

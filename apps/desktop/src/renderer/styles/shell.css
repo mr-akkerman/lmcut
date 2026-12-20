@@ -2771,6 +2771,7 @@
 
 .filters-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: calc(6 * var(--ui-px));
   min-width: 0;
@@ -2841,6 +2842,7 @@ button.filters-row-main:focus-visible {
 }
 
 .filters-row-tags {
+  flex: 1 0 100%;
   display: flex;
   flex-wrap: wrap;
   gap: calc(4 * var(--ui-px));
@@ -2850,6 +2852,44 @@ button.filters-row-main:focus-visible {
   padding: 0 calc(5 * var(--ui-px));
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-control);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.filters-row-tag:hover {
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.filters-row-tag[aria-pressed="true"] {
+  border-color: var(--ring);
+  background: var(--selection-bg);
+  color: var(--foreground);
+}
+
+.filters-row-tag:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The library entry's thumbnail: its frame at 16:9, whatever the project's
+ * format, so rows keep one height. */
+.filters-row-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.filters-panel-tag-filter {
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+  padding: 0 calc(8 * var(--ui-px));
   font-size: var(--font-size-caption);
   color: var(--muted-foreground);
 }

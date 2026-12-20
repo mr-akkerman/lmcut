@@ -40,7 +40,11 @@ beforeEach(() => {
   ipc.filtersUi.mockReset();
   ipc.filtersUi.mockImplementation(async (tool: string) => {
     if (tool === "list_looks") return { looks: [{ look_id: "builtin.noir", name: "Raw noir", written_by: "app", meta: { summary: "Black and white.", use_for: ["night"] }, effects: [] }] };
-    if (tool === "list_library") return { entries: [{ entry_id: "lib1", type: "filter", name: "Grain", meta: { summary: "Film grain.", use_for: ["film"], tags: ["film"] }, saved_at: "2026-01-01T00:00:00.000Z", filters: [], effects: [], luts: [] }] };
+    if (tool === "list_library") return { entries: [
+      { entry_id: "lib1", type: "filter", name: "Grain", meta: { summary: "Film grain.", use_for: ["film"], tags: ["film"] }, saved_at: "2026-01-01T00:00:00.000Z", filters: [], effects: [], luts: [], thumbnail: true },
+      { entry_id: "lib2", type: "filter", name: "Scan", meta: { summary: "Scanlines.", use_for: ["retro"], tags: ["retro", "tv"] }, saved_at: "2026-01-01T00:00:00.000Z", filters: [], effects: [], luts: [], thumbnail: false },
+    ] };
+    if (tool === "library_thumbnail") return { data_url: "data:image/jpeg;base64,/9j/" };
     return {};
   });
   seed();
@@ -176,5 +180,30 @@ describe("droppedFilter", () => {
     endFilterDrag();
     expect(isFilterDrag(own)).toBe(false);
     expect(droppedFilter(own)).toBeNull();
+  });
+
+  it("filters the library by a tag picked on a row, until it is cleared", async () => {
+    render(<FiltersPanel selectedLayerId="pic" visible />);
+    tab(/library/i);
+    await screen.findByTestId("filters-row-lib2");
+    const retro = screen.getByTestId("filters-tag-lib2-0");
+    fireEvent.click(retro);
+    expect(screen.queryByTestId("filters-row-lib1")).toBeNull();
+    expect(screen.getByTestId("filters-tag-lib2-0").getAttribute("aria-pressed")).toBe("true");
+    // The tag is its own button: picking it applies nothing.
+    expect(ipc.filtersUi).not.toHaveBeenCalledWith("use_from_library", expect.anything());
+    fireEvent.click(screen.getByTestId("filters-tag-clear"));
+    expect(screen.getByTestId("filters-row-lib1")).toBeTruthy();
+  });
+
+  it("shows a library entry's thumbnail, and draws one at the playhead when saving to the library", async () => {
+    render(<FiltersPanel selectedLayerId="pic" visible />);
+    tab(/library/i);
+    expect((await screen.findByTestId("filters-thumb-lib1")).getAttribute("src")).toBe("data:image/jpeg;base64,/9j/");
+    expect(screen.queryByTestId("filters-thumb-lib2")).toBeNull();
+    tab(/project/i);
+    fireEvent.click(screen.getByTestId(`filters-more-${FILTER_ID}`));
+    fireEvent.click(await screen.findByTestId(`filters-save-lib-${FILTER_ID}`));
+    await waitFor(() => expect(ipc.filtersUi).toHaveBeenCalledWith("save_to_library", { filter_id: FILTER_ID, thumbnail_at: { t_us: 0, layer_id: "pic" } }));
   });
 });

@@ -121,6 +121,19 @@ describe("a project filter's params", () => {
     }
   });
 
+  it("draw a toggle as a switch and every other kind as a number field", () => {
+    setProjectFilters({ [FID]: { name: "Dimmer", revision: 1, key: "k", params: {
+      amount: { kind: "number", default: 0.5, range: [0, 1] },
+      invert: { kind: "toggle", default: 0, range: [0, 1] },
+    } } });
+    try {
+      expect(effectParamDescriptor(custom, "invert")).toMatchObject({ min: 0, max: 1, step: 1, widgets: ["switch"] });
+      expect(effectParamDescriptor(custom, "amount")?.widgets).toEqual(["number"]);
+    } finally {
+      setProjectFilters(undefined);
+    }
+  });
+
   it("are none while the project has no filter of that id", () => {
     expect(effectParamDescriptor(custom, "amount")).toBeNull();
     expect(layerParams(layer([custom])).some((d) => d.paramKey.startsWith("effects[c1]"))).toBe(false);
