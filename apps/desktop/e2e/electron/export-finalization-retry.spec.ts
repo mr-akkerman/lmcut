@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { launchApp, newProject, driveExport, invokeCmd, tmpDir, exportSsimFloor } from './helpers/driver'
+import { launchApp, newProject, driveExport, invokeCmd, settingsWindow, tmpDir, exportSsimFloor, escapeSettingsWindow } from './helpers/driver'
 import { analyze } from '../lib/analyze.mjs'
 
 const media = fileURLToPath(new URL('../fixtures/media/test_1080p_30fps_audio.mp4', import.meta.url))
@@ -67,10 +67,12 @@ for (const action of ['retry', 'discard'] as const) {
       const panel = page.locator('.export-progress-panel')
       await expect(panel.getByText(/without encoding again/)).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath('recoverable-export.png') })
-      // Closing performance settings returns to the same retryable export.
+      // Performance settings open in their own window (ADR 0178); closing it
+      // leaves the same retryable export.
       await panel.getByRole('button', { name: 'Open settings', exact: true }).click()
-      await expect(page.locator('#settings-panel-performance')).toBeVisible()
-      await page.keyboard.press('Escape')
+      const settings = await settingsWindow(app)
+      await expect(settings.locator('#settings-panel-performance')).toBeVisible()
+      await escapeSettingsWindow(app, settings)
       await expect(panel.getByRole('button', { name: 'Retry finishing export' })).toBeVisible()
       await panel.getByRole('button', { name: 'Retry finishing export' }).click()
       await expect.poll(async () => (await trace()).mux.length).toBe(2)

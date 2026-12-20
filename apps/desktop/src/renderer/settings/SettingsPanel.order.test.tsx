@@ -21,7 +21,6 @@ import { SettingsPanel } from "./SettingsPanel";
 function renderPanel(project: boolean) {
   render(
     <SettingsPanel
-      onClose={() => {}}
       keybindings={{}}
       onKeybindingsChanged={() => {}}
       {...(project ? { composition: null, onCompositionChanged: () => {} } : {})}

@@ -23,6 +23,8 @@ import { PerformanceMonitorWindow } from "./render/PerfHUD";
 import { PointerLinkHost } from "./pointerLinks/PointerLinkHost";
 import { wireAppSettingsStream } from './settings/appSettingsStore';
 import { applyLayoutTheme } from './settings/layoutTheme';
+import { isSettingsCategory, SettingsWindow } from './settings/SettingsWindow';
+import { SETTINGS_WINDOW_QUERY } from '../shared/settingsWindow';
 import { loadShell, seedSidebarCollapsed, useShell } from "./shell/shellStore";
 import { SplashScreen } from "./startup/SplashScreen";
 import { StartupScreen } from "./startup/StartupScreen";
@@ -36,7 +38,11 @@ type StartupProgress,
 import "./app.css";
 import "./styles.css";
 
-const isPerfHudWindow = new URLSearchParams(window.location.search).get("perfHud") === "1";
+const launchParams = new URLSearchParams(window.location.search);
+const isPerfHudWindow = launchParams.get("perfHud") === "1";
+// The Settings window (ADR 0178): `?settings=<section>`.
+const settingsWindowSection = launchParams.get(SETTINGS_WINDOW_QUERY);
+const isSettingsWindow = settingsWindowSection !== null;
 if (!isPerfHudWindow) {
   window.addEventListener('error', event => {
     window.api.diagnostics.recordError(event.error instanceof Error ? event.error.stack ?? event.message : event.message);
@@ -424,19 +430,22 @@ function mount() {
   ReactDOM.createRoot(root!).render(
     <React.StrictMode>
       <AppPreferences>
-        {isPerfHudWindow ? <PerformanceMonitorWindow /> : <Root />}
+        {isPerfHudWindow ? <PerformanceMonitorWindow />
+          : isSettingsWindow ? <SettingsWindow initialCategory={isSettingsCategory(settingsWindowSection) ? settingsWindowSection : "general"} />
+          : <Root />}
       </AppPreferences>
     </React.StrictMode>,
   );
 }
 
 // Main-window initialization begins before React mounts, then settles behind
-// the splash. The Performance Monitor keeps a lightweight route and does not
-// initialize main-window-only Motif systems.
-const rendererInitialization = isPerfHudWindow
+// the splash. The Performance Monitor and the Settings window keep a
+// lightweight route and do not initialize main-window-only Motif systems; both
+// still evaluate expressions (Settings' Project section reads the canvas).
+const rendererInitialization = isPerfHudWindow || isSettingsWindow
   ? null
   : startRendererInitialization();
-const perfHudInitialization = isPerfHudWindow
+const lightInitialization = isPerfHudWindow || isSettingsWindow
   ? initEval().catch((err) =>
       console.error(
         "eval wasm init failed; eval calls will throw until reload",
@@ -445,8 +454,8 @@ const perfHudInitialization = isPerfHudWindow
     )
   : null;
 
-if (isPerfHudWindow) {
-  void perfHudInitialization!.finally(mount);
+if (lightInitialization) {
+  void lightInitialization.finally(mount);
 } else {
   mount();
 }

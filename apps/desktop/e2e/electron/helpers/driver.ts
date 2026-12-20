@@ -382,6 +382,40 @@ process.on('exit', () => {
 /// parallel workers. Pass an explicit `opts.userDataDir` only for a
 /// same-userData relaunch: mint the dir with `tmpDir` and hand it to both
 /// launches (see the lifecycle comment above).
+/// The Settings window (ADR 0178) once something opened it: its page, loaded
+/// and showing the panel. Settings are a window of their own, so a test that
+/// opens them reads and drives this page, not the editor's.
+export async function settingsWindow(app: ElectronApplication, timeoutMs = 20_000): Promise<Page> {
+  const find = (): Page | undefined => app.windows().find((w) => /[?&]settings=/.test(w.url()))
+  const deadline = Date.now() + timeoutMs
+  let win = find()
+  while (!win) {
+    if (Date.now() > deadline) throw new Error('the Settings window did not open')
+    await new Promise((r) => setTimeout(r, 100))
+    win = find()
+  }
+  await win.waitForLoadState('domcontentloaded')
+  await win.locator('main.settings-window').waitFor({ timeout: Math.max(1_000, deadline - Date.now()) })
+  return win
+}
+
+/// Closes the Settings window the way a person does, with Esc, and waits until
+/// it is gone. Only the key's press goes in: the window closes on keydown, so
+/// there is no page left to take the release.
+export async function escapeSettingsWindow(app: ElectronApplication, settings: Page): Promise<void> {
+  const closed = settings.waitForEvent('close')
+  await settings.keyboard.down('Escape').catch(() => {})
+  await closed
+  if (app.windows().includes(settings)) throw new Error('the Settings window stayed open after Esc')
+}
+
+/// Closes the Settings window and waits until it is gone.
+export async function closeSettingsWindow(app: ElectronApplication): Promise<void> {
+  const win = app.windows().find((w) => /[?&]settings=/.test(w.url()))
+  if (!win) return
+  await win.close()
+}
+
 export async function launchApp(
   opts: { userDataDir?: string; locale?: string; env?: Record<string, string> } = {},
 ): Promise<{ app: ElectronApplication; page: Page }> {

@@ -27,7 +27,6 @@ vi.mock("./ModelSection", () => ({ ModelSection: () => null }));
 vi.mock("./VlmSection", () => ({ VlmSection: () => null }));
 
 import i18n from "../i18n";
-import { resetShellForTests, useShell } from "../shell/shellStore";
 import type { ShellMode } from "../../shared/shell";
 import { SettingsPanel, type CompositionState } from "./SettingsPanel";
 
@@ -43,15 +42,11 @@ const COMP: CompositionState = {
   fpsLocked: false,
 };
 
-// Set the mode in the store only: `setShellMode` would persist through IPC.
-function showMode(mode: ShellMode): void {
-  useShell.setState((s) => ({ doc: { ...s.doc, mode }, loaded: true }));
-}
-
-function renderProjectPage(): void {
+// The editor publishes its mode to the Settings window (ADR 0178).
+function renderProjectPage(mode: ShellMode): void {
   render(
     <SettingsPanel
-      onClose={() => {}}
+      screening={mode === "screening"}
       initialCategory="project"
       keybindings={{}}
       onKeybindingsChanged={() => {}}
@@ -93,13 +88,11 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = "";
-  resetShellForTests();
 });
 
 describe("Settings ▸ Project in Screening", () => {
   it("shows canvas and duration read-only, says where they change, and sends no patch", () => {
-    showMode("screening");
-    renderProjectPage();
+    renderProjectPage("screening");
     expect(screen.getByTestId("composition-read-only-hint").textContent).toBe(
       i18n.t("settings.composition_read_only_in_screening"),
     );
@@ -114,8 +107,7 @@ describe("Settings ▸ Project in Screening", () => {
   });
 
   it("keeps them live in Editing", () => {
-    showMode("editing");
-    renderProjectPage();
+    renderProjectPage("editing");
     expect(screen.queryByTestId("composition-read-only-hint")).toBeNull();
     expect(isDisabled(screen.getByRole("switch", { name: /Lock canvas settings/ }))).toBe(false);
     expect(isDisabled(screen.getByRole("switch", { name: /Extend duration/ }))).toBe(false);

@@ -97,14 +97,12 @@ vi.mock("../components/WindowControls", () => ({
 vi.mock("../settings/decodeComponentStore", () => ({
   wireDecodeComponent: vi.fn(async () => {}),
 }));
-vi.mock("../settings/SettingsPanel", () => ({
-  SettingsPanel: ({ onClose }: { onClose: () => void }) => (
-    <div role="dialog" aria-label="Settings">
-      <button type="button" onClick={onClose}>
-        Close settings
-      </button>
-    </div>
-  ),
+// Settings open in a window of their own (ADR 0178).
+const settingsWindow = vi.hoisted(() => ({ open: vi.fn(async () => {}) }));
+vi.mock("../settings/settingsWindowHost", () => ({
+  openSettingsWindow: settingsWindow.open,
+  useKeybindingsFromSettingsWindow: () => {},
+  usePublishSettingsContext: () => {},
 }));
 vi.mock("../app/DiagnosticReport", () => ({
   DiagnosticReport: ({ onClose }: { onClose: () => void }) => (
@@ -288,7 +286,7 @@ describe("StartupScreen on the shared shell", () => {
     await user.click(screen.getByRole("button", { name: "Close report" }));
 
     await user.click(settingsRow);
-    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(settingsWindow.open).toHaveBeenCalledWith("general");
   });
 
   it("preserves folder drag-and-drop and ignores drops while a dialog is open", async () => {
@@ -313,8 +311,8 @@ describe("StartupScreen on the shared shell", () => {
     expect(onReady).toHaveBeenCalledTimes(1);
 
     // While a modal dialog owns the screen, drops do nothing.
-    await user.click(screen.getByTestId("startup-sidebar-settings"));
-    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Report an Issue…" }));
+    expect(await screen.findByRole("dialog", { name: "Report an Issue" })).toBeTruthy();
     mocks.projectOpen.mockClear();
     await act(async () => {
       mocks.emitDrop("/home/u/Videos/Ignored");
@@ -323,7 +321,7 @@ describe("StartupScreen on the shared shell", () => {
 
     // Even a self-owned dialog (UpdateDialog, outside overlayOpen) blocks drops.
     mocks.setNoticedUpdate({ phase: "available", version: "9.9.0" });
-    await user.click(screen.getByRole("button", { name: "Close settings" }));
+    await user.click(screen.getByRole("button", { name: "Close report" }));
     await user.click(screen.getByTestId("startup-sidebar-update"));
     expect(await screen.findByRole("dialog", { name: "Updates" })).toBeTruthy();
     await act(async () => {

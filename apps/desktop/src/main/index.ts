@@ -58,7 +58,8 @@ import { MotifGpuTransport } from './motif/gpuTransport.js'
 import { spawnMotifWatcher, type MotifWatcher } from './motif/watcher.js'
 import { MotifWorkspace } from './motif/workspace.js'
 import { builtinAssetDir } from './motif/builtinAssets.js'
-import { createSecondary, actOnSecondary, secondaryExists, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
+import { SETTINGS_WINDOW_LABEL } from '../shared/settingsWindow.js'
+import { createSecondary, actOnSecondary, secondaryExists, secondaryWindow, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
 import { registerScreenPick } from './screenPick.js'
 import { mainWindowChromeConfig, type SecondaryWinOpts } from './windowConfig.js'
 import { taskbarProgressArgs } from './taskbarProgress.js'
@@ -112,6 +113,7 @@ import { resignInvalidMachO, type ContentSignDeps } from './contentSign.js'
 import { ContentQueue } from './contentQueue.js'
 import { createModelFeature } from './model-feature.js'
 import { ModelManager } from './model-manager.js'
+import { AGENT_ACTIVITY_EVENT } from '../shared/agent-activity.js'
 import { MODEL_EVENTS, speechModelLanguages, type ModelUseRequest, type ModelFamily } from '../shared/inference-models.js'
 import { stalledEncoderLimitMs } from './exportE2EStall.js'
 import { createProjectIdReader, pointerLinks, pointerLinksInArgv } from './pointerLinks.js'
@@ -136,6 +138,10 @@ const dialogTag = (): string => dialogLocale(uiLanguage, app.getLocale())
 // module, renderer window and the reader utility gets its values from here.
 const motifTuning = resolveMotifTuning(process.env)
 
+const APP_WIDE_EVENTS: ReadonlySet<string> = new Set([
+  'app_settings:changed', MODEL_EVENTS.changed, MODEL_EVENTS.activated, AGENT_ACTIVITY_EVENT,
+])
+
 /// Forward an `evt:*` event to the renderer, guarding against a native/backend
 /// callback firing during teardown. `mainWindow?.` only catches null — a window
 /// that has been DESTROYED (app closing) is still a non-null reference, and
@@ -145,6 +151,12 @@ const motifTuning = resolveMotifTuning(process.env)
 /// especially visible in e2e, which launches and closes the app rapidly. No-op
 /// once the window (or its webContents) is gone.
 function emitToRenderer(event: string, payload: unknown): void {
+  // What the Settings window shows (ADR 0178) is app state, not the editor's:
+  // those events go to every window, the editor included.
+  if (APP_WIDE_EVENTS.has(event)) {
+    broadcastEvent(BrowserWindow.getAllWindows(), event, payload)
+    return
+  }
   const w = mainWindow
   if (!w || w.isDestroyed()) return
   const wc = w.webContents
@@ -245,6 +257,18 @@ async function hwEnvKey(): Promise<string> {
   }
 }
 
+/// The menu stays the editor's while the Settings window has focus (ADR
+/// 0178), except Undo and Redo, which then act on that window's text fields:
+/// the editor's own would change the project behind the user's back.
+function undoInSettingsWindow(id: string): boolean {
+  if (id !== 'undo' && id !== 'redo') return false
+  const settings = secondaryWindow(SETTINGS_WINDOW_LABEL)
+  if (!settings || BrowserWindow.getFocusedWindow() !== settings) return false
+  if (id === 'undo') settings.webContents.undo()
+  else settings.webContents.redo()
+  return true
+}
+
 /// (Re)install the macOS application menu from the renderer's latest
 /// projection — null before its first sync, i.e. the menu on show while the
 /// window is still loading. Chosen items travel back as `menu:action`, which the
@@ -256,8 +280,8 @@ function installApplicationMenu(projection: MenuProjection | null): void {
       buildApplicationMenuTemplate({
         projection,
         appName: app.getName(),
-        dispatch: (actionId) => emitToRenderer('menu:action', { actionId }),
-        dispatchCommand: (commandId) => emitToRenderer('menu:action', { commandId }),
+        dispatch: (actionId) => { if (!undoInSettingsWindow(actionId)) emitToRenderer('menu:action', { actionId }) },
+        dispatchCommand: (commandId) => { if (!undoInSettingsWindow(commandId)) emitToRenderer('menu:action', { commandId }) },
       }),
     ),
   )
@@ -436,7 +460,12 @@ async function createWindow(launchSidebarCollapsed = false): Promise<BrowserWind
   // taskbar all land here, and this — not `window-all-closed` below — is what
   // quits. Wrapped rather than passed by reference so no emitter argument can
   // ever reach the gate.
-  win.on('closed', () => quitIfLastUserWindowClosed())
+  // Settings serve the editor's session and close with it (ADR 0178); the
+  // quit gate then waits for that window's own `closed`.
+  win.on('closed', () => {
+    actOnSecondary(SETTINGS_WINDOW_LABEL, 'close')
+    quitIfLastUserWindowClosed()
+  })
   // Back from elsewhere, where the user may have changed a pool file or a
   // derivative: the summary says so if they did (ADR 0153).
   win.on('focus', () => { void tsHost?.poolFiles.refresh() })
@@ -2885,16 +2914,23 @@ app.whenReady().then(async () => {
     fs.mkdirSync(await guardFsPath(p), { recursive: recursive ?? false })
   })
   ipcMain.handle('fs:readFile', async (_e, { path: p }: { path: string }) => fs.readFileSync(await guardFsPath(p)))
+  const isMainFrameOf = (event: Electron.IpcMainInvokeEvent, win: BrowserWindow | null | undefined) =>
+    !!win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
   const assertFontSender = (event: Electron.IpcMainInvokeEvent) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame)
+    if (!isMainFrameOf(event, mainWindow)) throw new Error('Untrusted font request')
+  }
+  // The Settings window's font picker (ADR 0178) lists and previews installed
+  // fonts; a project's pooled files stay the editor's.
+  const assertSystemFontSender = (event: Electron.IpcMainInvokeEvent) => {
+    if (!isMainFrameOf(event, mainWindow) && !isMainFrameOf(event, secondaryWindow(SETTINGS_WINDOW_LABEL)))
       throw new Error('Untrusted font request')
   }
   ipcMain.handle('font:listFamilies', (event) => {
-    assertFontSender(event)
+    assertSystemFontSender(event)
     return listSystemFontFamilies()
   })
   ipcMain.handle('font:resolve', async (event, args: unknown) => {
-    assertFontSender(event)
+    assertSystemFontSender(event)
     const family = (args as { family?: unknown } | null)?.family
     if (typeof family !== 'string' || !family.trim() || family.length > 512)
       throw new Error('Invalid font family')

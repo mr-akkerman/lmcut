@@ -566,6 +566,17 @@
   height: min(var(--dialog-height-settings), calc(100vh - calc(64 * var(--ui-px))));
 }
 
+/* The Settings window (ADR 0178): the panel fills its own OS window, with no
+   dialog chrome around it. */
+.settings-panel.settings-window {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .settings-layout {
   flex: 1 1 auto;
   min-height: 0;

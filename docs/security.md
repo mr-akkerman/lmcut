@@ -29,7 +29,9 @@ needs inline, eval and websockets.
   the trusted shell, the opposite of a Motif document.
 
 Font reads (`font:resolve`, `font:listFamilies`, `font:readPooled`) answer only
-the main window's main frame. `font:readPooled` takes a media id, never a path:
+the main window's main frame; the two system-font reads (`font:resolve`,
+`font:listFamilies`) also answer the Settings window's main frame, whose font
+picker lists installed fonts (ADR 0178). `font:readPooled` takes a media id, never a path:
 main looks the item up in the open project's pool, serves it only when it is a
 `Font` item whose file is at most 32 MB and still parses as a TrueType/OpenType
 font (`main/fonts/pooledFontFile.ts`), and answers null otherwise. A font file's

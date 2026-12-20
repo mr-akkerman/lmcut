@@ -5,7 +5,7 @@
 import { expect, test } from '@playwright/test'
 
 import { parsePointer } from '../../src/shared/pointer'
-import { invokeCmd, launchApp, newProject, rootSummary, tmpDir } from './helpers/driver'
+import { invokeCmd, launchApp, newProject, rootSummary, settingsWindow, tmpDir, escapeSettingsWindow } from './helpers/driver'
 
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
 const RED = { r: 200, g: 40, b: 40, a: 255 }
@@ -16,8 +16,10 @@ test('Settings groups sidebar pages with Agent first in capabilities', async () 
   const { app, page } = await launchApp()
   try {
     await page.locator('.startup-settings-toggle').click()
-    const appTabs = page.locator('.settings-sidebar [data-settings-group="app"] [role="tab"]')
-    const capabilityTabs = page.locator('.settings-sidebar [data-settings-group="capabilities"] [role="tab"]')
+    // Settings are a window of their own (ADR 0178).
+    const settings = await settingsWindow(app)
+    const appTabs = settings.locator('.settings-sidebar [data-settings-group="app"] [role="tab"]')
+    const capabilityTabs = settings.locator('.settings-sidebar [data-settings-group="capabilities"] [role="tab"]')
     await expect(appTabs.first()).toBeVisible()
     expect(await appTabs.evaluateAll(nodes => nodes.map(node => node.id))).toEqual([
       'settings-tab-general',
@@ -55,12 +57,11 @@ test('Screening offers connecting an agent, and the header copies a link to the 
     const connect = page.getByTestId('agent-popover-not-connected')
     await expect(connect).toContainText('No agent connected')
     await connect.getByRole('button', { name: 'Connect an agent…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Settings' })
-    await expect(dialog).toBeVisible()
-    await expect(dialog.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
-    await expect(dialog.getByTestId('agent-status-section')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
+    // Settings open in their own window, on Agent (ADR 0178).
+    const settings = await settingsWindow(app)
+    await expect(settings.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
+    await expect(settings.getByTestId('agent-status-section')).toBeVisible()
+    await escapeSettingsWindow(app, settings)
 
     // Select the brief, then copy the link from the header.
     const list = page.getByRole('list', { name: 'Briefs and agent questions' })

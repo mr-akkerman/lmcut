@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { launchApp, invokeCmd, newProject, tmpDir } from './helpers/driver';
+import { launchApp, invokeCmd, newProject, tmpDir, closeSettingsWindow, settingsWindow } from './helpers/driver';
 import type { AppSettings } from '../../src/shared/app-settings';
 
 test('export presets can be managed in the export dialog and reused after restart', async ({}, testInfo) => {
@@ -11,8 +11,10 @@ test('export presets can be managed in the export dialog and reused after restar
   try {
     const { page } = first;
     await page.locator('.startup-settings-toggle').click();
-    await expect(page.getByRole('tab', { name: 'Export presets', exact: true })).toHaveCount(0);
-    await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
+    // Settings are a window of their own (ADR 0178).
+    const settings = await settingsWindow(first.app);
+    await expect(settings.getByRole('tab', { name: 'Export presets', exact: true })).toHaveCount(0);
+    await closeSettingsWindow(first.app);
     await newProject(page, { parentFolder, name: 'First preset project', canvas: { width: 1920, height: 1080, fpsNum: 30000, fpsDen: 1001 } });
     const trackId = await invokeCmd<string>(page, 'add_track', {});
     await invokeCmd(page, 'add_text_layer', { trackId, content: 'Preset preview', tStartUs: 0, durationUs: 1_000_000 });

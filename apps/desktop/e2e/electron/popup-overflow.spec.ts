@@ -1,9 +1,17 @@
 import { test, expect, type ElectronApplication, type Locator } from '@playwright/test';
-import { launchApp, newProject, tmpDir, invokeCmd, runCommand } from './helpers/driver';
+import { launchApp, newProject, tmpDir, invokeCmd, runCommand, settingsWindow } from './helpers/driver';
 
 async function resize(app: ElectronApplication, width: number, height: number) {
   await app.evaluate(({ BrowserWindow }, size) => {
     const win = BrowserWindow.getAllWindows()[0]!;
+    win.setMinimumSize(0, 0);
+    win.setContentSize(size.width, size.height);
+  }, { width, height });
+}
+
+async function resizeSettings(app: ElectronApplication, width: number, height: number) {
+  await app.evaluate(({ BrowserWindow }, size) => {
+    const win = BrowserWindow.getAllWindows().find((w) => /[?&]settings=/.test(w.webContents.getURL()))!;
     win.setMinimumSize(0, 0);
     win.setContentSize(size.width, size.height);
   }, { width, height });
@@ -152,42 +160,44 @@ test('form dropdowns constrain long option lists and keep keyboard selection usa
     await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
     await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
     await runCommand(page, 'openSettings');
-    await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
-    await page.getByRole('tab', { name: 'Canvas & duration', exact: true }).click();
-    const lockSwitch = page.getByRole('switch', { name: 'Lock canvas settings', exact: true });
+    // Settings are a window of their own (ADR 0178): the bounds are its own.
+    const settings = await settingsWindow(app);
+    await expect(settings.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
+    await settings.getByRole('tab', { name: 'Canvas & duration', exact: true }).click();
+    const lockSwitch = settings.getByRole('switch', { name: 'Lock canvas settings', exact: true });
     await expect(lockSwitch).toBeEnabled();
     await lockSwitch.click();
-    await resize(app, 1000, 300);
-    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
+    await resizeSettings(app, 1000, 300);
+    await expect.poll(() => settings.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
     // Canvas Resolution holds 7 options and picking the last ("Custom") toggles
     // local custom-size fields without disabling the trigger during IPC.
-    const select = page.getByRole('combobox', { name: 'Resolution', exact: true });
+    const select = settings.getByRole('combobox', { name: 'Resolution', exact: true });
     await expect(select).toBeEnabled();
     await select.click();
-    const popup = page.getByRole('listbox');
+    const popup = settings.getByRole('listbox');
     await expectContained(popup);
     expect(await popup.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
-    await page.keyboard.press('Home');
-    await page.keyboard.press('End');
-    const last = page.getByRole('option').last();
+    await settings.keyboard.press('Home');
+    await settings.keyboard.press('End');
+    const last = settings.getByRole('option').last();
     await expectItemVisible(last);
-    await page.keyboard.press('Enter');
+    await settings.keyboard.press('Enter');
     await expect(popup).toHaveCount(0);
     await expect(select).toBeFocused();
     // Grow back so the Settings sidebar tablist has room to switch to General.
     // The screen caps the height a window can take (a CI runner's is short), so
     // wait for the growth itself, not for an exact height.
-    await resize(app, 1000, 700);
-    await expect.poll(() => page.evaluate(() => innerHeight)).toBeGreaterThan(600);
-    await page.getByRole('tab', { name: 'General', exact: true }).click();
-    await resize(app, 1000, 300);
-    await expect.poll(() => page.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
+    await resizeSettings(app, 1000, 700);
+    await expect.poll(() => settings.evaluate(() => innerHeight)).toBeGreaterThan(600);
+    await settings.getByRole('tab', { name: 'General', exact: true }).click();
+    await resizeSettings(app, 1000, 300);
+    await expect.poll(() => settings.evaluate(() => Math.abs(innerHeight - 300))).toBeLessThanOrEqual(2);
     // FontSelect has its own preferred size; it still honors the same bounds.
-    const fontTrigger = page.getByRole('combobox', { name: 'Default text font', exact: true });
+    const fontTrigger = settings.getByRole('combobox', { name: 'Default text font', exact: true });
     await fontTrigger.click();
     await expectContained(popup);
-    await page.keyboard.press('End');
-    await expectItemVisible(page.getByRole('option').last());
-    await page.keyboard.press('Escape');
+    await settings.keyboard.press('End');
+    await expectItemVisible(settings.getByRole('option').last());
+    await settings.keyboard.press('Escape');
   } finally { await app.close(); }
 });

@@ -5,7 +5,7 @@
 // column; a film with no clip, no brief and no agent says what to do next.
 import { expect, test, type Page } from '@playwright/test'
 
-import { invokeCmd, launchApp, newProject, rootSummary, tmpDir, waitForHook } from './helpers/driver'
+import { invokeCmd, launchApp, newProject, rootSummary, settingsWindow, tmpDir, waitForHook, escapeSettingsWindow } from './helpers/driver'
 
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
 const RED = { r: 200, g: 40, b: 40, a: 255 }
@@ -209,11 +209,10 @@ test('a film with no clip, no brief and no agent says what to do next', async ()
     const hint = page.getByTestId('agent-popover-not-connected')
     await expect(hint).toContainText('No agent connected')
     await hint.getByRole('button', { name: 'Connect an agent…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Settings' })
-    await expect(dialog).toBeVisible()
-    await expect(dialog.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
+    // Settings open in their own window, on Agent (ADR 0178).
+    const settings = await settingsWindow(app)
+    await expect(settings.locator('#settings-tab-agent')).toHaveAttribute('aria-selected', 'true')
+    await escapeSettingsWindow(app, settings)
 
     await columnTabs.getByRole('tab', { name: 'Briefs' }).click()
     await expect(page.getByText('No briefs yet')).toBeVisible()

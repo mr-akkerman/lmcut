@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
-import { launchApp, invokeCmd, tmpDir } from './helpers/driver'
+import { launchApp, invokeCmd, settingsWindow, tmpDir } from './helpers/driver'
 import type { AppSettings } from '../../src/shared/app-settings'
 import { AUTOMATIC_DISK_RANGE, DEFAULT_RESOURCE_POLICY, resolveResourcePolicy } from '../../src/shared/resource-policy'
 
@@ -75,8 +75,10 @@ test('resource intent survives an application restart and defaults use the actua
     expect(high.resource_allocation!.disk_cache_mib).toBe(1024)
     if (host.platform !== 'win32') {
       await page.locator('.startup-settings-toggle').click()
-      await page.getByRole('tab', { name: 'Performance', exact: true }).click()
-      const pane = page.locator('#settings-panel-performance')
+      // Settings are a window of their own (ADR 0178).
+      const settings = await settingsWindow(app)
+      await settings.getByRole('tab', { name: 'Performance', exact: true }).click()
+      const pane = settings.locator('#settings-panel-performance')
       if (host.platform === 'linux') {
         // Wait for hardware discovery: the initial loading render has not
         // yet selected the platform-specific controls.
@@ -86,7 +88,7 @@ test('resource intent survives an application restart and defaults use the actua
       // The pane describes the host by its processor and memory on every
       // platform that opens it here; the rendering GPU is not a row there.
       const row = (term: string) => pane.locator('dl > div')
-        .filter({ has: page.getByRole('term').filter({ hasText: new RegExp(`^${term}$`) }) }).getByRole('definition')
+        .filter({ has: settings.getByRole('term').filter({ hasText: new RegExp(`^${term}$`) }) }).getByRole('definition')
       await expect(row('Processor')).toContainText(`${resources.cpu!.name}`)
       await expect(row('Processor')).toContainText(`${resources.cpu!.logical_processors} logical processors`)
       await expect(row('Memory')).toHaveText(`${(resources.total_memory_mib / 1024).toFixed(1)} GiB`)
@@ -94,7 +96,7 @@ test('resource intent survives an application restart and defaults use the actua
         expect(resources.graphics?.memory_kind).toBe('unified')
         expect(resources.graphics?.name).toBeTruthy()
       }
-      await page.screenshot({ path: testInfo.outputPath('platform-resource-settings.png'), animations: 'disabled' })
+      await settings.screenshot({ path: testInfo.outputPath('platform-resource-settings.png'), animations: 'disabled' })
     }
     await testInfo.attach('host-resource-allocation', { contentType: 'application/json', body: JSON.stringify({ host, initial: initial.resource_allocation, restored: restored.resource_allocation, high: high.resource_allocation }, null, 2) })
   } finally { await app.close() }

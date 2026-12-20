@@ -35,9 +35,9 @@
     │   ├── Режим «Монтаж» (Editing, id `editing`): колонка Библиотеки, превью + транспорт/инструменты,
     │   │   инспектор (при выделении), таймлайн с вкладками композиций и панелью у выделения
     │   └── Нижний оверлей: журнал действий (LogConsole, ⌘`)
-    └── Слой оверлеев: модалки (Settings, Export, New project и др.), поповер задачи («Монтаж»),
+    └── Слой оверлеев: модалки (Export, New project и др.), поповер задачи («Монтаж»),
         палитра поиска (⌘K), System Status, уведомления (ComputeJobNotice, ProjectSwitchNotice, LogFeedbackNotice), пипетка
-Вторичные окна: Performance Monitor, Render & Play, экранная пипетка
+Вторичные окна: Settings (ADR 0178), Performance Monitor, Render & Play, экранная пипетка
 Скрытые окна: растеризация SVG, захват кадров Motif
 ```
 
@@ -116,7 +116,8 @@ Windows/Linux и статус-пилюлю на фоне `--background`, что�
 - **Перетаскивание:** папку проекта (или `project.json`) можно бросить в любое место
   экрана, и она откроется, как через Open project…. Путь достаёт preload
   (`media.onProjectFolderDropped`); поверх экрана видна рамка-подсказка. Пока поверх
-  открыт модальный диалог (Settings, Update, Report), клавиши и сброс папки молчат.
+  открыт модальный диалог (Update, Report), клавиши и сброс папки молчат. Окно Settings
+  отдельное и этому не мешает.
 - **Встроенная форма `NewProjectForm`:** открывается прямо в области контента вместо
   домашней страницы старта (без модального окна), слева две группы-карточки
   `CardGroup` / `CardGroupRow`, справа сводка во всю высоту (`.project-create-summary`):
@@ -1038,7 +1039,6 @@ About, обновлений (включая окно сохранения пер
 
 | Диалог | Файл | Откуда открывается |
 |--------|------|--------------------|
-| Settings | `settings/SettingsPanel.tsx` | `LMCut → Settings` (macOS), `≡ → File → Settings` (Win/Linux), `⌘,`, низ боковой панели старта, поповер пилюли агента |
 | Export settings | `panels/ExportSettingsDialog.tsx` | `File → Export`, меню проекта в шапке, кнопка «Экспорт» в шапке, `⌘E` |
 | Export (прогресс / готово / ошибка) | `panels/ExportPanel.tsx` | заменяет Export settings после старта |
 | New project (лист редактора) | `shell/ProjectSwitching.tsx` (`EditorNewProjectDialog` + `NewProjectForm`) | кнопка `+` в разделе «Проекты» боковой панели редактора (на старте форма встроена, §1.2) |
@@ -1062,7 +1062,17 @@ About, обновлений (включая окно сохранения пер
 | Export preset name | `settings/ExportPresets.tsx` | Export settings |
 
 ### 5.3 Settings (внутренняя структура)
-Лист поверх редактора (или стартового экрана) на фоне `--background` (ADR 0170). Слева
+Отдельное окно ОС (ADR 0178): `settings/SettingsWindow.tsx` монтирует
+`settings/SettingsPanel.tsx` на всё окно по адресу `?settings=<страница>`. Открывается
+из `LMCut → Settings` (macOS), `≡ → File → Settings` (Win/Linux), `⌘,`, низа боковой панели
+старта, поповера пилюли агента и кнопки «Open settings» экспорта
+(`settings/settingsWindowHost.ts`). Окно одно: если оно уже открыто, команда поднимает его
+и переключает на нужную страницу. Esc и `⌘W` закрывают окно (если внутри не открыт свой
+диалог), окно закрывается вместе с редактором. Настройки приложения окно читает из общего
+потока `app_settings:changed`. Состояние редактора (холст открытого проекта, «Режиссура»,
+устройства декодирования) редактор присылает событием `settings:context`. Сохранённые
+сочетания клавиш окно объявляет событием `keybindings:changed`. Фон — `--background`
+(ADR 0170). Слева
 плавающий сайдбар (`--card`, `--radius-card`): сверху поле поиска, под ним страницы со
 значками строками `SidebarRow` (`role="tab"`), собранные в три группы — приложение
 (General, Keyboard, Performance), **Project** (Canvas & duration — скрыта на старте без

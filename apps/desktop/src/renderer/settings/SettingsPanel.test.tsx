@@ -7,7 +7,7 @@
 // - Preserved cross-page search (`settingsSearch.ts`): match counters on
 //   SidebarRows, dimmed unmatched rows, auto-jump to the first hit page,
 //   hiding non-matching CardGroup sections, empty state, and Escape clearing
-//   the query before closing the dialog.
+//   the query before closing the window.
 // - CardGroup sections and SegmentedControl single-selects on General,
 //   Performance and Video understanding.
 import type { ComponentProps } from "react";
@@ -179,7 +179,6 @@ afterEach(() => {
 function renderPanel(props: Partial<ComponentProps<typeof SettingsPanel>> = {}) {
   return render(
     <SettingsPanel
-      onClose={vi.fn()}
       keybindings={{}}
       onKeybindingsChanged={vi.fn()}
       composition={COMP}
@@ -233,7 +232,6 @@ describe("SettingsPanel sidebar groups and navigation", () => {
   it("omits the Project group when no project is open and falls back from initialCategory=project", () => {
     render(
       <SettingsPanel
-        onClose={vi.fn()}
         keybindings={{}}
         onKeybindingsChanged={vi.fn()}
         initialCategory="project"
@@ -251,14 +249,6 @@ describe("SettingsPanel sidebar groups and navigation", () => {
   it("traverses all visible tabs across groups with ArrowDown, ArrowUp, Home and End", async () => {
     const user = userEvent.setup();
     renderPanel();
-
-    // Wait for AppDialog's FloatingFocusManager initial focus to settle so it
-    // does not reclaim focus after we focus the General tab.
-    await waitFor(() => {
-      expect(
-        document.querySelector(".settings-panel")?.contains(document.activeElement),
-      ).toBe(true);
-    });
 
     const general = screen.getByRole("tab", { name: "General" });
     await user.click(general);
@@ -280,9 +270,12 @@ describe("SettingsPanel sidebar groups and navigation", () => {
 
 describe("SettingsPanel search preservation", () => {
   it("shows match counts on SidebarRows, dims unmatched rows, auto-switches page, and clears on Escape before closing", async () => {
-    const onClose = vi.fn();
+    // The window closes on an Escape reaching it (SettingsWindow); one that
+    // clears the search never does.
+    const reachedWindow = vi.fn();
+    window.addEventListener("keydown", reachedWindow);
     const user = userEvent.setup();
-    renderPanel({ onClose });
+    renderPanel();
 
     const search = screen.getByRole("searchbox", { name: "Search settings" });
     await user.click(search);
@@ -300,11 +293,12 @@ describe("SettingsPanel search preservation", () => {
     const perfPane = document.querySelector<HTMLElement>("#settings-panel-performance")!;
     expect(perfPane.querySelector('[data-testid="hardware-section"]')?.hasAttribute("data-search-miss")).toBe(true);
 
-    // Escape clears search without closing the dialog.
+    // Escape clears search without closing the window.
     search.focus();
     await user.keyboard("{Escape}");
+    window.removeEventListener("keydown", reachedWindow);
     expect((search as HTMLInputElement).value).toBe("");
-    expect(onClose).not.toHaveBeenCalled();
+    expect(reachedWindow.mock.calls.filter(([e]) => (e as KeyboardEvent).key === "Escape")).toEqual([]);
     expect(perfTab.querySelector(".settings-nav-count")).toBeNull();
     expect(perfTab.getAttribute("aria-describedby")).toBe("settings-performance-beta");
     expect(perfPane.querySelector('[data-testid="hardware-section"]')?.hasAttribute("data-search-miss")).toBe(false);

@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+// The Settings window's root (ADR 0178): it asks the editor for its state on
+// mount, shows the Project section only while the editor says a project is
+// open, moves to a section the editor asks for, announces saved keybindings,
+// and closes on Esc unless a dialog inside it is open.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import type { ComponentProps } from "react";
+
+const bus = vi.hoisted(() => ({
+  handlers: new Map<string, (e: { payload: unknown }) => void>(),
+  emit: vi.fn(async (_event: string, _payload?: unknown) => {}),
+}));
+vi.mock("../bridge/events", () => ({
+  listen: vi.fn(async (event: string, handler: (e: { payload: unknown }) => void) => {
+    bus.handlers.set(event, handler);
+    return () => bus.handlers.delete(event);
+  }),
+  emit: bus.emit,
+}));
+vi.mock("../ipc", () => ({ keybindingsGet: vi.fn(async () => ({ undo: ["Mod+Z"] })) }));
+vi.mock("./decodeComponentStore", () => ({ wireDecodeComponent: vi.fn(async () => {}) }));
+const panel = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
+vi.mock("./SettingsPanel", async (importActual) => ({
+  ...(await importActual<typeof import("./SettingsPanel")>()),
+  SettingsPanel: (props: Record<string, unknown>) => {
+    panel.props = props;
+    return <main aria-label="Settings" />;
+  },
+}));
+
+import { SETTINGS_WINDOW_EVENTS, type SettingsContext } from "../../shared/settingsWindow";
+import type { SettingsPanel } from "./SettingsPanel";
+import { SettingsWindow } from "./SettingsWindow";
+
+type PanelProps = ComponentProps<typeof SettingsPanel>;
+const props = () => panel.props as unknown as PanelProps;
+const send = (event: string, payload: unknown) => act(() => { bus.handlers.get(event)?.({ payload }); });
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const COMP = { id: "c", durationUs: 1, durationPinned: false, layersMaxEndUs: 1, fpsNum: 30, fpsDen: 1, width: 1920, height: 1080, fpsLocked: false };
+
+beforeEach(() => {
+  bus.handlers.clear();
+  bus.emit.mockClear();
+  panel.props = null;
+});
+afterEach(cleanup);
+
+describe("SettingsWindow", () => {
+  it("asks the editor for its state after subscribing, and shows Project only while a project is open", async () => {
+    render(<SettingsWindow initialCategory="general" />);
+    await flush();
+    expect(bus.emit).toHaveBeenCalledWith(SETTINGS_WINDOW_EVENTS.contextRequest);
+    expect(props().onCompositionChanged).toBeUndefined();
+    const open: SettingsContext = { projectOpen: true, composition: COMP, screening: true, decodeDevices: [{ kind: "hardware", backend: "vt", device: null }] };
+    send(SETTINGS_WINDOW_EVENTS.context, open);
+    expect(props().composition).toEqual(COMP);
+    expect(props().onCompositionChanged).toBeTypeOf("function");
+    expect(props().screening).toBe(true);
+    expect(props().readDecodeDevices?.()).toEqual(open.decodeDevices);
+    send(SETTINGS_WINDOW_EVENTS.context, { ...open, projectOpen: false, composition: null });
+    expect(props().onCompositionChanged).toBeUndefined();
+    // A payload of another shape is not taken.
+    send(SETTINGS_WINDOW_EVENTS.context, { projectOpen: "yes" });
+    expect(props().onCompositionChanged).toBeUndefined();
+  });
+
+  it("moves to a section the editor asks for, and ignores an unknown one", async () => {
+    render(<SettingsWindow initialCategory="general" />);
+    await flush();
+    const before = props().categoryRequest;
+    send(SETTINGS_WINDOW_EVENTS.show, { category: "agent" });
+    expect(props().initialCategory).toBe("agent");
+    expect(props().categoryRequest).toBe((before ?? 0) + 1);
+    send(SETTINGS_WINDOW_EVENTS.show, { category: "nope" });
+    expect(props().initialCategory).toBe("agent");
+    expect(props().categoryRequest).toBe((before ?? 0) + 1);
+  });
+
+  it("announces the keybindings it saved", async () => {
+    render(<SettingsWindow initialCategory="keyboard" />);
+    await flush();
+    expect(props().keybindings).toEqual({ undo: ["Mod+Z"] });
+    act(() => props().onKeybindingsChanged({ undo: ["Mod+U"] }));
+    expect(bus.emit).toHaveBeenCalledWith(SETTINGS_WINDOW_EVENTS.keybindingsChanged, { undo: ["Mod+U"] });
+    expect(props().keybindings).toEqual({ undo: ["Mod+U"] });
+  });
+
+  it("closes on Esc, but not while a dialog inside it is open", async () => {
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    try {
+      render(<SettingsWindow initialCategory="general" />);
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.appendChild(dialog);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      expect(close).not.toHaveBeenCalled();
+      dialog.remove();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      close.mockRestore();
+    }
+  });
+});

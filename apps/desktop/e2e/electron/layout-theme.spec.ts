@@ -1,25 +1,27 @@
 import { test, expect } from '@playwright/test';
-import { launchApp, invokeCmd, tmpDir, newProject, rootSummary } from './helpers/driver';
+import { launchApp, invokeCmd, tmpDir, newProject, rootSummary, settingsWindow, escapeSettingsWindow } from './helpers/driver';
 import type { AppSettings } from '../../src/shared/app-settings';
 
 test('settings buttons and form controls scale across every category', async () => {
   const { app, page } = await launchApp();
   try {
     await page.locator('.startup-settings-toggle').click();
-    const tabs = await page.locator('.settings-sidebar [role="tab"]').evaluateAll(nodes => nodes.map(node => node.id));
+    // Settings are a window of their own (ADR 0178).
+    const settings = await settingsWindow(app);
+    const tabs = await settings.locator('.settings-sidebar [role="tab"]').evaluateAll(nodes => nodes.map(node => node.id));
     let checked = 0;
     for (const tab of tabs) {
       await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '1080p-standard' } });
-      await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '1080p-standard');
-      await page.locator(`#${tab}`).click();
-      const controls = page.locator('.settings-panel button, .settings-panel input, .settings-panel textarea');
+      await expect(settings.locator('html')).toHaveAttribute('data-layout-theme', '1080p-standard');
+      await settings.locator(`#${tab}`).click();
+      const controls = settings.locator('.settings-panel button, .settings-panel input, .settings-panel textarea');
       const read = () => controls.evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => ({
         key: [node.tagName, node.getAttribute('aria-label'), node.className, node.textContent?.trim()].join('|'),
         font: parseFloat(getComputedStyle(node).fontSize),
       })));
       const baseline = new Map((await read()).map(node => [node.key, node.font]));
       await invokeCmd(page, 'app_settings_set', { patch: { layout_theme: '4k-wide' } });
-      await expect(page.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
+      await expect(settings.locator('html')).toHaveAttribute('data-layout-theme', '4k-wide');
       for (const node of await read()) {
         const original = baseline.get(node.key);
         if (original === undefined) continue; // Async status rows can arrive between snapshots.
@@ -28,8 +30,8 @@ test('settings buttons and form controls scale across every category', async () 
       }
     }
     expect(checked).toBeGreaterThan(30);
-    await page.locator('#settings-tab-general').click();
-    await page.screenshot({ path: '../../.scratch/layout-themes/settings-button-typography.png' });
+    await settings.locator('#settings-tab-general').click();
+    await settings.screenshot({ path: '../../.scratch/layout-themes/settings-button-typography.png' });
   } finally { await app.close(); }
 });
 
@@ -171,22 +173,29 @@ test('layout themes resize typography and portal dialogs, fit a small window and
   try {
     await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1600, 1000));
     await first.page.locator('.startup-settings-toggle').click();
-    const dialog = first.page.locator('.settings-panel--nav');
-    await expect(first.page.getByRole('combobox', { name: 'Layout theme', exact: true })).toHaveCount(0);
-    const sizeGroup = first.page.getByRole('radiogroup', { name: 'Layout theme', exact: true });
-    const densityGroup = first.page.getByRole('radiogroup', { name: 'Density', exact: true });
+    // Settings are a window of their own (ADR 0178): the panel fills it.
+    const settings = await settingsWindow(first.app);
+    const settingsViewport = await settings.context().newCDPSession(settings);
+    const dialog = settings.locator('main.settings-window');
+    await expect(settings.getByRole('combobox', { name: 'Layout theme', exact: true })).toHaveCount(0);
+    const sizeGroup = settings.getByRole('radiogroup', { name: 'Layout theme', exact: true });
+    const densityGroup = settings.getByRole('radiogroup', { name: 'Density', exact: true });
     await expect(sizeGroup.getByRole('radio')).toHaveCount(3);
     await expect(densityGroup.getByRole('radio')).toHaveCount(2);
     const presets = [
-      // --dialog-width-preferences (820px) times each preset's width scale.
-      ['1080p-standard', '1080p', 'Standard', 820, 12],
-      ['1080p-wide', '1080p', 'Relaxed', 1025, 13.2],
-      ['2k-standard', '2K', 'Standard', 984, 14.4],
-      ['2k-wide', '2K', 'Relaxed', 1230, 15.84],
-      ['4k-standard', '4K', 'Standard', 1230, 18],
-      ['4k-wide', '4K', 'Relaxed', 1538, 19.8],
+      ['1080p-standard', '1080p', 'Standard', 12],
+      ['1080p-wide', '1080p', 'Relaxed', 13.2],
+      ['2k-standard', '2K', 'Standard', 14.4],
+      ['2k-wide', '2K', 'Relaxed', 15.84],
+      ['4k-standard', '4K', 'Standard', 18],
+      ['4k-wide', '4K', 'Relaxed', 19.8],
     ] as const;
-    for (const [id, sizeLabel, densityLabel, width, fontSize] of presets) {
+    // The panel fills the window at every preset, its content never wider.
+    const contentOverflowX = () => dialog.evaluate(el => {
+      const content = el.querySelector('.settings-content')!;
+      return content.scrollWidth - content.clientWidth;
+    });
+    for (const [id, sizeLabel, densityLabel, fontSize] of presets) {
       // The size card matching the CI display also carries a "Recommended" tag.
       const sizeCard = sizeGroup.getByRole('radio', {
         name: new RegExp(`^${sizeLabel}\\s*(Recommended)?$`),
@@ -197,20 +206,22 @@ test('layout themes resize typography and portal dialogs, fit a small window and
       await expect(sizeCard).toHaveAttribute('aria-checked', 'true');
       await expect(densityOption).toHaveAttribute('aria-checked', 'true');
       await expect(first.page.locator('html')).toHaveAttribute('data-layout-theme', id);
+      await expect(settings.locator('html')).toHaveAttribute('data-layout-theme', id);
       await expect(sizeCard).toHaveCSS('font-size', `${fontSize}px`);
-      await expect.poll(async () => Math.round((await dialog.boundingBox())!.width)).toBe(width);
+      await expect.poll(async () => Math.round((await dialog.boundingBox())!.width)).toBe(await settings.evaluate(() => innerWidth));
+      expect(await contentOverflowX()).toBeLessThanOrEqual(1);
       expect((await invokeCmd<AppSettings>(first.page, 'app_settings_get')).layout_theme).toBe(id);
     }
     // Exercise renderer containment below the native floor as a separate concern.
     // Native move/display events can restore the theme's minimum while a
     // macOS window is being resized. Emulate the renderer viewport so this
     // containment check is independent of the native floor tested above.
-    await viewport.send('Emulation.setDeviceMetricsOverride', {
+    await settingsViewport.send('Emulation.setDeviceMetricsOverride', {
       width: 1000, height: 700, mobile: false,
-      deviceScaleFactor: await first.page.evaluate(() => devicePixelRatio),
+      deviceScaleFactor: await settings.evaluate(() => devicePixelRatio),
     });
-    await expect.poll(() => first.page.evaluate(() => innerWidth)).toBe(1000);
-    await expect.poll(async () => (await dialog.boundingBox())!.width).toBeLessThanOrEqual(1000 - 32);
+    await expect.poll(() => settings.evaluate(() => innerWidth)).toBe(1000);
+    await expect.poll(async () => (await dialog.boundingBox())!.width).toBeLessThanOrEqual(1000);
     const overflow = await dialog.evaluate(el => {
       const content = el.querySelector('.settings-content')!;
       const r = el.getBoundingClientRect();
@@ -223,8 +234,14 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     expect(overflow.right).toBeLessThanOrEqual(overflow.width);
     expect(overflow.bottom).toBeLessThanOrEqual(overflow.height);
     expect(overflow.overflowX).toBeLessThanOrEqual(1);
-    await first.page.screenshot({ path: '../../.scratch/layout-themes/4k-wide-small-window.png' });
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await settings.screenshot({ path: '../../.scratch/layout-themes/4k-wide-small-window.png' });
+    await settingsViewport.detach();
+    await escapeSettingsWindow(first.app, settings);
+    await viewport.send('Emulation.setDeviceMetricsOverride', {
+      width: 1000, height: 700, mobile: false,
+      deviceScaleFactor: await first.page.evaluate(() => devicePixelRatio),
+    });
+    await expect.poll(() => first.page.evaluate(() => innerWidth)).toBe(1000);
     await first.page.getByRole('button', { name: 'New project', exact: true }).click();
     const createForm = first.page.getByTestId('new-project-form');
     await expect(createForm).toBeVisible();
@@ -274,8 +291,9 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     });
     expect(restored.minimum).toEqual(restored.expected);
     await restarted.page.locator('.startup-settings-toggle').click();
-    const restartedSizes = restarted.page.getByRole('radiogroup', { name: 'Layout theme', exact: true });
-    const restartedDensity = restarted.page.getByRole('radiogroup', { name: 'Density', exact: true });
+    const restartedSettings = await settingsWindow(restarted.app);
+    const restartedSizes = restartedSettings.getByRole('radiogroup', { name: 'Layout theme', exact: true });
+    const restartedDensity = restartedSettings.getByRole('radiogroup', { name: 'Density', exact: true });
     await expect(restartedSizes.getByRole('radio', { name: /^4K\s*(Recommended)?$/ })).toHaveAttribute('aria-checked', 'true');
     await expect(restartedDensity.getByRole('radio', { name: 'Relaxed', exact: true })).toHaveAttribute('aria-checked', 'true');
   } finally {

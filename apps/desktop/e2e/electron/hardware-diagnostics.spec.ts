@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
-import { launchApp, invokeCmd, newProject, importAndPlaceMedia, tmpDir, waitForHook } from './helpers/driver';
+import { launchApp, invokeCmd, newProject, importAndPlaceMedia, settingsWindow, tmpDir, waitForHook } from './helpers/driver';
 import type { AppSettings } from '../../src/shared/app-settings';
 
 test('Linux hardware inventory and explicit probes remain separate from preferences', async ({}, testInfo) => {
@@ -19,8 +19,10 @@ test('Linux hardware inventory and explicit probes remain separate from preferen
       if (device.memory.total_mib === null) expect(device.memory.used_mib).toBeNull();
     }
     await page.locator('.startup-settings-toggle').click();
-    await page.getByRole('tab', { name: 'Performance', exact: true }).click();
-    const pane = page.locator('#settings-panel-performance');
+    // Settings are a window of their own (ADR 0178).
+    const settings = await settingsWindow(app);
+    await settings.getByRole('tab', { name: 'Performance', exact: true }).click();
+    const pane = settings.locator('#settings-panel-performance');
     await expect(pane.getByTestId('performance-gpu-usage')).toHaveCount(0);
     await expect(pane.getByRole('button', { name: 'Run benchmark', exact: true })).toHaveCount(0);
     await expect(pane.getByText('WebGPU', { exact: true })).toHaveCount(0);
@@ -31,7 +33,7 @@ test('Linux hardware inventory and explicit probes remain separate from preferen
     await expect(pane.getByRole('button', { name: 'Test acceleration', exact: true })).toHaveCount(0);
     const diagnosticsButton = pane.getByRole('button', { name: 'Hardware diagnostics', exact: true });
     await diagnosticsButton.click();
-    const dialog = page.getByRole('dialog', { name: 'Hardware diagnostics', exact: true });
+    const dialog = settings.getByRole('dialog', { name: 'Hardware diagnostics', exact: true });
     await dialog.getByRole('button', { name: 'Test acceleration', exact: true }).click();
     await expect(dialog.getByRole('button', { name: 'Test acceleration', exact: true })).toBeEnabled({ timeout: 100_000 });
     const tested = await page.evaluate(() => window.api.performanceResources.info());
@@ -53,13 +55,13 @@ test('Linux hardware inventory and explicit probes remain separate from preferen
       await expect(group.locator(':scope > .settings-toggle-hint')).toHaveCount(1);
     }
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('hardware-diagnostics.png'), animations: 'disabled' });
-    await page.keyboard.press('Escape');
+    await settings.screenshot({ path: testInfo.outputPath('hardware-diagnostics.png'), animations: 'disabled' });
+    await settings.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(diagnosticsButton).toBeFocused();
     await expect(pane).toBeVisible();
     await expect(pane.getByTestId('current-decode-devices')).toHaveText('No decoding sessions');
-    await page.screenshot({ path: testInfo.outputPath('hardware-summary.png'), animations: 'disabled' });
+    await settings.screenshot({ path: testInfo.outputPath('hardware-summary.png'), animations: 'disabled' });
     expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect.poll(async () => (await page.evaluate(() => window.api.resources.status())).reserved_mib).toBe(reserved);
     const after = await invokeCmd<AppSettings>(page, 'app_settings_get');
@@ -86,8 +88,9 @@ test('performance device display follows the actual preview decoder and clears w
     const clip = await page.evaluate(id => (window as any).__lmcutTest.activeClipProbe(id), layerId);
     const inventory = (await page.evaluate(() => window.api.performanceResources.info())).hardware?.devices ?? [];
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma');
-    await page.getByRole('tab', { name: 'Performance', exact: true }).click();
-    const pane = page.locator('#settings-panel-performance');
+    const settings = await settingsWindow(app);
+    await settings.getByRole('tab', { name: 'Performance', exact: true }).click();
+    const pane = settings.locator('#settings-panel-performance');
     const device = pane.getByTestId('current-decode-devices');
     await expect(pane.locator('.settings-section').getByRole('heading').first()).toHaveText('This computer');
     if (clip.sourceKind === 'sw') await expect(device).toHaveText('CPU (software decoding)');
@@ -97,7 +100,7 @@ test('performance device display follows the actual preview decoder and clears w
       if (clip.hwLane === 'nvdec' && nvidia.length === 1) await expect(device).toHaveText(nvidia[0]!.name);
       else await expect(device).not.toHaveText('No decoding sessions');
     }
-    await page.screenshot({ path: testInfo.outputPath('current-decoder.png'), animations: 'disabled' });
+    await settings.screenshot({ path: testInfo.outputPath('current-decoder.png'), animations: 'disabled' });
     await invokeCmd(page, 'delete_layers', { layerIds: [layerId] });
     await expect(device).toHaveText('No decoding sessions');
   } finally { await app.close(); }

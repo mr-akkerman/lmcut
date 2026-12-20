@@ -65,7 +65,6 @@ import {
   useAutoInstallUpdatesOnQuit,
 } from "./appSettingsStore";
 import { FontSelect } from "../components/FontSelect";
-import { useShellMode } from "../shell/shellStore";
 import { setPreferProxies, useProxyPrefStore } from "../state/proxyPreferenceStore";
 import {
   FPS_OPTIONS,
@@ -153,6 +152,9 @@ const CATEGORY_GROUPS: ReadonlyArray<{
   },
 ];
 
+/** Every section the panel can show, for checking a requested one. */
+export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = CATEGORY_GROUPS.flatMap((g) => g.items.map((c) => c.id));
+
 export interface CompositionState {
   /// The composition these fields describe — the OPEN one, which is also the
   /// one the form's `set_composition` / `fit_composition_to_layers` name.
@@ -175,10 +177,12 @@ export interface CompositionState {
 
 interface Props {
   readDecodeDevices?: () => import('../render/decoder/session').PreviewDecodeDevice[];
-  onClose: () => void;
-  /// Category selected when the modal mounts. System-status actions use this
+  /// Category selected when the window mounts. System-status actions use this
   /// to deep-link directly to the relevant recovery controls.
   initialCategory?: SettingsCategory;
+  /// Bumped with each request to show `initialCategory` again — the window
+  /// raised on a section while already open (ADR 0178).
+  categoryRequest?: number;
   /// Shortcut overrides owned by App.tsx. Threaded through so the
   /// Keyboard section can render the current bindings and the
   /// dispatcher re-resolves the moment the user edits.
@@ -198,6 +202,9 @@ interface Props {
   /// screen) simply omit both composition props and the project-scoped
   /// tab drops out — no separate flag to keep in sync.
   onCompositionChanged?: () => Promise<void> | void;
+  /// The editor is in Screening, where the root's canvas and duration are
+  /// shown, not changed. The editor publishes it (ADR 0178).
+  screening?: boolean;
 }
 
 function sameHits(
@@ -211,12 +218,13 @@ function sameHits(
 
 export function SettingsPanel({
   readDecodeDevices,
-  onClose,
   initialCategory = "general",
+  categoryRequest = 0,
   keybindings,
   onKeybindingsChanged,
   composition = null,
   onCompositionChanged,
+  screening = false,
 }: Props) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
@@ -226,7 +234,7 @@ export function SettingsPanel({
   // Screening does not edit the project (ADR 0169 § Keyboard), and the root's
   // canvas and duration are the project, with no undo behind them: shown there,
   // changed in Editing.
-  const compositionReadOnly = useShellMode() === "screening";
+  const compositionReadOnly = screening;
   // Project-scoped sections (composition pin, per-project toggles) talk to
   // workspace IPC, so the whole category unmounts — not just hides — when
   // there is no open project behind the panel.
@@ -246,6 +254,18 @@ export function SettingsPanel({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState("");
   const searching = normalizeQuery(query) !== "";
+  // A later request moves to its section; the first is the initial state.
+  const shownRequest = useRef(categoryRequest);
+  useEffect(() => {
+    if (shownRequest.current === categoryRequest) return;
+    shownRequest.current = categoryRequest;
+    setQuery("");
+    setCategory(initialCategory === "project" && !showProjectCategory ? "general" : initialCategory);
+  }, [categoryRequest, initialCategory, showProjectCategory]);
+  // The project closing under an open Project section leaves for General.
+  useEffect(() => {
+    if (!showProjectCategory && category === "project") setCategory("general");
+  }, [showProjectCategory, category]);
   /// Matches per page while a search runs; empty when it does not.
   const [hits, setHits] = useState<Partial<Record<SettingsCategory, number>>>({});
 
@@ -318,10 +338,9 @@ export function SettingsPanel({
   }, []);
 
   return (
-    <AppDialog
-      title={t("settings.heading")}
-      onClose={onClose}
-      panelClassName="settings-panel settings-panel--nav settings-panel--prefs"
+    <main
+      className="settings-panel settings-panel--prefs settings-window"
+      aria-label={t("settings.heading")}
     >
       <div className="settings-layout">
         <div className="settings-sidebar">
@@ -607,7 +626,7 @@ export function SettingsPanel({
           </div>
         </div>
       </div>
-    </AppDialog>
+    </main>
   );
 }
 

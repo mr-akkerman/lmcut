@@ -25,8 +25,8 @@ import {
   type HandlerMap,
   type OverrideMap,
 } from "../shortcuts/useShortcuts";
-import { wireDecodeComponent } from "../settings/decodeComponentStore";
-import { SettingsPanel } from "../settings/SettingsPanel";
+import { openSettingsWindow, useKeybindingsFromSettingsWindow, usePublishSettingsContext } from "../settings/settingsWindowHost";
+import type { SettingsContext } from "../../shared/settingsWindow";
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
 import { CardGroup, CardGroupRow } from "../components/CardGroup";
@@ -105,6 +105,8 @@ interface Props {
 /// Top-level entry surface on the shared floating-sidebar shell (ADR 0170).
 /// Every editor session starts here; the user picks New / Open / Recent or
 /// drops a project folder to advance into the editor.
+const NO_PROJECT_CONTEXT = (): SettingsContext => ({ projectOpen: false, composition: null, screening: false, decodeDevices: [] });
+
 export function StartupScreen({ onWorkspaceReady }: Props) {
   const { t } = useTranslation();
   const sidebarCollapsed = useSidebarCollapsed();
@@ -113,7 +115,6 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   const [busy, setBusy] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [keybindings, setKeybindings] = useState<KeybindingsMap>({});
   const [recentsExpanded, setRecentsExpanded] = useState(readRecentsExpanded);
@@ -143,7 +144,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   // to the catalogue's ids, exactly as App.tsx does.
   const settingsHandlers = useMemo<HandlerMap>(
     () => ({
-      openSettings: () => setSettingsOpen(true),
+      openSettings: () => void openSettingsWindow("general"),
       toggleSidebar: toggleSidebarCollapsed,
     }),
     [],
@@ -176,15 +177,10 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
       .catch(() => {});
   }, []);
 
-  // App preferences are wired at the renderer root. Load dialog-only services
-  // here and refresh shortcuts in case another window changed them.
-  useEffect(() => {
-    if (!settingsOpen) return;
-    void wireDecodeComponent();
-    keybindingsGet()
-      .then(setKeybindings)
-      .catch(() => {});
-  }, [settingsOpen]);
+  // Settings are a window of their own (ADR 0178): it saves keybindings back
+  // here, and sees that no project is open.
+  useKeybindingsFromSettingsWindow(setKeybindings);
+  usePublishSettingsContext(NO_PROJECT_CONTEXT, "startup");
 
   useEffect(() => {
     if (homeRef.current) homeRef.current.scrollTop = 0;
@@ -286,7 +282,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   // project view stays part of the startup screen so Mod+O still works. Some
   // dialogs (Update) keep their open state to themselves, so the DOM is asked
   // as well. Matched by physical key, so the chords work on any layout.
-  const modalOpen = settingsOpen || reportOpen;
+  const modalOpen = reportOpen;
   useEffect(() => {
     if (modalOpen) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -459,7 +455,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
           sidebarFooter={
             <StartupSidebarFooter
               collapsed={sidebarCollapsed}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={() => void openSettingsWindow("general")}
               onOpenReport={() => setReportOpen(true)}
             />
           }
@@ -500,15 +496,6 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                 </div>
               )}
 
-              {settingsOpen && (
-                // No composition props: there is no open project here, so the
-                // project-scoped "Project" category hides itself (see SettingsPanel).
-                <SettingsPanel
-                  onClose={() => setSettingsOpen(false)}
-                  keybindings={keybindings}
-                  onKeybindingsChanged={setKeybindings}
-                />
-              )}
               {reportOpen && <DiagnosticReport onClose={() => setReportOpen(false)} />}
             </>
           }

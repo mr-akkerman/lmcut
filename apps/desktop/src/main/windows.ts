@@ -289,3 +289,8 @@ export function secondaryExists(label: string): boolean {
   const win = wins.get(label)
   return !!win && !win.isDestroyed()
 }
+/// The live window opened under `label`, or null.
+export function secondaryWindow(label: string): BrowserWindow | null {
+  const win = wins.get(label)
+  return win && !win.isDestroyed() ? win : null
+}

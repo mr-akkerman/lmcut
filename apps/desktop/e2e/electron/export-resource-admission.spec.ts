@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { analyze, analyzeGradientRow } from '../lib/analyze.mjs'
-import { launchApp, newProject, driveExport, importAndPlaceMedia, invokeCmd, tmpDir, exportSsimFloor } from './helpers/driver'
+import { launchApp, newProject, driveExport, importAndPlaceMedia, invokeCmd, settingsWindow, tmpDir, exportSsimFloor } from './helpers/driver'
 import { exportDecoderMiB } from '../../src/shared/export-resources'
 
 const MEDIA = process.env.LMCUT_TEST_MEDIA || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/media')
@@ -37,7 +37,9 @@ test('resource rejection explains recovery and opens performance settings withou
     await page.screenshot({ path: testInfo.outputPath('resource-recovery.png') })
     await panel.getByRole('button', { name: 'Open settings', exact: true }).click()
     await expect(panel).toHaveCount(0)
-    await expect(page.locator('#settings-panel-performance').getByLabel('Memory target', { exact: true })).toBeVisible()
+    // Settings are a window of their own (ADR 0178).
+    const settings = await settingsWindow(app)
+    await expect(settings.locator('#settings-panel-performance').getByLabel('Memory target', { exact: true })).toBeVisible()
     expect((await invokeCmd<any>(page, 'app_settings_get')).resource_policy).toEqual(before.resource_policy)
   } finally { await app.close() }
 })
