@@ -323,7 +323,7 @@ describe("ProjectHeaderMenu pointer focus release", () => {
 });
 
 describe("Log console anchored to .shell-content", () => {
-  it("positions .log-console absolutely inside relative .shell-content above StatusBar", () => {
+  it("positions .log-console absolutely inside relative .shell-content", () => {
     const shellCss = readFileSync(resolve(here, "../styles/shell.css"), "utf8");
     const logCss = readFileSync(resolve(here, "../styles/log.css"), "utf8");
 

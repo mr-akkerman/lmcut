@@ -81,7 +81,7 @@ import { unavailableExportLut } from "../render/exportLuts";
 import type { CompiledFilterView } from "../../shared/filters/contract";
 import { EXPORT_AUDIO_MIX_MIB, type ExportResourceBlock } from "../../shared/export-resources";
 import type { ExportRun } from '../../shared/exportJob';
-/// The status-bar detail for an exception out of a readiness gate. A proxy or
+/// The log detail for an exception out of a readiness gate. A proxy or
 /// conform failure names its media through `prepareDetail`; any other
 /// exception — a napi deserialization error, an IPC fault — is reported as
 /// itself, because dressing it as a media failure with an empty label hides
