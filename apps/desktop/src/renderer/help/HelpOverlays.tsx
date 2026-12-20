@@ -5,7 +5,7 @@
 // straight into the editor is an existing user's: the tour is recorded as
 // seen without showing it.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { usePreviousSessionReportState } from "../app/DiagnosticReport";
 import { keybindingsGet, type KeybindingsMap } from "../ipc";
@@ -51,12 +51,15 @@ export function HelpOverlays({ ready, stage }: { ready: boolean; stage: "boot" |
  *  Settings window saves them, so every chord shown is the one that works. */
 function HelpBindings({ children }: { children: React.ReactNode }) {
   const [keybindings, setKeybindings] = useState<KeybindingsMap>({});
+  // A save from the Settings window outranks the first read still in flight.
+  const saved = useRef(false);
+  const onSaved = useCallback((next: KeybindingsMap) => { saved.current = true; setKeybindings(next); }, []);
   useEffect(() => {
     let alive = true;
-    keybindingsGet().then((next) => { if (alive) setKeybindings(next); })
+    keybindingsGet().then((next) => { if (alive && !saved.current) setKeybindings(next); })
       .catch((error) => console.warn("[help] key bindings unavailable", error));
     return () => { alive = false; };
   }, []);
-  useKeybindingsFromSettingsWindow(setKeybindings);
+  useKeybindingsFromSettingsWindow(onSaved);
   return <ShortcutBindingsProvider overrides={keybindings as OverrideMap}>{children}</ShortcutBindingsProvider>;
 }

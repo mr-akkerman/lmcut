@@ -18,7 +18,10 @@ export const useHelpStore = create<HelpState>(() => ({ tourOpen: false, guide: n
 /** Records this tour as seen. A newer tour already recorded is kept, and a
  *  failed write only means the tour shows again. */
 export function markTourSeen(): void {
-  if ((useAppSettingsStore.getState().settings.onboarding_version ?? 0) >= ONBOARDING_VERSION) return;
+  // Before the settings load the stored version is unknown, and a write could
+  // lower a newer one; the tour then simply shows again next time.
+  const { loaded, settings } = useAppSettingsStore.getState();
+  if (!loaded || (settings.onboarding_version ?? 0) >= ONBOARDING_VERSION) return;
   void setAppSettings({ onboarding_version: ONBOARDING_VERSION }).catch((error) =>
     console.warn("[onboarding] could not record the tour", error));
 }
