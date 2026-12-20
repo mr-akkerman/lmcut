@@ -77,9 +77,11 @@ export function dragMask(start: MaskBox, size: FrameSize, handle: MaskHandle, d:
   }
   const [sx, sy] = SIGN[handle];
   const c = Math.cos(rad(start.rotation)), s = Math.sin(rad(start.rotation));
-  const resize = (k: number): MaskBox => {
-    const lx = d.x * k * W, ly = d.y * k * H;
-    const bx = c * lx + s * ly, by = -s * lx + c * ly;
+  const lx = d.x * W, ly = d.y * H;
+  const dbx = c * lx + s * ly, dby = -s * lx + c * ly;
+  // The drag along the box's own axes, each part scaled by its own factor.
+  const resize = (kx: number, ky: number): MaskBox => {
+    const bx = dbx * kx, by = dby * ky;
     const bw = start.w * W, bh = start.h * H;
     // Bounded before the centre moves, so a size held at its limit keeps the
     // opposite edge pinned instead of dragging the box along.
@@ -89,17 +91,28 @@ export function dragMask(start: MaskBox, size: FrameSize, handle: MaskHandle, d:
     const w = clamp('w', nw / W), h = clamp('h', nh / H);
     return { ...start, w, h, x: ncx / W - w / 2, y: ncy / H - h / 2 };
   };
-  const inRange = (b: MaskBox) => b.x === clamp('x', b.x) && b.y === clamp('y', b.y);
-  const full = resize(1);
-  if (inRange(full)) return full;
-  // The dragged edge would carry the box's corner out of x/y's range: clamping
-  // the corner would move the opposite edge instead. Take the longest part of
-  // the drag that stays in range, so the opposite edge holds.
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 24; i++) {
-    const mid = (lo + hi) / 2;
-    if (inRange(resize(mid))) lo = mid; else hi = mid;
-  }
-  const held = resize(lo);
-  return { ...held, x: clamp('x', held.x), y: clamp('y', held.y) };
+  // A rounding step past a bound is not past it: the centre's round trip
+  // through pixels can land a corner already on the bound one ulp outside.
+  const EPS = 1e-9;
+  const inside = (f: 'x' | 'y', v: number) => v >= MASK_RANGES[f][0] - EPS && v <= MASK_RANGES[f][1] + EPS;
+  const inRange = (b: MaskBox) => inside('x', b.x) && inside('y', b.y);
+  const pinned = (b: MaskBox): MaskBox => ({ ...b, x: clamp('x', b.x), y: clamp('y', b.y) });
+  if (inRange(resize(1, 1))) return pinned(resize(1, 1));
+  // The dragged edge would carry the box's corner out of x/y's range:
+  // clamping the corner would move the opposite edge instead. Each axis of
+  // the drag goes as far as it can while the corner stays in range, so a
+  // corner held at one bound still follows the pointer along the other.
+  const longest = (fits: (k: number) => boolean) => {
+    if (fits(1)) return 1;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid; else hi = mid;
+    }
+    return lo;
+  };
+  let ky = longest((k) => inRange(resize(0, k)));
+  const kx = longest((k) => inRange(resize(k, ky)));
+  ky = longest((k) => inRange(resize(kx, k)));
+  return pinned(resize(kx, ky));
 }

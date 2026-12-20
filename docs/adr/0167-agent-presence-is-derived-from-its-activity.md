@@ -55,10 +55,11 @@ The renderer already turns an entity into a place for the Locate button
 - **From a read row**, only through one table of per-tool extractors, and only
   when the time is on a timeline:
   - `render_frames` and `analyze_look`: root timeline `t_us[]` (the first
-    one), root `layer_ids`, or the layer `compare` names;
+    one) or root `layer_ids`; for `render_frames`, also the layer its
+    `compare` names;
   - tools that name one `layer_id` (`describe_clip`, `analyze_clip`,
-    `preview_filter`): that
-    clip, without a playhead time; their source times are not mapped;
+    `preview_filter`): that clip, without a playhead time; the source times
+    of `describe_clip` and `analyze_clip` are not mapped;
   - tools that name only media or source times (`compare_frames` by
     `media_id`, `src_us` arguments): no place.
 

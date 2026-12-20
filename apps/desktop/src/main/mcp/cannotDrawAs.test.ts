@@ -2,11 +2,15 @@
 // every other frame-drawing tool answers it in its own name.
 import { describe, expect, it } from 'vitest'
 import { cannotDrawAs } from './exportTools'
+import { cannotDrawMessage, RENDER_WITHOUT_EFFECTS, RENDERER_NEEDS, type RendererCannotDraw } from '../../renderer/render/rendererCapability'
 
+// The refusal exactly as the renderer words it, so a change to its sentence
+// cannot leave a tool offering a way out it does not take.
+const fault: RendererCannotDraw & { t_us: number[] } = { error: 'RendererCannotDraw', renderer: 'canvas', missing: ['effects'], layer_ids: ['L1'], needs: RENDERER_NEEDS, t_us: [0] }
 const refusal = {
   code: 'renderer_cannot_draw',
-  message: 'render_frames refused: this host renders with the canvas fallback (no WebGL2), which cannot draw effects, and layer(s) L1 carry them at t_us 0. Nothing was drawn without them. To look anyway, pass without: ["effects"]: the frames render with effects skipped, and the answer lists them as omitted.',
-  data: { error: 'RendererCannotDraw', missing: ['effects'], options: [{ action: 'render_without_effects', tool: 'render_frames', without: ['effects'] }] },
+  message: cannotDrawMessage(fault, 'render_frames'),
+  data: { ...fault, options: [RENDER_WITHOUT_EFFECTS] } as Record<string, unknown>,
 }
 
 describe('cannotDrawAs', () => {
@@ -26,7 +30,8 @@ describe('cannotDrawAs', () => {
   it('drops the without way out for a tool that does not take it', () => {
     const r = cannotDrawAs(refusal, 'preview_filter')
     expect(r.message.startsWith('preview_filter refused:')).toBe(true)
-    expect(r.message).not.toContain('pass without')
-    expect(r.data).toEqual({ error: 'RendererCannotDraw', missing: ['effects'] })
+    expect(r.message).not.toContain('without:')
+    expect(r.data).not.toHaveProperty('options')
+    expect(r.data).toMatchObject({ error: 'RendererCannotDraw', missing: ['effects'] })
   })
 })

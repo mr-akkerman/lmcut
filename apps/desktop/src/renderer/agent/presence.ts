@@ -143,7 +143,8 @@ function operationPlace(row: AgentActivity, ctx: Ctx): AgentPresencePlace | null
   if (row.kind !== 'operation') return null
   // A long operation still running that has recorded nothing yet: the layer
   // its arguments name is where it works.
-  if (row.history_ids.length === 0 || row.effect === 'reverted') {
+  if (row.effect === 'reverted') return null
+  if (row.history_ids.length === 0) {
     return row.state === 'running' ? RUNNING_PLACES.get(row.tool)?.(row, ctx) ?? null : null
   }
   return focusOf(layerRefs(row).flatMap(id => spanOf(id, ctx) ?? []), ctx.shown)

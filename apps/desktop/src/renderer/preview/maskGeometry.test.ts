@@ -40,6 +40,20 @@ describe('mask box geometry', () => {
     expect(t.y + t.h).toBeCloseTo(0.75, 4);
   });
 
+  it('lets a corner held at one bound follow the pointer along the other', () => {
+    const t = dragMask(box, wide, 'nw', { x: -5, y: 0.2 });
+    expect(t.x).toBeCloseTo(-1, 4);
+    expect(t.y).toBeCloseTo(0.45, 4);
+    expect(t.h).toBeCloseTo(0.3, 4);
+  });
+
+  it('resizes a box already on a bound, whatever the rounding of its centre', () => {
+    const onEdge = { x: 2, y: 0.25, w: 0.5 + 16 * 2 ** -51, h: 0.5, rotation: 0 };
+    const r = dragMask(onEdge, { w: 1920, h: 1080 }, 's', { x: 0, y: 0.2 });
+    expect(r.h).toBeCloseTo(0.7, 4);
+    expect(r.x).toBeLessThanOrEqual(2);
+  });
+
   it('pins the opposite edge of a rotated box too', () => {
     const rotated = { ...box, rotation: 30 };
     const before = maskBoxPoint(rotated, wide, -1, 0);
