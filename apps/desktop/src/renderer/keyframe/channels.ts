@@ -5,6 +5,7 @@ import type { AnimTrack, EffectView, LayerSummary, Rgba } from "../ipc";
 import { effectMaskKey, MASK_DEFAULTS, MASK_FIELDS, MASK_RANGES, parseEffectMaskKey, type MaskField } from "../../shared/effects/mask";
 import { effectParamSpecs, VISUAL_EFFECT_PARAMS, type EffectParamRange } from "../../shared/effects/params";
 import { customFilterId } from "../../shared/filters/contract";
+import { BUILTIN_FILTERS } from "../../shared/filters/builtin";
 import { projectFilters } from "../state/projectFilters";
 import {
   animatableParams, readParamTrack, readPositionMode, readScaleLinked,
@@ -38,11 +39,11 @@ export function effectParamDescriptor(
   };
 }
 
-/** A project filter's `toggle` param: one stored key, 0 or 1. */
+/** A shader filter's `toggle` param (built in or the project's): one stored
+ *  key, 0 or 1. */
 function isToggleParam(kind: string, param: string): boolean {
   const id = customFilterId(kind);
-  if (id === null) return false;
-  const def = projectFilters()?.[id]?.params;
+  const def = id !== null ? projectFilters()?.[id]?.params : Object.hasOwn(BUILTIN_FILTERS, kind) ? BUILTIN_FILTERS[kind]!.params as Record<string, { kind: string }> : undefined;
   return def !== undefined && Object.hasOwn(def, param) && def[param]!.kind === "toggle";
 }
 

@@ -2786,7 +2786,9 @@
 }
 
 .filters-row-main {
-  flex: 1 1 auto;
+  /* A zero basis: a long summary wraps inside the column instead of pushing
+     the row's buttons onto a line of their own. */
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2877,7 +2879,13 @@ button.filters-row-main:focus-visible {
 
 /* The library entry's thumbnail: its frame at 16:9, whatever the project's
  * format, so rows keep one height. */
-.filters-row-thumb {
+/* A library entry's thumbnail heads its row, across the card. The slot holds
+   its place until the row comes into view and it is read, so the list does
+   not jump when it arrives. */
+.filters-row-thumb,
+.filters-row-thumb-slot {
+  display: block;
+  flex: 1 0 100%;
   width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;

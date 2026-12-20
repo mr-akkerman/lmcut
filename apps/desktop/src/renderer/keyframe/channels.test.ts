@@ -134,6 +134,11 @@ describe("a project filter's params", () => {
     }
   });
 
+  it("draw a built-in shader filter's toggle as a switch too", () => {
+    const halftone = { id: "h1", kind: "halftone", enabled: true, params: {} } as never;
+    expect(effectParamDescriptor(halftone, "color")?.widgets).toEqual(["switch"]);
+  });
+
   it("are none while the project has no filter of that id", () => {
     expect(effectParamDescriptor(custom, "amount")).toBeNull();
     expect(layerParams(layer([custom])).some((d) => d.paramKey.startsWith("effects[c1]"))).toBe(false);

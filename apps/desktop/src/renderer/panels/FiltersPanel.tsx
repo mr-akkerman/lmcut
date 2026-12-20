@@ -152,7 +152,7 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
           badge: f.category ? t(`effects.category.${f.category}`, { defaultValue: f.category }) : undefined,
           payload: { type: "effect", kind: CUSTOM_KIND_PREFIX + id, name: f.name },
           actions: [
-            { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${id}`, run: () => run(t("filters_panel.saved_to_library", { name: f.name }), () => filtersUi("save_to_library", { filter_id: id, thumbnail_at: thumbnailAt() })) },
+            { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${id}`, run: () => run(t("filters_panel.saved_to_library", { name: f.name }), () => filtersUi("save_to_library", { filter_id: id, thumbnail_at: thumbnailAt() }), refreshLibrary) },
             { label: t("filters_panel.view_source"), testId: `filters-source-${id}`, run: () => setSource({ id, name: f.name }) },
           ],
         })) }];
@@ -167,7 +167,7 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
           ],
           primary: { label: t("filters_panel.use_in_project"), testId: `filters-use-${e.entry_id}`, run: () => run(t("filters_panel.added_to_project", { name: e.name }), () => filtersUi("use_from_library", { entry_id: e.entry_id })) },
           actions: [
-            { label: t("filters_panel.delete_from_library"), testId: `filters-delete-lib-${e.entry_id}`, run: () => run(t("filters_panel.deleted_from_library", { name: e.name }), () => filtersUi("delete_from_library", { entry_id: e.entry_id }), refreshLibrary) },
+            { label: t("filters_panel.delete_from_library"), testId: `filters-delete-lib-${e.entry_id}`, run: () => run(t("filters_panel.deleted_from_library", { name: e.name }), () => filtersUi("delete_from_library", { entry_id: e.entry_id }).then((r) => { forgetThumbnail(e.entry_id); return r; }), refreshLibrary) },
           ],
         })) }];
       case "looks":
@@ -180,7 +180,7 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
             lines: l.meta.use_for.length ? [t("filters_panel.use_for", { list: l.meta.use_for.join(", ") })] : [],
             payload: { type: "look", lookId: l.look_id, name },
             ...(builtin ? {} : { actions: [
-              { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${l.look_id}`, run: () => run(t("filters_panel.saved_to_library", { name }), () => filtersUi("save_to_library", { look_id: l.look_id, thumbnail_at: thumbnailAt() })) },
+              { label: t("filters_panel.save_to_library"), testId: `filters-save-lib-${l.look_id}`, run: () => run(t("filters_panel.saved_to_library", { name }), () => filtersUi("save_to_library", { look_id: l.look_id, thumbnail_at: thumbnailAt() }), refreshLibrary) },
               { label: t("filters_panel.delete_look"), testId: `filters-delete-look-${l.look_id}`, run: () => run(t("filters_panel.deleted_look", { name }), () => filtersUi("delete_look", { look_id: l.look_id }), refreshLooks) },
             ] }),
           };
@@ -190,11 +190,12 @@ export function FiltersPanel({ selectedLayerId, visible }: { selectedLayerId: st
           id: m.id, name: m.label, payload: { type: "lut", mediaId: m.id, name: m.label },
         })) }];
     }
-    // `run`, `refreshLibrary` and `refreshLooks` only close over setters.
-  }, [tab, t, summary, library, looks, mediaById]);
+    // `run`, `refreshLibrary` and `refreshLooks` only close over setters;
+    // `selected` is read by `thumbnailAt` when a row is saved.
+  }, [tab, t, summary, library, looks, mediaById, selected]);
 
   const shown = groups
-    .map((g) => ({ ...g, rows: g.rows.filter((r) => matches(r, query) && (tag === null || (r.tags ?? []).includes(tag))) }))
+    .map((g) => ({ ...g, rows: g.rows.filter((r) => matches(r, query) && (tag === null || (r.tags ?? []).some((x) => x.toLocaleLowerCase() === tag.toLocaleLowerCase()))) }))
     .filter((g) => g.rows.length > 0);
   const total = groups.reduce((n, g) => n + g.rows.length, 0);
   const empty =
@@ -253,7 +254,6 @@ function FilterRow({ row, activeTag, onApply, onTag }: { row: Row; activeTag: st
   const { t } = useTranslation();
   const body: ReactNode = (
     <>
-      {row.thumbnailEntryId && <LibraryThumbnail entryId={row.thumbnailEntryId} />}
       <span className="filters-row-head">
         <span className="filters-row-name">{row.name}</span>
         {row.badge && <span className="filters-row-badge">{row.badge}</span>}
@@ -283,6 +283,7 @@ function FilterRow({ row, activeTag, onApply, onTag }: { row: Row; activeTag: st
   );
   return (
     <div className="filters-row" data-testid={`filters-row-${row.id}`}>
+      {row.thumbnailEntryId && <LibraryThumbnail entryId={row.thumbnailEntryId} />}
       {row.payload ? (
         <button
           type="button"
@@ -326,21 +327,56 @@ function FilterRow({ row, activeTag, onApply, onTag }: { row: Row; activeTag: st
 
 /// The library entry's `thumb.jpg`, read once per entry while the panel
 /// lives: a thumbnail is written only with its entry, so it never changes.
+/// Thumbnails read, most recently used last, and the reads in flight. The
+/// library folder is untrusted and holds up to 500 entries: reads are bounded
+/// in number at a time, the cache in size, and a failed read is not kept.
+const THUMB_CACHE_MAX = 64;
+const THUMB_READS_MAX = 4;
 const thumbnailCache = new Map<string, Promise<string | null>>();
+let thumbReads = 0;
+const thumbQueue: Array<() => void> = [];
 
+function readThumbnail(entryId: string): Promise<string | null> {
+  const hit = thumbnailCache.get(entryId);
+  if (hit) {
+    thumbnailCache.delete(entryId);
+    thumbnailCache.set(entryId, hit);
+    return hit;
+  }
+  const read = new Promise<void>((go) => { if (thumbReads < THUMB_READS_MAX) { thumbReads++; go(); } else thumbQueue.push(() => { thumbReads++; go(); }); })
+    .then(() => filtersUi<{ data_url: string | null }>("library_thumbnail", { entry_id: entryId }))
+    .then((r) => r.data_url)
+    .catch(() => { thumbnailCache.delete(entryId); return null; })
+    .finally(() => { thumbReads--; thumbQueue.shift()?.(); });
+  thumbnailCache.set(entryId, read);
+  while (thumbnailCache.size > THUMB_CACHE_MAX) thumbnailCache.delete(thumbnailCache.keys().next().value!);
+  return read;
+}
+
+/** Forgets an entry's thumbnail, once the entry is gone. */
+export function forgetThumbnail(entryId: string): void {
+  thumbnailCache.delete(entryId);
+}
+
+/** An entry's thumbnail, read once its row comes into view. */
 function LibraryThumbnail({ entryId }: { entryId: string }) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
+  const ref = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
+    if (seen || !ref.current) return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); } });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [seen]);
+  useEffect(() => {
+    if (!seen) return;
     let live = true;
-    let read = thumbnailCache.get(entryId);
-    if (!read) {
-      read = filtersUi<{ data_url: string | null }>("library_thumbnail", { entry_id: entryId }).then((r) => r.data_url, () => null);
-      thumbnailCache.set(entryId, read);
-    }
-    void read.then((u) => { if (live) setUrl(u); });
+    void readThumbnail(entryId).then((u) => { if (live) setUrl(u); });
     return () => { live = false; };
-  }, [entryId]);
-  if (!url) return null;
+  }, [entryId, seen]);
+  if (url === null) return null;
+  if (url === undefined) return <span ref={ref} className="filters-row-thumb-slot" />;
   return <img className="filters-row-thumb" src={url} alt="" draggable={false} data-testid={`filters-thumb-${entryId}`} />;
 }
 

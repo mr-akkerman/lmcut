@@ -1176,7 +1176,7 @@ const FILTERS_UI_WRITES = new Set(['add_effect', 'save_look', 'apply_look', 'del
 export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unknown; args?: unknown }): Promise<unknown> {
   const tool = typeof input.tool === 'string' ? input.tool : ''
   if (!FILTERS_UI_TOOLS.has(tool)) throw new Error(`filters_ui: unknown tool '${tool}'`)
-  const args = (typeof input.args === 'object' && input.args !== null && !Array.isArray(input.args) ? input.args : {}) as Record<string, unknown>
+  let args = (typeof input.args === 'object' && input.args !== null && !Array.isArray(input.args) ? input.args : {}) as Record<string, unknown>
   const libraryOnly = tool === 'list_library' || tool === 'delete_from_library' || tool === 'library_thumbnail'
   if (!libraryOnly && noProjectOpen(tsHost)) throw new Error(NO_PROJECT_OPEN_MESSAGE)
   // A project being opened, switched or closed still answers openedProject()
@@ -1191,13 +1191,21 @@ export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unkn
   }
   if (tool === 'library_thumbnail') {
     const jpeg = tsHost.filterLibrary ? await tsHost.filterLibrary.readThumbnail(typeof args.entry_id === 'string' ? args.entry_id : '').catch(() => null) : null
-    return { data_url: jpeg ? `data:image/jpeg;base64,${jpeg.toString('base64')}` : null }
+    // The library folder is untrusted: a small file can declare a frame that
+    // decodes to gigabytes, so only a thumbnail-sized header is shown.
+    return { data_url: jpeg && thumbnailSized(jpeg) ? `data:image/jpeg;base64,${jpeg.toString('base64')}` : null }
   }
   // The panel's own `thumbnail_at`, not a tool argument: where the entry's
   // thumbnail is drawn once it is saved.
   const thumbAt = tool === 'save_to_library' ? args.thumbnail_at : undefined
-  if (tool === 'save_to_library') delete args.thumbnail_at
+  if (tool === 'save_to_library') { const { thumbnail_at: _at, ...rest } = args; args = rest }
   const user: Actor = { kind: 'User' }
+  // Taken before the save awaits, so a thumbnail never draws a project opened
+  // meanwhile into this entry.
+  const stillCurrent = thumbAt !== undefined ? libraryHost(tsHost, user).stillCurrent() : null
+  // The filter as saved: a thumbnail drawn after an edit to it would not show
+  // the entry.
+  const savedFilter = thumbAt !== undefined && typeof args.filter_id === 'string' && Object.hasOwn(tsHost.actor.snapshot().filters, args.filter_id) ? tsHost.actor.snapshot().filters[args.filter_id]! : null
   const out = LIBRARY_TOOLS.has(tool)
     ? await runLibraryTool(tool, args, libraryHost(tsHost, user))
     : (() => { const r = tsHost.actor.mcpCallAsUser(tool, JSON.stringify(args)); return r.ok ? r.result : toolErrorResult(r.error) })()
@@ -1206,28 +1214,37 @@ export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unkn
   const record = res.structuredContent as { entry_id?: unknown; thumbnail?: boolean } | undefined
   if (thumbAt !== undefined && record && typeof record.entry_id === 'string') {
     const filterId = typeof args.filter_id === 'string' ? args.filter_id : null
-    if (await writeLibraryThumbnail(tsHost, record.entry_id, thumbAt, filterId)) record.thumbnail = true
+    if (await writeLibraryThumbnail(tsHost, record.entry_id, thumbAt, filterId, savedFilter, stillCurrent!)) record.thumbnail = true
   }
   return res.structuredContent ?? null
 }
 
 const LIBRARY_THUMB_WIDTH = 320
 
+/** A JPEG whose header declares a frame no larger than a thumbnail needs. */
+function thumbnailSized(jpeg: Uint8Array): boolean {
+  const d = stillDimensions(jpeg)
+  return d !== null && d.width > 0 && d.height > 0 && d.width <= 1920 && d.height <= 1920
+}
+
 /** A library entry's `thumb.jpg` (ADR 0177): the frame at `at.t_us` as export
  *  draws it. With a filter and a visual `at.layer_id`, the filter is drawn on
  *  that layer the way `preview_filter` draws a draft, so the thumbnail shows
  *  what it does even where the clip does not use it yet. A thumbnail is extra:
  *  any failure leaves the entry without one and answers false. */
-async function writeLibraryThumbnail(tsHost: TsActorHost, entryId: string, at: unknown, filterId: string | null): Promise<boolean> {
+async function writeLibraryThumbnail(tsHost: TsActorHost, entryId: string, at: unknown, filterId: string | null, saved: { source_wgsl: string; params: unknown } | null, stillCurrent: () => void): Promise<boolean> {
   const jobs = tsHost.exportJobs
   const library = tsHost.filterLibrary
   if (!jobs || !library || typeof at !== 'object' || at === null) return false
   const { t_us: t, layer_id: layerId } = at as { t_us?: unknown; layer_id?: unknown }
   if (typeof t !== 'number' || !Number.isFinite(t) || t < 0) return false
   try {
+    stillCurrent()
     const snap = tsHost.actor.snapshot()
     let draft: import('../../renderer/render/exportFilters').DraftFilter | undefined
     const f = filterId !== null && Object.hasOwn(snap.filters, filterId) ? snap.filters[filterId]! : null
+    // The filter changed or went while the entry was written: no thumbnail.
+    if (filterId !== null && (!f || !saved || f.source_wgsl !== saved.source_wgsl || JSON.stringify(f.params) !== JSON.stringify(saved.params))) return false
     const hit = f && typeof layerId === 'string' ? locateLayer(snap, layerId) : null
     if (f && hit && hit.layer.params.kind !== 'Audio') {
       const compiled = await sharedFilterCompiler().compile(f.source_wgsl, filterParamDecls(f.params))
@@ -1239,9 +1256,11 @@ async function writeLibraryThumbnail(tsHost: TsActorHost, entryId: string, at: u
         layer_id: hit.layer.id, effect_id: (own.find((e) => e.enabled) ?? own[0])?.id ?? DRAFT_EFFECT_ID,
       }
     }
+    stillCurrent()
     const r = await jobs.renderStills({ times_us: [t], width: LIBRARY_THUMB_WIDTH, sheet: false, ...(draft ? { draft_filter: draft } : {}) })
     const jpeg = r.frames[0]?.jpeg
-    if (!jpeg) return false
+    if (!jpeg || !thumbnailSized(jpeg)) return false
+    stillCurrent()
     await library.writeThumbnail(entryId, jpeg)
     return true
   } catch {

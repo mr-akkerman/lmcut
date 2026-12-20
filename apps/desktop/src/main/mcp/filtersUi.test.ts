@@ -70,10 +70,13 @@ describe('filters_ui', () => {
     await expect(runFiltersUiTool(host, { tool: 'filter_source', args: { filter_id: 'nope' } })).rejects.toThrow(/unknown filter/)
   })
 
+  /** A JPEG header declaring `w`×`h` (SOF0), enough for a size check. */
+  const jpegOf = (w: number, h: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 0xff, w >> 8, w & 0xff, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xd9])
+
   it('draws a library thumbnail on save from the panel, with the filter on the given clip, and serves it', async () => {
     const { host, actor } = setup()
     const layer = colorLayer(actor)
-    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9])
+    const jpeg = jpegOf(320, 180)
     const renderStills = vi.fn(async (req: { times_us: number[] }) => ({ frames: [{ t_us: req.times_us[0]!, jpeg }] }))
     Object.assign(host, { hybridDeps: { actor, workspaceDir: () => null }, exportJobs: { assertWritable() {}, renderStills } })
     const f = ok(call(actor, 'create_filter', { name: 'Gain', source_wgsl: source, params: { amount: { kind: 'number', default: 1, range: [0, 2] } }, meta }))
@@ -85,9 +88,20 @@ describe('filters_ui', () => {
     expect(thumb.data_url).toBe(`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`)
   })
 
+  it('never serves a thumbnail whose header declares a frame far past a thumbnail', async () => {
+    const { host, actor } = setup()
+    const renderStills = vi.fn(async (req: { times_us: number[] }) => ({ frames: [{ t_us: req.times_us[0]!, jpeg: jpegOf(320, 180) }] }))
+    Object.assign(host, { hybridDeps: { actor, workspaceDir: () => null }, exportJobs: { assertWritable() {}, renderStills } })
+    const f = ok(call(actor, 'create_filter', { name: 'Gain', source_wgsl: source, params: { amount: { kind: 'number', default: 1, range: [0, 2] } }, meta }))
+    const saved = await runFiltersUiTool(host, { tool: 'save_to_library', args: { filter_id: f.filter_id, thumbnail_at: { t_us: 0 } } }) as { entry_id: string }
+    // A file planted in the library folder over the app's own.
+    await (host as unknown as { filterLibrary: { writeThumbnail(id: string, b: Uint8Array): Promise<void> } }).filterLibrary.writeThumbnail(saved.entry_id, jpegOf(65535, 65535))
+    await expect(runFiltersUiTool(host, { tool: 'library_thumbnail', args: { entry_id: saved.entry_id } })).resolves.toEqual({ data_url: null })
+  })
+
   it('keeps an entry whose thumbnail could not be drawn, without one', async () => {
     const { host, actor } = setup()
-    Object.assign(host, { hybridDeps: { actor, workspaceDir: () => null }, exportJobs: { assertWritable() {}, renderStills: vi.fn().mockRejectedValue(new Error('an export is running')) } })
+    Object.assign(host, { hybridDeps: { actor, workspaceDir: () => null }, exportJobs: { assertWritable() {}, renderStills: vi.fn().mockRejectedValue(new Error('the renderer is not ready')) } })
     const f = ok(call(actor, 'create_filter', { name: 'Gain', source_wgsl: source, params: { amount: { kind: 'number', default: 1, range: [0, 2] } }, meta }))
     const saved = await runFiltersUiTool(host, { tool: 'save_to_library', args: { filter_id: f.filter_id, thumbnail_at: { t_us: 0 } } }) as { entry_id: string; thumbnail: boolean }
     expect(saved.thumbnail).toBe(false)

@@ -8,7 +8,7 @@ import "../i18n";
 import type { LayerSummary, ProjectSummary } from "../ipc";
 import { useProjectStore } from "../state/projectStore";
 import { summaryFixture } from "../testing/summaryFixture";
-import { FiltersPanel } from "./FiltersPanel";
+import { FiltersPanel, forgetThumbnail } from "./FiltersPanel";
 import { droppedFilter, endFilterDrag, FILTER_DRAG_TYPE, isFilterDrag, parseFilterDrag, setFilterDrag } from "./filterDrag";
 
 const ipc = vi.hoisted(() => ({
@@ -124,6 +124,35 @@ describe("FiltersPanel", () => {
     await waitFor(() => expect(ipc.filtersUi).toHaveBeenCalledWith("use_from_library", { entry_id: "lib1" }));
   });
 
+  it("filters the library by a tag picked on a row, until it is cleared", async () => {
+    render(<FiltersPanel selectedLayerId="pic" visible />);
+    tab(/library/i);
+    await screen.findByTestId("filters-row-lib2");
+    const retro = screen.getByTestId("filters-tag-lib2-0");
+    fireEvent.click(retro);
+    expect(screen.queryByTestId("filters-row-lib1")).toBeNull();
+    expect(screen.getByTestId("filters-tag-lib2-0").getAttribute("aria-pressed")).toBe("true");
+    // The tag is its own button: picking it applies nothing.
+    expect(ipc.filtersUi).not.toHaveBeenCalledWith("use_from_library", expect.anything());
+    fireEvent.click(screen.getByTestId("filters-tag-clear"));
+    expect(screen.getByTestId("filters-row-lib1")).toBeTruthy();
+  });
+
+  it("shows a library entry's thumbnail, and draws one at the playhead when saving to the library", async () => {
+    forgetThumbnail("lib1");
+    const { rerender } = render(<FiltersPanel selectedLayerId={null} visible />);
+    tab(/library/i);
+    expect((await screen.findByTestId("filters-thumb-lib1")).getAttribute("src")).toBe("data:image/jpeg;base64,/9j/");
+    expect(ipc.filtersUi).toHaveBeenCalledWith("library_thumbnail", { entry_id: "lib1" });
+    expect(screen.queryByTestId("filters-thumb-lib2")).toBeNull();
+    // A clip selected after the tab opened is the one the filter is drawn on.
+    rerender(<FiltersPanel selectedLayerId="pic" visible />);
+    tab(/project/i);
+    fireEvent.click(screen.getByTestId(`filters-more-${FILTER_ID}`));
+    fireEvent.click(await screen.findByTestId(`filters-save-lib-${FILTER_ID}`));
+    await waitFor(() => expect(ipc.filtersUi).toHaveBeenCalledWith("save_to_library", { filter_id: FILTER_ID, thumbnail_at: { t_us: 0, layer_id: "pic" } }));
+  });
+
   it("filters the rows by the search text", () => {
     render(<FiltersPanel selectedLayerId={null} visible />);
     fireEvent.change(screen.getByTestId("filters-search"), { target: { value: "contrast" } });
@@ -180,30 +209,5 @@ describe("droppedFilter", () => {
     endFilterDrag();
     expect(isFilterDrag(own)).toBe(false);
     expect(droppedFilter(own)).toBeNull();
-  });
-
-  it("filters the library by a tag picked on a row, until it is cleared", async () => {
-    render(<FiltersPanel selectedLayerId="pic" visible />);
-    tab(/library/i);
-    await screen.findByTestId("filters-row-lib2");
-    const retro = screen.getByTestId("filters-tag-lib2-0");
-    fireEvent.click(retro);
-    expect(screen.queryByTestId("filters-row-lib1")).toBeNull();
-    expect(screen.getByTestId("filters-tag-lib2-0").getAttribute("aria-pressed")).toBe("true");
-    // The tag is its own button: picking it applies nothing.
-    expect(ipc.filtersUi).not.toHaveBeenCalledWith("use_from_library", expect.anything());
-    fireEvent.click(screen.getByTestId("filters-tag-clear"));
-    expect(screen.getByTestId("filters-row-lib1")).toBeTruthy();
-  });
-
-  it("shows a library entry's thumbnail, and draws one at the playhead when saving to the library", async () => {
-    render(<FiltersPanel selectedLayerId="pic" visible />);
-    tab(/library/i);
-    expect((await screen.findByTestId("filters-thumb-lib1")).getAttribute("src")).toBe("data:image/jpeg;base64,/9j/");
-    expect(screen.queryByTestId("filters-thumb-lib2")).toBeNull();
-    tab(/project/i);
-    fireEvent.click(screen.getByTestId(`filters-more-${FILTER_ID}`));
-    fireEvent.click(await screen.findByTestId(`filters-save-lib-${FILTER_ID}`));
-    await waitFor(() => expect(ipc.filtersUi).toHaveBeenCalledWith("save_to_library", { filter_id: FILTER_ID, thumbnail_at: { t_us: 0, layer_id: "pic" } }));
   });
 });
