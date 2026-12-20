@@ -205,7 +205,8 @@ it; `formatCommandError.ts` maps every variant to a tier through an exhaustive
   `FpsLockedByContent`, …): `errors.*` copy (en-US, ru-RU) with ids resolved to
   display names, never raw uuids.
 
-No toast layer: prevention plus the status bar is the NLE convention.
+No toast layer: prevention plus the action log and its feedback notices is the
+NLE convention.
 
 ### i18n
 

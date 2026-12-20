@@ -159,7 +159,7 @@ selection without moving the playhead; an unselected one is selected first.
 - **Copy/paste** share one slot with the clip clipboard. A keyframe copy is a
   snapshot grouped by property, rebased so the earliest key is at zero. Paste
   puts it at the playhead on **every selected clip**, matching by property name;
-  properties the target lacks are skipped and named on the status bar. A Static
+  properties the target lacks are skipped and named in the action log. A Static
   target becomes Keyframed with **only** the pasted keys; a Keyframed target
   keeps its keys and pasted ones replace what they land on. Keys past the
   target's end are kept.
@@ -283,8 +283,8 @@ Edit menu and on Editing's selection bar.
 
 **Link override.** `Alt+Shift+G` (also a View menu toggle and a palette row) is a session switch standing in for a held `Alt`: every site that consults
 links treats them as absent — click selects one member, drag moves or
-duplicates one, blade and `Mod+B` split one, marquee takes what it touched. The
-status bar shows `Links off` and link accents dim to 40 %. Nothing is written:
+duplicates one, blade and `Mod+B` split one, marquee takes what it touched. A
+`Links off` row shows at the foot of the sidebar and link accents dim to 40 %. Nothing is written:
 memberships stay, no history entry, not persisted. MCP is unaffected (agents
 pass `escape_link`).
 
@@ -590,9 +590,9 @@ body that moves or stays.
 **Predicted, then enforced.** One pure planner (`renderer/ripple/plan.ts`)
 computes the plan or the refusal. The actor applies it; the renderer runs it on
 its mirror to grey the menu row, strip button and menu entry *with the reason*,
-using the same wording the status bar prints for a real refusal. The actor stays
-authoritative: an unpredicted refusal lands on the status bar. No toast, no
-dialog.
+using the same wording the action log prints for a real refusal. The actor stays
+authoritative: an unpredicted refusal lands in the action log and as a
+feedback notice. No dialog.
 
 **A selected gap** ([Timeline selection](#timeline-selection)) closes under
 `Delete`, `Backspace`, `Shift+Delete` or its menu row: the gap is the hole,
@@ -858,7 +858,7 @@ hybrid), so split, mark and discard land on identical frames. Each is one commit
 and one undo. A greyed verb gives the reason (no interior boundary; nothing
 unchecked; an apply running). Unchecking every shot is refused (that is a
 delete). Two boundaries snapping to one frame are refused for discard, with the
-remedy (raise the minimum shot length). No confirmation dialog; the status bar
+remedy (raise the minimum shot length). No confirmation dialog; the action log
 reports Started → Ok/Err under one `op_id`. After a split the Panel reviews the
 first segment (which keeps the clip's id); a discard that removes it selects the
 first surviving segment (not its link partners). After a mark the review stays.
@@ -1305,7 +1305,7 @@ All three stand down in a text field, since a switch unmounts the mode's own
 fields with what was typed in them. Digit keys match by physical key, so
 `Mod+1` and `Mod+2` work on layouts such as AZERTY, where the digits are
 shifted.
-The header, the menu bar and the status bar are the same in both; only the
+The sidebar and the header are the same in both; only the
 active mode is mounted, so there is one player surface. The mode persists in
 `<userData>/shell.json`: a first run opens in Editing, since a new project
 has nothing to screen yet, and every later run in the mode last used. Nothing
