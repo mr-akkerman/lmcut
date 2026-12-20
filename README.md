@@ -97,8 +97,8 @@ before you edit."*
 
 ![Editing mode: media pool, preview with an animated title and a caption, and the timeline with caption, graphics and footage tracks](docs/assets/editing.jpg)
 
-**Workspace.** Open any **Library** panel from the sidebar (Media Pool, Transitions, Caption, Markers,
-Role Mixer, Shots, Playhead, History) beside the preview, and edit any selected clip in the collapsible
+**Workspace.** Open any **Library** panel from the sidebar (Media Pool, Transitions, Filters, Caption,
+Markers, Role Mixer, Shots, Playhead, History) beside the preview, and edit any selected clip in the collapsible
 right-hand **Inspector** (*Frame*, *Time*, *Audio*, *Effects*).
 
 **Timeline.** Filmstrips and waveforms, frame-accurate SMPTE editing, ripple delete, linked audio and
@@ -197,13 +197,15 @@ keyframe controls, export ranges and reusable presets. Agents export through the
 2. **Create a project.** A project is a folder; LMCut keeps everything in it.
 3. **Connect your agent** (below), write your first brief and press play.
 
+Windows and Linux installers come from the same build pipeline and will be published in an upcoming release.
+
 ### Learn as you go
 
 ![The first-run tour over the start screen: "You direct. The agent cuts."](docs/assets/tour.jpg)
 
 On first launch a six-card tour explains the idea: you direct, the agent cuts; a project is a folder; the
 two modes; briefs and review; connecting an agent; where help lives. Skip it or replay it any time from
-**Help → Show the Tour**.
+**Help → Show the Tour**, or from the Guide.
 
 ![The Guide: the main scenarios on the left, short steps for working with an agent on the right](docs/assets/guide.jpg)
 
@@ -211,8 +213,6 @@ The **Guide** (`F1`, **Help → Guide**, or *Guide* on the start screen) walks t
 few plain steps each: starting a project, cutting by hand, working with an agent, directing with briefs,
 reviewing the agent's work, captions, filters, Motifs, export and search. Shortcuts in it follow your own
 key bindings.
-
-Windows and Linux installers come from the same build pipeline and will be published in an upcoming release.
 
 ### Connect your agent
 
@@ -277,8 +277,8 @@ and **[Motif authoring](docs/motif-authoring.md)** cover the graphics engine and
 - **[Data model](docs/data-model.md)**: project state, history, persistence, validation.
 - **[Render](docs/render.md)** and **[Preview](docs/preview.md)**: the renderer and the interactive preview.
 - **[Export](docs/export.md)**: pipeline, settings, ranges, audio, jobs and presets.
-- **[Filter authoring](docs/filter-authoring.md)**: built-in filters, looks, LUTs and the WGSL contract
-  for agent-written filters.
+- **[Filter authoring](docs/filter-authoring.md)**: the WGSL contract, limits and recipes for
+  agent-written filters.
 - **[Captions](docs/captions.md)** and **[Audio](docs/audio.md)**: caption ingestion and the audio engine.
 - **[Conformance](docs/conformance.md)**: end-to-end gates that export real media and check frame
   alignment, audio sync and colour.
