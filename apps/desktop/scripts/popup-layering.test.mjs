@@ -71,12 +71,12 @@ test("every app popup Positioner stacks on an app layer token", async () => {
   let positionerCount = 0;
   for (const file of rendererFiles) {
     const source = await readFile(file, "utf8");
-    const tags = source.match(/<(?:[A-Za-z]+\.Positioner|App(?:Menu|Select|Popover)Positioner)\b[^>]*>/gs) ?? [];
+    const tags = source.match(/<(?:[A-Za-z]+\.Positioner|App(?:Menu|Select|Popover|Combobox)Positioner)\b[^>]*>/gs) ?? [];
     if (file === positionerWrapperPath) {
       // These delegates inherit className from their callers. Check that the
       // class is forwarded, then scan every wrapper call site below as well
       // as raw Base UI Positioners; skipping this file alone loses that guard.
-      assert.equal(tags.length, 3, "expected all three Positioner delegates");
+      assert.equal(tags.length, 4, "expected all four Positioner delegates");
       for (const tag of tags) {
         assert.ok(tag.includes("{...props}"), "Positioner delegate must forward its props");
         assert.ok(!tag.includes("className="), "Positioner delegate must preserve the caller's className");

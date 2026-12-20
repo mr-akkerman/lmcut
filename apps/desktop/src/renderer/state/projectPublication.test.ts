@@ -253,6 +253,16 @@ describe('active publication registration', () => {
     detach()
   })
 
+  it('the Settings window, which mounts no mirror, does not wait on a barrier the editor owns', async () => {
+    const f = fixture()
+    attachProjectPublication(f.client)()
+    vi.stubGlobal('location', { search: '?settings=project' })
+    try {
+      await expect(awaitProjectPublication(version(1))).resolves.toBeUndefined()
+    } finally { vi.unstubAllGlobals() }
+    await expect(awaitProjectPublication(version(1))).rejects.toMatchObject({ reason: 'unavailable' })
+  })
+
   it('only explicitly allowed startup lifecycle barriers succeed without a mounted owner', async () => {
     const f = fixture()
     attachProjectPublication(f.client)()

@@ -55,6 +55,7 @@ vi.mock("../panels/PanelBodies", () => {
   return {
     MediaPanelBody: body("media"),
     TransitionsPanelBody: body("transitions"),
+    FiltersPanelBody: body("filters"),
     CaptionPanelBody: body("caption"),
     MarkerPanelBody: body("marker"),
     RoleMixerPanelBody: body("role-mixer"),
@@ -351,7 +352,7 @@ describe("toggleSidebar shortcut, command catalog, and View menu", () => {
       { toggleSidebar: toggleSidebarCollapsed },
       {
         addColorLayer: noop,
-        addTextLayer: noop,
+        addTextLayer: noop, addAdjustmentLayer: noop,
         openMotifPicker: noop,
         openAgentPanel: noop,
         createCheckpoint: noop,

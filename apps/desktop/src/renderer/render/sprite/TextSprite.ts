@@ -7,8 +7,10 @@
 import { CanvasTextMetrics, Text, TextStyle, type Container, type TextStyleFontWeight } from "pixi.js";
 
 import { DEFAULT_CAPTION_FONT_FAMILY } from "../../../shared/fonts";
+import { fontGeneration } from "../fonts/loadFontsIntoFaceSet";
 import type { ResolvedTextView } from "../resolveView";
 import { fitFontSize, type TextFit } from "../textBox";
+import { karaokeMarkup, karaokeTag } from "../karaokeMarkup";
 import type { StageableSprite } from "./StageableSprite";
 
 export interface TextSpriteInit {
@@ -179,6 +181,16 @@ export class TextSprite implements StageableSprite {
   /// the same layer.
   private boxW: number | null = null;
   private boxH: number | null = null;
+  /// The frame an effect mask is measured in (ADR 0176), in this node's local
+  /// units: the `naturalSize` rectangle with the layer's anchor on the origin,
+  /// which is where `update` lands `(x, y)` — the same box the gizmo and the
+  /// mask's canvas handles draw.
+  maskFrame(): { x: number; y: number; w: number; h: number } | null {
+    const size = this.naturalSize();
+    if (!size) return null;
+    return { x: -this.boxAnchor.x * size.w, y: -this.boxAnchor.y * size.h, w: size.w, h: size.h };
+  }
+
   /// What the last `update` did with the font size, for the `GizmoProbe`
   /// read-back. Held here and not recomputed on demand because the UI must be
   /// told what was RENDERED, and a fresh computation could answer from a style
@@ -210,6 +222,8 @@ export class TextSprite implements StageableSprite {
       }),
     });
   }
+
+  private boxAnchor = { x: 0.5, y: 0.5 };
 
   get displayObject(): Container {
     return this.text;
@@ -266,10 +280,12 @@ export class TextSprite implements StageableSprite {
     const boxH = boxW === null ? null : boxAxis(view.box_h);
     const lineHeight = finiteOr0(view.line_height);
     const letterSpacing = finiteOr0(view.letter_spacing);
+    const k = view.karaoke ?? null, hl = view.highlight ?? null;
     this.boxW = boxW;
     this.boxH = boxH;
     const sig =
-      `${view.content}|${view.font_family}|${view.font_size_px}|${view.weight}|${view.italic}|${align}|` +
+      // A face landing late changes every measurement taken before it.
+      `${fontGeneration()}|${view.content}|${view.font_family}|${view.font_size_px}|${view.weight}|${view.italic}|${align}|` +
       `${view.color.r},${view.color.g},${view.color.b},${view.color.a}|` +
       // The box joins the signature because it IS a measurement input: a wrap
       // width change re-flows the lines. `valign` rides along so the two box
@@ -280,7 +296,9 @@ export class TextSprite implements StageableSprite {
       // cost an unchanged box zero re-measures per frame.
       `${boxW ?? "-"},${boxH ?? "-"},${valign},${lineHeight},${letterSpacing}|` +
       `${o ? `${o.width}:${o.color.r},${o.color.g},${o.color.b}` : "-"}|` +
-      `${sh ? `${sh.offset_x},${sh.offset_y},${sh.blur}:${sh.color.r},${sh.color.g},${sh.color.b},${sh.color.a}` : "-"}`;
+      `${sh ? `${sh.offset_x},${sh.offset_y},${sh.blur}:${sh.color.r},${sh.color.g},${sh.color.b},${sh.color.a}` : "-"}|` +
+      // The lit span re-rasterizes the block once per word, never per frame.
+      `${hl && k ? `${hl[0]},${hl[1]}:${k.color.r},${k.color.g},${k.color.b},${k.color.a}` : "-"}`;
 
     if (sig !== this.appliedSig) {
       this.appliedSig = sig;
@@ -321,12 +339,15 @@ export class TextSprite implements StageableSprite {
       }
       // Re-create the style (TextStyle is mutable but Pixi recommends
       // re-assignment for predictable atlas invalidation).
-      this.text.text = view.content;
-      this.text.style = style ?? textStyleFor(si, this.fitState.effectivePx);
+      const plain = style ?? textStyleFor(si, this.fitState.effectivePx);
+      const lit = k && hl ? litText(view.content, plain, hl, k.color) : null;
+      this.text.text = lit?.text ?? view.content;
+      this.text.style = lit?.style ?? plain;
     }
 
     // Per-frame transforms and alpha are cheap and do not rebuild the atlas.
     const anchorX = view.anchor_x ?? 0.5, anchorY = view.anchor_y ?? 0.5;
+    this.boxAnchor = { x: anchorX, y: anchorY };
     // Auto on both axes short-circuits the measurement, not just the
     // arithmetic: there is nothing to place the block against, and Auto width
     // must not start paying for `getLocalBounds` per frame.
@@ -368,6 +389,23 @@ export class TextSprite implements StageableSprite {
   dispose(): void {
     this.text.destroy({ children: true, texture: true });
   }
+}
+
+/// The karaoke highlight drawn over `plain`: the same lines the plain text
+/// wraps into, the lit span in its own fill. Only the fill differs, so the
+/// block keeps the size the box fit measured. Null when the markup cannot be
+/// built, which draws the text unlit.
+function litText(content: string, plain: TextStyle, range: [number, number], color: { r: number; g: number; b: number; a: number }): { text: string; style: TextStyle } | null {
+  const lines = CanvasTextMetrics.measureText(content, plain).lines;
+  const tag = karaokeTag(content);
+  const text = karaokeMarkup(content, lines, range, tag);
+  if (text === null) return null;
+  const style = plain.clone();
+  // The lines are already broken as the plain text wraps. Pixi's tagged wrap
+  // measures a word split by a tag piece by piece and could break it again.
+  style.wordWrap = false;
+  style.tagStyles = { [tag]: { fill: { color: (color.r << 16) | (color.g << 8) | color.b, alpha: color.a / 255 } } };
+  return { text, style };
 }
 
 /// Local bounds are anchor-independent in width/height (`Text.updateBounds`

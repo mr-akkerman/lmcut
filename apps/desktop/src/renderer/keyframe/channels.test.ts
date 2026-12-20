@@ -6,6 +6,7 @@ import { resolveNavLayer } from "./nav";
 import { batchParamTrackEntries, removeKeys, selectionGroups } from "../timeline/keyframeBatch";
 import { keyframeSnapshot, pasteEntriesFor } from "./clipboard";
 import { marqueeHitKeyframes } from "../timeline/marquee";
+import { setProjectFilters } from "../state/projectFilters";
 
 const keyed = <T,>(value: T): AnimTrack<T> => ({
   mode: "Keyframed", extrapolate: HOLD_EXTRAPOLATION,
@@ -101,5 +102,45 @@ describe("layer animation channels", () => {
     expect(marqueeHitKeyframes({ tracks, rows, pxPerSec: 100,
       box: { x0: -1, x1: 1, y0: 24, y1: 40 },
     })).toEqual([]);
+  });
+});
+
+describe("a project filter's params", () => {
+  const FID = "00000000-0000-4000-8000-00000000f001";
+  const custom: EffectView = { id: "c1", kind: `custom.${FID}`, enabled: true, params: {} };
+
+  it("are animatable fields with the filter's range, owned by the filter's name", () => {
+    setProjectFilters({ [FID]: { name: "Dimmer", revision: 1, key: "k", params: { amount: { kind: "number", default: 0.5, range: [0, 1] } } } });
+    try {
+      expect(effectParamDescriptor(custom, "amount")).toMatchObject({ paramKey: "effects[c1].params[amount]", fallback: 0.5, min: 0, max: 1 });
+      const owned = layerParams(layer([custom])).filter((d) => d.paramKey.startsWith("effects[c1]"));
+      expect(owned.map((d) => d.owner?.name)).toEqual(["Dimmer"]);
+      expect(readLayerParamTrack(layer([custom]), "effects[c1].params[amount]")).toEqual({ mode: "Static", value: 0.5 });
+    } finally {
+      setProjectFilters(undefined);
+    }
+  });
+
+  it("draw a toggle as a switch and every other kind as a number field", () => {
+    setProjectFilters({ [FID]: { name: "Dimmer", revision: 1, key: "k", params: {
+      amount: { kind: "number", default: 0.5, range: [0, 1] },
+      invert: { kind: "toggle", default: 0, range: [0, 1] },
+    } } });
+    try {
+      expect(effectParamDescriptor(custom, "invert")).toMatchObject({ min: 0, max: 1, step: 1, widgets: ["switch"] });
+      expect(effectParamDescriptor(custom, "amount")?.widgets).toEqual(["number"]);
+    } finally {
+      setProjectFilters(undefined);
+    }
+  });
+
+  it("draw a built-in shader filter's toggle as a switch too", () => {
+    const halftone = { id: "h1", kind: "halftone", enabled: true, params: {} } as never;
+    expect(effectParamDescriptor(halftone, "color")?.widgets).toEqual(["switch"]);
+  });
+
+  it("are none while the project has no filter of that id", () => {
+    expect(effectParamDescriptor(custom, "amount")).toBeNull();
+    expect(layerParams(layer([custom])).some((d) => d.paramKey.startsWith("effects[c1]"))).toBe(false);
   });
 });

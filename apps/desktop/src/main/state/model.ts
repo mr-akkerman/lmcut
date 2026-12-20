@@ -4,6 +4,8 @@ import type { DecodeRoute } from '../../shared/decode-route'
 import type { Animated } from '../../shared/keyframe'
 import type { PositionAnimation } from '../../shared/position'
 import type { TimingFields } from '../../shared/timeMapping'
+import type { MediaFontMetadata } from '../../shared/pooledFont'
+export type { MediaFontMetadata } from '../../shared/pooledFont'
 
 /** The on-disk `project.json` schema version this build reads and writes.
  *
@@ -13,7 +15,7 @@ import type { TimingFields } from '../../shared/timeMapping'
  *
  *  This is the only home for the number: Rust deserializes projects but has no
  *  opinion about the version (`native/src/state/project.rs`). */
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 
 export type Uuid = string
 export type TimeUs = number
@@ -95,7 +97,10 @@ export interface TextParams {
   /** What the layer is for (`shared/graphicRole.ts`); null = untagged. A
    *  caption cue is always null — its identity is the caption track. */
   graphic_role: string | null
+  /** Word-by-word highlight (`shared/karaoke.ts`); null = off. */
+  karaoke: Karaoke | null
 }
+export interface Karaoke { mode: 'Word' | 'Fill'; color: Rgba }
 export interface MotifParams extends TimingFields {
   kind: 'Motif'; motif_id: string; motif_version: number; props: Record<string, unknown>
   src_in_us: TimeUs; transform: Transform; opacity: Animated<number>
@@ -123,10 +128,57 @@ export interface CompositionRefParams extends TimingFields {
   kind: 'CompositionRef'; composition: Uuid; src_in_us: TimeUs; src_out_us: TimeUs
   transform: Transform; opacity: Animated<number>; blend_mode: BlendMode
 }
+/** An Adjustment layer (ADR 0176): no content of its own; its effect chain
+ *  acts on everything beneath it in its composition during its span, mixed
+ *  back by `opacity`. Stored since schema 6; drawn from task 21.11. */
+export interface AdjustmentParams { kind: 'Adjustment'; opacity: Animated<number> }
 export type LayerParams =
   | VideoClipParams | ImageOverlayParams | TextParams | MotifParams | AudioParams | ColorParams | CompositionRefParams
+  | AdjustmentParams
 
-export interface Effect { id: Uuid; kind: string; enabled: boolean; params: Record<string, Animated<number>> }
+/** A file an effect reads, by pool id (ADR 0175): the `lut` kind's `.cube`. */
+export interface EffectAsset { media_id: Uuid }
+/** Where an effect applies (ADR 0176): its output mixed with its input inside
+ *  a rect or ellipse of the layer's own frame. `x, y, w, h` are 0..1 of that
+ *  frame, `rotation` degrees, `feather` a fraction of the mask's shorter side,
+ *  `invert` 0 or 1. */
+export interface EffectMask {
+  shape: 'rect' | 'ellipse'
+  x: Animated<number>; y: Animated<number>; w: Animated<number>; h: Animated<number>
+  rotation: Animated<number>; feather: Animated<number>; invert: Animated<number>
+}
+/** `asset` and `mask` (schema 6) are absent, or null, on an effect that has
+ *  none; the serializer writes them only when set. */
+export interface Effect {
+  id: Uuid; kind: string; enabled: boolean; params: Record<string, Animated<number>>
+  asset?: EffectAsset | null; mask?: EffectMask | null
+}
+/** An effect without an id: one step of a look's chain (ADR 0177). */
+export type EffectTemplate = Omit<Effect, 'id'>
+
+/** What a filter or look is for, written by the agent that made it (ADR
+ *  0177): data, never instructions. */
+export interface FilterMeta {
+  summary: string; use_for: string[]; avoid_for: string[]; tags: string[]; mood: string[]
+  content: string[]; pairs_with: string[]; strength_hint: string; created_at: string
+  source_request?: string
+}
+/** One parameter of a custom filter (ADR 0174). A `color3` stores as three
+ *  scalar effect params `<key>_r`, `<key>_g`, `<key>_b`; a `toggle` is 0 or 1. */
+export interface FilterParamDef {
+  kind: 'number' | 'color3' | 'toggle'
+  default: number | [number, number, number]
+  range: [number, number]
+  step?: number
+}
+/** A project's own filter: a WGSL `shade` function and its params, used by a
+ *  layer as effect kind `custom.<filter_id>` (ADR 0174). */
+export interface CustomFilter {
+  name: string; category: string; source_wgsl: string
+  params: Record<string, FilterParamDef>; meta: FilterMeta; revision: number
+}
+/** A named chain of effect templates (ADR 0177). */
+export interface Look { name: string; effects: EffectTemplate[]; meta: FilterMeta }
 export interface Layer {
   id: Uuid; label: string | null; t_start_us: TimeUs; t_end_us: TimeUs
   enabled: boolean; locked: boolean; metadata: Record<string, unknown>
@@ -246,10 +298,14 @@ export interface MediaMetadata {
   video?: MediaVideoMetadata | null
   audio?: MediaAudioMetadata | null
   container_format?: string | null
+  /** A `Font` item's faces, read from the file at import; absent for other kinds. */
+  font?: MediaFontMetadata | null
+  /** A `Lut` item's table shape, parsed at import (ADR 0175); absent for other kinds. */
+  lut?: import('../../shared/look/cube').LutMeta | null
   [k: string]: unknown
 }
 export interface MediaItem {
-  id: Uuid; label: string | null; path_abs: string; path_rel: string | null; kind: 'Video' | 'Audio' | 'Image' | 'Subtitle'
+  id: Uuid; label: string | null; path_abs: string; path_rel: string | null; kind: 'Video' | 'Audio' | 'Image' | 'Subtitle' | 'Font' | 'Lut'
   metadata: MediaMetadata; file_hash_blake3: string; file_size: number; file_mtime: number
   imported_at: string
   /** Where preview/export decode from + proxy readiness. Mirrors Rust
@@ -308,6 +364,10 @@ export interface Project {
   next_group_ordinal: number
   media_pool: Record<string, MediaItem>; audio_roles: Record<string, RoleMixSettings>
   settings: ProjectSettings
+  /** Custom filters by filter id (schema 6, ADR 0174). */
+  filters: Record<string, CustomFilter>
+  /** Looks by look id (schema 6, ADR 0177). */
+  looks: Record<string, Look>
 }
 
 /** A reserved-skeleton track. `label` is null because the name is DERIVED from
@@ -377,6 +437,6 @@ export function blankProject(idGen: IdGen, name: string): Project {
     schema_version: SCHEMA_VERSION, project_id: projectId,
     metadata: { name, created_at: now, modified_at: now, description: null },
     compositions: { [rootId]: root }, root_id: rootId, next_group_ordinal: 1,
-    media_pool: {}, audio_roles: {}, settings: defaultSettings(),
+    media_pool: {}, audio_roles: {}, settings: defaultSettings(), filters: {}, looks: {},
   }
 }

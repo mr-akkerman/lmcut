@@ -4,6 +4,7 @@
 .kind-audio { background: var(--color-green-900); color: var(--color-green-300); }
 .kind-image { background: #581c87; color: var(--color-purple-300); }
 .kind-subtitle { background: #713f12; color: var(--color-amber-300); }
+.kind-font { background: #134e4a; color: var(--color-teal-300); }
 /* No `.kind-group`, deliberately: a Group is the one kind with no medium of
    its own, so it keeps `.media-kind`'s neutral slate rather than borrowing a
    colour that would claim it holds one (docs/features.md). */
@@ -563,6 +564,17 @@
      pane's content fits the same box, with per-pane overflow scrolling
      inside `.settings-content` instead. */
   height: min(var(--dialog-height-settings), calc(100vh - calc(64 * var(--ui-px))));
+}
+
+/* The Settings window (ADR 0178): the panel fills its own OS window, with no
+   dialog chrome around it. */
+.settings-panel.settings-window {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .settings-layout {

@@ -99,7 +99,7 @@ function buildLogCommand(onToggle: () => void): CommandDef {
     { toggleLog: onToggle } as HandlerMap,
     {
       addColorLayer: noop,
-      addTextLayer: noop,
+      addTextLayer: noop, addAdjustmentLayer: noop,
       openMotifPicker: noop,
       openAgentPanel: noop,
       createCheckpoint: noop,

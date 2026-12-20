@@ -311,7 +311,8 @@
   background: var(--card);
 }
 
-.media-thumbnail.is-audio {
+.media-thumbnail.is-audio,
+.media-thumbnail.is-font {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -324,6 +325,21 @@
   max-width: calc(36 * var(--ui-px));
   max-height: calc(36 * var(--ui-px));
   stroke-width: 1.5;
+}
+
+/* A LUT item's swatch, graded through the table. */
+.media-lut-swatch {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* A font item's specimen, set in its own face. */
+.media-font-specimen {
+  font-size: var(--font-size-hero);
+  line-height: 1;
+  color: var(--muted-foreground);
 }
 
 .media-item-name {

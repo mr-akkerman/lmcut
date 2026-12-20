@@ -4,9 +4,7 @@
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -19,7 +17,7 @@ import { SidebarRow } from "@/components/SidebarRow";
 import { blurAfterMouseActivation } from "@/components/blurAfterMouseActivation";
 import { cn } from "@/lib/utils";
 import { useAgentPresence } from "../agent/presence";
-import { regionRootOf } from "../focus/focusRegion";
+import { useReturnFocusOnUnmount } from "../focus/useReturnFocusOnUnmount";
 import { recentsList, workspaceDir, type RecentEntry } from "../ipc";
 import { rendererOS } from "../platform";
 import {
@@ -58,24 +56,6 @@ export interface SidebarProjectsProps {
   refreshKey?: number | undefined;
 }
 
-/** Hands focus back to the enclosing focus region (`.shell-sidebar`) if a
- *  sidebar-owned control unmounts while focused (for example on sidebar
- *  collapse, ADR 0041). */
-function useReturnFocusOnUnmount<T extends HTMLElement>() {
-  const ref = useRef<T | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const region = regionRootOf(el);
-    return () => {
-      if (!el.contains(document.activeElement)) return;
-      const target = regionRootOf(el) ?? region;
-      if (target?.isConnected) target.focus({ preventScroll: true });
-    };
-  }, []);
-  return ref;
-}
-
 /** Recent projects section inside the editor's floating sidebar. Shows the
  *  active project marked at the top of the list with live agent state on its
  *  second line, collapses past the default cap behind "Show all", and adapts to
@@ -92,6 +72,7 @@ export function SidebarProjects({
 }: SidebarProjectsProps = {}) {
   const { t } = useTranslation();
   const disabledReasonId = useId();
+  const listId = useId();
   const [recents, setRecents] = useState<RecentEntry[]>([]);
   const [workspaceState, setWorkspaceState] = useState<{
     path: string | null;
@@ -195,7 +176,7 @@ export function SidebarProjects({
         )}
       </div>
 
-      <ul className="shell-sidebar-projects-list">
+      <ul id={listId} className="shell-sidebar-projects-list">
         {shown.map((item) => {
           const icon = <AppIcon icon={FilmIcon} size="heading" aria-hidden />;
 
@@ -263,6 +244,7 @@ export function SidebarProjects({
         <ProjectsDisclosureRow
           expanded={expanded}
           totalCount={items.length}
+          controls={listId}
           onToggle={() => setExpanded((prev) => !prev)}
         />
       )}
@@ -351,10 +333,12 @@ function NewProjectHeaderButton({
 function ProjectsDisclosureRow({
   expanded,
   totalCount,
+  controls,
   onToggle,
 }: {
   expanded: boolean;
   totalCount: number;
+  controls: string;
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
@@ -371,6 +355,7 @@ function ProjectsDisclosureRow({
           : t("startup.recent_show_all", { count: totalCount })
       }
       aria-expanded={expanded}
+      aria-controls={controls}
       data-testid="shell-sidebar-projects-toggle"
       onClick={onToggle}
     />

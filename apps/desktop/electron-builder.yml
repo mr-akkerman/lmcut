@@ -92,6 +92,11 @@ extraResources:
   # ride with every copy, so it ships as a file beside the app's resources.
   - from: ../../LICENSE
     to: LICENSE.txt
+  # The font library's SIL Open Font License texts: the fonts themselves ride
+  # in the renderer bundle, and the license asks that it travel with them.
+  - from: assets/fonts/library/licenses
+    to: fonts/licenses
+    filter: ["*.txt"]
   - from: src/shared/motifs/builtin
     to: motifs/builtin
     filter: ["**/*"]

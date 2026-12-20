@@ -348,12 +348,16 @@ export function DropStrip({
   const refused = mediaRefused || clipRefused;
   const lockRefused = clipValidity === "locked";
   // WHICH refusal, not merely whether: a fresh lane refuses for three different
-  // reasons — a composition that would contain itself (media), a subject set
+  // reasons — a composition that would contain itself or a font file (media), a subject set
   // that would overlap itself on the one new lane, and a locked subject — and
   // "Overlap" on an empty lane reads as a bug. Amber for a lock, red for the
   // rest, the vocabulary every lane and the ghost in this row already use.
   const refusalLabel = mediaRefused
-    ? t("timeline.drop_cycle")
+    ? visibleDropPreview?.plan.validity === "font"
+      ? t("timeline.drop_font")
+      : visibleDropPreview?.plan.validity === "lut"
+        ? t("timeline.drop_lut")
+        : t("timeline.drop_cycle")
     : clipValidity === "collision"
       ? t("timeline.drop_collision", { defaultValue: "Overlap" })
       : lockRefused

@@ -110,6 +110,8 @@ export function prodMediaLayer(
       const span = imageLayerSpanUs(item.metadata as { duration_us: number | null; video?: { nb_frames?: number | null } | null })
       return { params: imageOverlayParams(mediaId, mediaExtent(item), null, canvas), durationUs: span, autoPairAudio: null }
     }
+    case 'Font':
+      throw new Error('a font is not placed on the timeline; set it on a Text layer by its family')
     default:
       throw new Error(`unsupported media kind for add_media_layer: ${item.kind}`)
   }
@@ -264,7 +266,7 @@ const MECHANICAL: Record<string, (a: Record<string, unknown>) => { op: string; a
 export const PRODUCTION_OPS = new Set<string>([
   'retime_layers', 'set_preserve_pitch',
   'add_track', 'update_layer',
-  'add_color_layer', 'add_text_layer', 'add_media_layer', 'paste_layer',
+  'add_color_layer', 'add_adjustment_layer', 'add_text_layer', 'add_media_layer', 'paste_layer',
   'add_demo_color_layer', 'add_demo_text_layer',
   // Remaining mechanical + meta channels
   'move_layer', 'move_layers', 'move_layers_to_new_track', 'restack_layer', 'trim_layer', 'delete_layers', 'ripple_delete_layers', 'ripple_delete_gap', 'remove_media', 'paste_layers', 'set_layers_enabled', 'split_layer_linked',

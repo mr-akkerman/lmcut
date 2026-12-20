@@ -76,6 +76,21 @@ describe("EffectPickerList", () => {
     expect(onPick).toHaveBeenCalledWith("blur");
   });
 
+  it("ArrowDown walks the rows as drawn, even when the catalog interleaves categories", async () => {
+    // Registration order blur, chromakey, lens_blur: drawn as Blur (blur,
+    // lens_blur) then Keying (chromakey).
+    const mixed: EffectPickItem[] = [
+      items[0]!, items[1]!,
+      { kind: "lens_blur", label: "Lens blur", desc: "Bokeh", category: "blur", categoryLabel: "Blur" },
+    ];
+    const onPick = vi.fn();
+    render(<EffectPickerList items={mixed} onPick={onPick} />);
+    await userEvent.type(screen.getByRole("searchbox"), "{ArrowDown}");
+    expect(screen.getByTestId("effect-pick-lens_blur").getAttribute("aria-selected")).toBe("true");
+    await userEvent.type(screen.getByRole("searchbox"), "{ArrowDown}{Enter}");
+    expect(onPick).toHaveBeenCalledWith("chromakey");
+  });
+
   it("clicking a row picks it", async () => {
     const onPick = renderList();
     await userEvent.click(screen.getByTestId("effect-pick-chromakey"));

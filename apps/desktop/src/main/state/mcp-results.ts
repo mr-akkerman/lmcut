@@ -1,3 +1,4 @@
+import { MASK_FIELDS } from '../../shared/effects/mask'
 // apps/desktop/src/main/state/mcp-results.ts
 //
 // What a mutator ANSWERS with: the committed record(s), read back from the
@@ -17,7 +18,10 @@
 // requested one (today: the frame/sample-grid snap). The policy for what may be
 // adjusted silently and what must refuse lives with the mutations; this file
 // only reports the difference.
-import type { Composition, Layer, Project, Uuid } from './model'
+import { filterStoredSpecs } from '../../shared/filters/contract'
+import type { LutMeta } from '../../shared/look/cube'
+import { readFontMeta, type MediaFontMetadata } from '../../shared/pooledFont'
+import type { Animated, Composition, Layer, Look, Project, Uuid } from './model'
 import { stitchIdOf } from './mutations/stitch'
 import { eachLayer, videoDisplaySize } from './model'
 import type { HistoryOpRef, HistoryStatus } from './history'
@@ -139,7 +143,44 @@ export function linkRecord(p: Project, id: Uuid): LinkRecord | null {
   return null
 }
 
-export interface EffectRecord { effect_id: Uuid; layer_id: Uuid; kind: string; enabled: boolean; index: number; params: Record<string, unknown> }
+/** A project filter as MCP answers it (ADR 0174, ADR 0177): its meta is the
+ *  project's words, marked so, never the app's. The source is left out; the
+ *  catalog carries it. */
+export function filterRecord(p: Project, id: string): Record<string, unknown> | null {
+  const f = Object.hasOwn(p.filters, id) ? p.filters[id]! : null
+  if (!f) return null
+  return {
+    filter_id: id, kind: `custom.${id}`, name: f.name, category: f.category, revision: f.revision,
+    params: f.params, stored_params: filterStoredSpecs(f.params), meta: f.meta, written_by: 'project',
+  }
+}
+
+/** A look as MCP answers it (ADR 0177): its templates in effectRecord's
+ *  shape — a static param or mask field its number, a keyed one its track
+ *  with `local_t_us`, no `params` when none is set — so an all-static look
+ *  goes back to save_look as it came; meta marked with who wrote it. */
+export function lookRecord(lookId: string, look: Look, writtenBy: 'app' | 'project'): Record<string, unknown> {
+  const wire = (v: Animated<number>) => (v.mode === 'Static' ? v.value : localKeyTimes(v))
+  return {
+    look_id: lookId, name: look.name, written_by: writtenBy, meta: look.meta,
+    effects: look.effects.map((t) => {
+      const params = Object.entries(t.params)
+      let mask: Record<string, unknown> | undefined
+      if (t.mask) {
+        mask = { shape: t.mask.shape }
+        for (const f of MASK_FIELDS) mask[f] = wire(t.mask[f])
+      }
+      return {
+        kind: t.kind, enabled: t.enabled,
+        ...(params.length ? { params: Object.fromEntries(params.map(([k, v]) => [k, wire(v)])) } : {}),
+        ...(t.asset ? { asset: { media_id: t.asset.media_id } } : {}),
+        ...(mask ? { mask } : {}),
+      }
+    }),
+  }
+}
+
+export interface EffectRecord { effect_id: Uuid; layer_id: Uuid; kind: string; enabled: boolean; index: number; params: Record<string, unknown>; asset?: { media_id: Uuid }; mask?: Record<string, unknown> }
 export function effectRecord(p: Project, layerId: Uuid, effectId: Uuid): EffectRecord | null {
   const hit = located(p, layerId)
   if (!hit) return null
@@ -151,14 +192,24 @@ export function effectRecord(p: Project, layerId: Uuid, effectId: Uuid): EffectR
   // bound, which has none, stays absent), an animated one its track (keys
   // layer-local: `local_t_us` on the wire).
   const params: Record<string, unknown> = {}
-  for (const k of Object.keys(effectParamSpecs(e.kind) ?? {})) { const d = effectParamDefault(e.kind, k); if (d !== null) params[k] = d }
+  for (const k of Object.keys(effectParamSpecs(e.kind, p.filters) ?? {})) { const d = effectParamDefault(e.kind, k, p.filters); if (d !== null) params[k] = d }
   for (const [k, track] of Object.entries(e.params)) params[k] = track.mode === 'Static' ? track.value : localKeyTimes(track)
-  return { effect_id: e.id, layer_id: layerId, kind: e.kind, enabled: e.enabled, index, params }
+  // The mask in the same shape: a static field its number, a keyed one its track.
+  let mask: Record<string, unknown> | undefined
+  if (e.mask) {
+    mask = { shape: e.mask.shape }
+    for (const f of MASK_FIELDS) mask[f] = e.mask[f].mode === 'Static' ? e.mask[f].value : localKeyTimes(e.mask[f])
+  }
+  return { effect_id: e.id, layer_id: layerId, kind: e.kind, enabled: e.enabled, index, params, ...(e.asset ? { asset: { media_id: e.asset.media_id } } : {}), ...(mask ? { mask } : {}) }
 }
 
 export interface MediaRecord {
   media_id: Uuid; kind: string; label: string | null; path: string
   duration_us: number | null; width: number | null; height: number | null; has_audio: boolean
+  /** A `Font` item's faces: the family a layer names to use it. */
+  font?: MediaFontMetadata
+  /** A `Lut` item's table shape (ADR 0175). */
+  lut?: LutMeta
 }
 export function mediaRecord(p: Project, id: Uuid): MediaRecord | null {
   const m = p.media_pool[id]
@@ -168,7 +219,14 @@ export function mediaRecord(p: Project, id: Uuid): MediaRecord | null {
     duration_us: m.metadata.duration_us ?? null,
     width: videoDisplaySize(m.metadata.video)?.width ?? null, height: videoDisplaySize(m.metadata.video)?.height ?? null,
     has_audio: m.kind === 'Audio' || m.metadata.audio != null,
+    ...(m.kind === 'Font' ? fontField(m.metadata.font) : {}),
+    ...(m.kind === 'Lut' && m.metadata.lut ? { lut: { dims: m.metadata.lut.dims, size: m.metadata.lut.size, title: m.metadata.lut.title } } : {}),
   }
+}
+
+function fontField(raw: unknown): { font?: MediaFontMetadata } {
+  const font = readFontMeta(raw)
+  return font ? { font } : {}
 }
 
 // ── Diffs between the two snapshots ─────────────────────────────────────────

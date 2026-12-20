@@ -26,8 +26,12 @@
 // the gradient and so bands the same whether it ran or not: an exact
 // pass-through at amount 0, and the predicted ring around a hard step.
 //
+// The single-pass shader ops (filters/shaderOps: grades, stylise, optics) each
+// get a phase per condition that compares GPU pixels with their CPU reference
+// over a whole image; glow's passes get one per condition too.
+//
 // And a third condition, `wgsl-webgpu`, which runs the WGSL half of the
-// dual-source sharpen and highlights on a real WebGPU device — the backend the PREVIEW uses,
+// dual-source sharpen, highlights and colour grades on a real WebGPU device — the backend the PREVIEW uses,
 // and one nothing else in the repo executes.
 
 import { execFileSync } from "child_process";
@@ -35,6 +39,7 @@ import { existsSync } from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 
+import { createRequire } from "module";
 import { electronBinPath } from "../lib/electron-bin.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -50,6 +55,10 @@ if (!existsSync(ELECTRON_BIN)) {
   );
   process.exit(2);
 }
+
+// The colour-op phases load the product's TS sources; transpile them once here.
+const shaderOpsGate = createRequire(import.meta.url)("./shaderOps.cjs").prepare();
+process.on("exit", () => shaderOpsGate.cleanup());
 
 const MAIN = path.join(__dirname, "main.cjs");
 const WGSL_MAIN = path.join(__dirname, "wgsl.cjs");
@@ -252,6 +261,60 @@ if (!wgsl.unavailable) {
   const ok = h && near(h.zero, [102, 153]) && near(h.lower, [102, 148]) && near(h.lift, [102, 161]);
   console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU highlights`, JSON.stringify(h));
   if (!ok) failed = true;
+}
+
+// Single-pass shader ops: GPU against the CPU reference. f16 reads the float target,
+// so the bound is two float16 steps near 1 (2 x 2^-11); the 8-bit pool adds
+// its quantisation, amplified by the grade's slope; WebGPU compares in 8-bit
+// units after the rgba8 round trip, so one step covers rounding.
+for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", f16Result, 0.001]]) {
+  for (const kind of shaderOpsGate.kinds) {
+    const name = `shaderOp:${kind}`;
+    const p = result.phases?.[name];
+    // Identity is exact on the f16 path (the shell returns the sample).
+    const identityOk = p && (!p.identity || p.identityMaxDiff <= (label === "f16" ? 0 : limit));
+    // A stepped kind (posterize, dither) flips a whole level where the 8-bit
+    // pool's rounding moves a pixel across a step edge, so on that pool it is
+    // held to "almost every pixel exact" instead of a max.
+    const stepped = label === "default" && shaderOpsGate.stepped.includes(kind);
+    const matchOk = p && (stepped ? p.offFraction <= 0.03 : p.maxDiff <= limit);
+    const ok = p && !p.error && p.glError === 0 && p.moved > 0.01 && identityOk && matchOk;
+    console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} ${name}`, JSON.stringify(p));
+    if (!ok) failed = true;
+  }
+}
+// readImage's half-float fallback, under a faked driver refusing FLOAT reads:
+// it was refused once, then read the same image to a float16 step near 1.
+for (const [label, result] of [["default", defaultResult], ["f16", f16Result]]) {
+  const p = result.phases?.["readImage:halfFallback"];
+  const ok = p && !p.error && p.glError === 0 && p.refused === 1 && p.length > 0 && p.sameLength === true && typeof p.maxDiff === "number" && p.maxDiff <= 0.001;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} readImage:halfFallback`, JSON.stringify(p));
+  if (!ok) failed = true;
+}
+// Glow: the default pool hands each filter an 8-bit input, so its limit is one
+// 8-bit step; the f16 pool's is a float16 step near 1.
+for (const [label, result, limit] of [["default", defaultResult, 1 / 255], ["f16", f16Result, 0.001]]) {
+  const p = result.phases?.bloom;
+  const ok = p && !p.error && p.glError === 0 && p.identityMaxDiff <= limit
+    && p.darkened <= limit && p.overAlpha <= limit && p.meanGain > 0.005;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} bloom`, JSON.stringify(p));
+  if (!ok) failed = true;
+}
+if (!wgsl.unavailable) {
+  // The bloom passes' WGSL on WebGPU, 8-bit: one step of slack.
+  const p = wgsl.phases?.bloomWgsl;
+  const ok = p && !p.error && p.identityMaxDiff <= 1 && p.darkened <= 1 && p.overAlpha <= 1 && p.meanGain > 1;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU bloomWgsl`, JSON.stringify(p));
+  if (!ok) failed = true;
+}
+if (!wgsl.unavailable) {
+  for (const kind of shaderOpsGate.kinds) {
+    const name = `shaderOpWgsl:${kind}`;
+    const p = wgsl.phases?.[name];
+    const ok = p && !p.error && p.maxDiff <= 1;
+    console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU ${name}`, JSON.stringify(p));
+    if (!ok) failed = true;
+  }
 }
 
 if (failed) {

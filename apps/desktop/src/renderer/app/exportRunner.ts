@@ -1,4 +1,5 @@
 import { listen } from "@/bridge/events";
+import { compiledExportFilters, withDraftFilter, type DraftFilter } from "../render/exportFilters";
 import { remove, writeFile } from "@/bridge/fs";
 import { convertFileSrc } from "@/bridge/ipc";
 import { getAudioEffect } from "../../shared/audioEffects/catalog";
@@ -27,6 +28,7 @@ import { type ProxyState } from "../panels/mediaReadiness";
 import { type PreviewSurfaceHandle } from "../preview/PreviewSurface";
 import { hasVisibleContent, referencedVideoMediaIds } from "../render/activeVideoLayers";
 import { classifyWebcodecsDecodability } from "../render/decoder/probeSourceDecodable";
+import { withoutCaptionTracks } from "../render/captionBurn";
 import { resolveDecode } from "../render/decodeRoute";
 import { resolveEncodeTarget, type EncodeTarget } from "../render/encodeTarget";
 import {
@@ -75,9 +77,11 @@ import { useDecodeComponentStore } from "../settings/decodeComponentStore";
 import { rootCompositionOf, useProjectStore } from "../state/projectStore";
 
 import type { TFunction } from 'i18next';
+import { unavailableExportLut } from "../render/exportLuts";
+import type { CompiledFilterView } from "../../shared/filters/contract";
 import { EXPORT_AUDIO_MIX_MIB, type ExportResourceBlock } from "../../shared/export-resources";
 import type { ExportRun } from '../../shared/exportJob';
-/// The status-bar detail for an exception out of a readiness gate. A proxy or
+/// The log detail for an exception out of a readiness gate. A proxy or
 /// conform failure names its media through `prepareDetail`; any other
 /// exception — a napi deserialization error, an IPC fault — is reported as
 /// itself, because dressing it as a media failure with an empty label hides
@@ -219,8 +223,10 @@ export function createExportRunner(deps: {
     signal: AbortSignal, onWaiting: (labels: string[]) => void,
   ): Promise<{ ok: true; decodeRouting: ExportDecodeRouting } | { ok: false; detail: string | null }> {
     const store = useProjectStore.getState();
+    // The media `proj` names: a stills request draws a snapshot the store may trail.
+    const projMedia = new Map(proj.media.map((m) => [m.id, m]));
     const referencedMedia = [...referencedVideoMediaIds(proj, startUs, endUs)]
-      .map((id) => store.mediaById.get(id))
+      .map((id) => projMedia.get(id) ?? store.mediaById.get(id))
       .filter((m): m is MediaSummary => !!m);
     // Native decode converts relay frames in GL ingest passes: without WebGL
     // it is as unusable as a missing component, so `auto` keeps every source
@@ -283,16 +289,23 @@ export function createExportRunner(deps: {
   /// alongside an export, and invisible to the export panel. `without:
   /// ["effects"]` composites with clip effects skipped (the preview's
   /// effects-off mode) and marks each frame that held one `omitted`.
+  /// `compare_effect_ids` renders each time twice, "before" with those effects
+  /// switched off and "after" as the project stands, in that order;
+  /// `disabled_effect_ids` renders each time once with those effects off.
   async function runStills(
-    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[] },
+    request: { times_us: number[]; width: number; settings: ExportRun["settings"]; without?: readonly OmittableFeature[]; compare_effect_ids?: readonly string[]; disabled_effect_ids?: readonly string[]; draft_filter?: DraftFilter },
     signal: AbortSignal,
-  ): Promise<Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[] }>> {
+  ): Promise<Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[]; variant?: "before" | "after" }>> {
     if (runningRef.current || pendingFinalization.current) throw new Error("an export is running; render frames after it finishes");
     runningRef.current = true;
     const restorePreview = previewRef.current?.suspendForExport("agent");
     try {
-      const summary = await projectSummary().catch(() => useProjectStore.getState().summary);
-      if (!summary) throw new Error("No project loaded.");
+      const read = await projectSummary().catch(() => useProjectStore.getState().summary);
+      if (!read) throw new Error("No project loaded.");
+      // `preview_filter`'s draft, drawn as if committed; nothing is written.
+      const draft = request.draft_filter;
+      if (draft && !Object.values(read.compositions).some((c) => c.tracks.some((t) => t.layers.some((l) => l.id === draft.layer_id)))) throw new Error(`layer ${draft.layer_id} is not in this project`);
+      const summary = draft ? withDraftFilter(read, draft) : read;
       const comp = rootCompositionOf(summary);
       const frameUs = Math.ceil((1_000_000 * comp.fps_den) / comp.fps_num);
       const times = [...new Set(request.times_us.map((t) => Math.max(0, Math.min(Math.round(t), Math.max(0, comp.duration_us - frameUs)))))].sort((a, b) => a - b);
@@ -311,12 +324,17 @@ export function createExportRunner(deps: {
       const omittedAt = new Set(effects ? [] : times.filter((t) => drawNeeds(summary, summary.root_id, t, t + frameUs).has("effects")));
       const gate = await videoGate(summary, times[0]!, times.at(-1)! + frameUs, request.settings, cap, signal, () => { });
       if (!gate.ok) throw new Error(gate.detail ?? "render cancelled");
-      const out: Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[] }> = [];
-      for (const t of times) {
+      const out: Array<{ t_us: number; width: number; height: number; jpeg: ArrayBuffer; omitted?: OmittableFeature[]; variant?: "before" | "after" }> = [];
+      const compared = request.compare_effect_ids ? new Set(request.compare_effect_ids) : null;
+      const summaryMedia = new Map(summary.media.map((m) => [m.id, m]));
+      const passes: Array<{ variant?: "before" | "after"; disabled?: ReadonlySet<string> }> = compared
+        ? [{ variant: "before", disabled: compared }, { variant: "after" }]
+        : request.disabled_effect_ids ? [{ disabled: new Set(request.disabled_effect_ids) }] : [{}];
+      for (const t of times) for (const pass of passes) {
         if (signal.aborted) throw new Error("render cancelled");
         const range = { startUs: t, endUs: t + frameUs };
         const plans = await prepareExportResourcePlans({
-          summary, media: useProjectStore.getState().mediaById, routing: gate.decodeRouting, ...range,
+          summary, media: summaryMedia, routing: gate.decodeRouting, ...range,
           bitDepth: 8, nativeEncoder: false, outputWidth: comp.width, outputHeight: comp.height, signal,
         });
         const reservation = await admitExportResources(plans, false, signal, () => { });
@@ -327,6 +345,8 @@ export function createExportRunner(deps: {
             resourcePlan: reservation.plan,
             encoderConfig: { codec: "", width: comp.width, height: comp.height, bitrate: 1, framerate: comp.fps_num / comp.fps_den },
             outputFps: { num: comp.fps_num, den: comp.fps_den },
+            // Captions are always drawn: an agent reads these frames to check
+            // the picture, captions included, whatever burn-in a job chooses.
             ...range,
             writeChunk: async () => { },
             signal,
@@ -334,9 +354,16 @@ export function createExportRunner(deps: {
             decodeRouting: gate.decodeRouting,
             stills: effects ? { width: request.width } : { width: request.width, effects: false },
             onStill: (s) => { if (!got) got = { width: s.width, height: s.height, jpeg: s.jpeg }; },
+            ...(pass.disabled ? { disabledEffectIds: pass.disabled } : {}),
+            ...(draft ? { customFilters: { [draft.filter_id]: draft.compiled } } : {}),
+            summary,
           });
           if (!got) throw new Error(`no frame rendered at ${t} µs`);
-          out.push({ t_us: t, ...(got as { width: number; height: number; jpeg: ArrayBuffer }), ...(omittedAt.has(t) ? { omitted: ["effects" as const] } : {}) });
+          out.push({
+            t_us: t, ...(got as { width: number; height: number; jpeg: ArrayBuffer }),
+            ...(omittedAt.has(t) ? { omitted: ["effects" as const] } : {}),
+            ...(pass.variant ? { variant: pass.variant } : {}),
+          });
         } finally {
           reservation.release();
         }
@@ -373,6 +400,9 @@ export function createExportRunner(deps: {
     // Idle preview decoders retain leases. Yield before preparation/encoder
     // admission, and stay suspended through finish, cancellation and mux.
     let restorePreview: (() => void) | undefined;
+    // The programs of the project filters the picture draws, read before any
+    // wait, mix or sink (ADR 0174) and handed to the export as they were read.
+    let preparedFilters: Record<string, CompiledFilterView> | undefined;
     try {
       restorePreview = previewRef.current?.suspendForExport("export");
       const cap = await capability();
@@ -400,9 +430,25 @@ export function createExportRunner(deps: {
           // Every video path composites with this renderer (the GL ones need
           // WebGL, which draws everything), so content it cannot draw refuses
           // here, before any wait or encode — never an export without it.
-          const refusal = cannotDraw(cap, drawNeeds(proj, proj.root_id, sUs, eUs));
+          // Caption tracks left out of the picture need nothing drawn.
+          const drawn = settings.burnCaptions === false ? withoutCaptionTracks(proj) : proj;
+          const refusal = cannotDraw(cap, drawNeeds(drawn, drawn.root_id, sUs, eUs));
           if (refusal) {
             setExportState({ kind: "error", detail: cannotDrawDetail(refusal), code: "renderer_cannot_draw", fault: refusal });
+            return;
+          }
+          // A LUT the picture reads that is gone stops it here too, before
+          // any wait, mix or sink (runExport reads the tables themselves).
+          const goneLut = unavailableExportLut(drawn);
+          if (goneLut !== null) {
+            setExportState({ kind: "error", detail: t("export_dialog.lut_unavailable", { name: goneLut }) });
+            return;
+          }
+          // So does a project filter that is missing or does not compile.
+          try {
+            preparedFilters = await compiledExportFilters(drawn);
+          } catch (e) {
+            setExportState({ kind: "error", detail: e instanceof Error ? e.message : String(e) });
             return;
           }
         }
@@ -840,6 +886,8 @@ export function createExportRunner(deps: {
           bitDepth: compositeBitDepth(settings),
           ...(nativeSink && sinkTarget ? { nativeSinkPixFmt: sinkTarget.pixFmt } : {}),
           ...(decodeRouting ? { decodeRouting } : {}),
+          burnCaptions: settings.burnCaptions,
+          ...(preparedFilters ? { customFilters: preparedFilters } : {}),
         });
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

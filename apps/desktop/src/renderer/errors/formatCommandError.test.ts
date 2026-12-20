@@ -82,6 +82,21 @@ describe("formatCommandError — curated tier", () => {
     } finally { await i18n.changeLanguage('en-US'); }
   });
 
+  it('words the heavy-effects cap for a person, naming the clip, in English and Russian', async () => {
+    seedStore();
+    const out = formatCommandError({ error: 'InvalidArgument', field: 'kind',
+      detail: 'layer l-a would hold 9 heavy effects (blur, lens_blur, tilt_shift, glow, halation); a layer holds at most 8: remove one first' } as never);
+    expect(out.message).toBe('“Interview A” already has 8 heavy effects (blurs and glows). Remove one before adding another.');
+    expect(out.message).not.toContain('l-a');
+    await i18n.changeLanguage('ru-RU');
+    try {
+      expect(i18n.t(out.i18n_key!, out.i18n_args!)).toContain('На «Interview A» уже 8 тяжёлых эффектов');
+    } finally { await i18n.changeLanguage('en-US'); }
+    const chain = formatCommandError({ error: 'InvalidArgument', field: 'kind',
+      detail: 'these effects hold 10 heavy effects (blur, lens_blur, tilt_shift, glow, halation); a layer holds at most 8' } as never);
+    expect(chain.message).toBe('These effects hold 10 heavy effects (blurs and glows); a clip takes at most 8.');
+  });
+
   it('names a collision without inventing limits when no positive free span exists', () => {
     seedStore();
     const out = formatCommandError({ error: 'RetimeRejected', reason: {

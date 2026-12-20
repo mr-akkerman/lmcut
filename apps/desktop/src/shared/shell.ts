@@ -68,6 +68,15 @@ export function readSidebarCollapsedArgument(argv: readonly string[]): boolean |
   return null
 }
 
+/** E2E launches pass `LMCUT_SUPPRESS_TOUR=1`; main hands it to the main
+ *  window as this switch, so the first-run tour (ADR 0179) stays shut for
+ *  that run without writing to the app settings. */
+const SUPPRESS_TOUR_SWITCH = '--lmcut-suppress-tour'
+
+export const suppressTourArgument = (suppress: boolean): string[] => suppress ? [SUPPRESS_TOUR_SWITCH] : []
+
+export const readSuppressTourArgument = (argv: readonly string[]): boolean => argv.includes(SUPPRESS_TOUR_SWITCH)
+
 export function isShellMode(value: unknown): value is ShellMode {
   return typeof value === 'string' && (SHELL_MODES as readonly string[]).includes(value)
 }

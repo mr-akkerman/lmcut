@@ -12,6 +12,9 @@ import { jumpToLayer } from "../state/navigation";
 import { useGroupOrdinals, useProjectSummary } from "../state/projectStore";
 import { Field } from "./Field";
 import { PropSection } from "./PropSection";
+import { BUNDLED_FONT_FAMILIES } from "../../shared/fonts";
+
+const CORE_FAMILIES = new Set(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()));
 
 /// What a field prints when the summary carries no answer. A dash, not a blank
 /// row: "we don't know" and "the row isn't there" are different statements.
@@ -61,8 +64,12 @@ export function MediaFields({
   const summary = useProjectSummary();
   const ordinals = useGroupOrdinals();
   const references = useMemo(
-    () => mediaReferencesFor(media.id, summary, ordinals, t),
-    [media.id, summary, ordinals, t],
+    // A project font of a core family never draws (core is looked up first),
+    // so no layer uses it.
+    () => media.font && CORE_FAMILIES.has(media.font.family.toLowerCase())
+      ? []
+      : mediaReferencesFor(media.font ? { fontFamily: media.font.family } : media.id, summary, ordinals, t),
+    [media.id, media.font, summary, ordinals, t],
   );
 
   const kindLabel = t(`kinds.${media.kind.toLowerCase()}`, {
@@ -118,16 +125,37 @@ export function MediaFields({
         <Field label={t("property_panel.kind")}>
           <span className="text-xs text-muted-foreground">{kindLabel}</span>
         </Field>
-        <Field label={t("property_panel.duration")}>
-          <span className="font-mono text-xs text-muted-foreground">
-            {media.duration_us === null
-              ? ABSENT
-              : formatMediaDuration(media.duration_us)}
-          </span>
-        </Field>
-        <Field label={t("property_panel.media_resolution")}>
-          <span className="text-xs text-muted-foreground">{resolution}</span>
-        </Field>
+        {media.kind === "Font" ? (
+          // A font has no time or picture: what it draws is its family (the
+          // name a text layer uses), its weights and its slant.
+          <>
+            <Field label={t("property_panel.font_family_name")}>
+              <span className="text-xs text-muted-foreground" style={media.font ? { fontFamily: `"${media.font.family}", sans-serif` } : undefined}>
+                {media.font?.family ?? ABSENT}
+              </span>
+            </Field>
+            <Field label={t("property_panel.font_weights")}>
+              <span className="text-xs text-muted-foreground">
+                {media.font
+                  ? `${media.font.weight[0] === media.font.weight[1] ? media.font.weight[0] : `${media.font.weight[0]}–${media.font.weight[1]}`}${media.font.italic ? ` · ${t("property_panel.font_italic")}` : ""}`
+                  : ABSENT}
+              </span>
+            </Field>
+          </>
+        ) : (
+          <>
+            <Field label={t("property_panel.duration")}>
+              <span className="font-mono text-xs text-muted-foreground">
+                {media.duration_us === null
+                  ? ABSENT
+                  : formatMediaDuration(media.duration_us)}
+              </span>
+            </Field>
+            <Field label={t("property_panel.media_resolution")}>
+              <span className="text-xs text-muted-foreground">{resolution}</span>
+            </Field>
+          </>
+        )}
         <Field label={t("property_panel.media_size")}>
           <span className="text-xs text-muted-foreground">
             {formatBytes(media.size_bytes)}
@@ -144,7 +172,8 @@ export function MediaFields({
           </span>
         </Field>
       </PropSection>
-      <PropSection
+      {/* A font or a LUT is never decoded: no route, codec or pixel format to show. */}
+      {media.kind !== "Font" && media.kind !== "Lut" && <PropSection
         layerKind={SECTION_KIND}
         sectionId="decode"
         title={t("property_panel.media_decode")}
@@ -175,7 +204,7 @@ export function MediaFields({
             </span>
           </Field>
         )}
-      </PropSection>
+      </PropSection>}
       <PropSection
         layerKind={SECTION_KIND}
         sectionId="usage"

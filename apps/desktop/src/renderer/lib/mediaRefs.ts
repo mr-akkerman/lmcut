@@ -19,7 +19,10 @@ export function mediaRefCounts(
   const out = new Map<string, number>();
   for (const comp of Object.values(compositions)) {
     for (const track of comp.tracks) {
-      for (const { params } of track.layers) {
+      for (const { params, effects } of track.layers) {
+        // A LUT is used by the effects that read it (ADR 0175): one count
+        // per layer, however many of its effects name it.
+        for (const id of new Set((effects ?? []).flatMap((e) => (e.asset ? [e.asset.media_id] : [])))) out.set(id, (out.get(id) ?? 0) + 1);
         if (
           params.kind !== "VideoClip" &&
           params.kind !== "ImageOverlay" &&

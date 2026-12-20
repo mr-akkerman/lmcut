@@ -4,6 +4,7 @@ import { formatParam, paramNumberFormat, type KfWidget } from "../keyframe/descr
 import { autoKeyTrack } from "../keyframe/autoKey";
 import { AppNumberField } from "./AppNumberField";
 import { AppSlider } from "./AppSlider";
+import { AppSwitch } from "./AppSwitch";
 import { resolveAnimated } from "../render/animated";
 import { collapseToStatic } from "../keyframe/edits";
 import { AnimatableField, displayValue } from "./AnimatableField";
@@ -155,6 +156,16 @@ export function KeyframeField({
             disabled={inputsDisabled}
             ariaLabel={label}
             onValueChange={commitDebounced}
+          />
+        );
+      case "switch":
+        return (
+          <AppSwitch
+            key={`switch-${i}`}
+            checked={value >= 0.5}
+            disabled={inputsDisabled}
+            ariaLabel={label}
+            onCheckedChange={(on) => commit(on ? 1 : 0)}
           />
         );
       case "readout":

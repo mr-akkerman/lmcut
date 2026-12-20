@@ -132,6 +132,41 @@ accident, closing the window asks before discarding, and success, discard or
 editor teardown releases the reservation and deletes the intermediates
 (`render/exportFinalization.ts`). Intermediates are not in the cache LRU.
 
+## Captions
+
+Two settings on the dialog's **Subtitle** tab (and `start_export`'s
+`settings`) decide what an export does with captions
+([captions.md](captions.md)). Neither is part of an export preset: what a
+project does with its captions is the project's choice, and a recipe saved
+before these fields existed must still read as complete.
+
+- **`burnCaptions`** (default on). Off, the export draws the project without
+  its caption-role tracks, in the root and in every Group
+  (`render/captionBurn.ts`). `render_frames` always draws captions: an agent
+  reads its frames to check the picture, captions included.
+- **`captionsFile`** — `none` (default), `srt` or `vtt`. The captions that
+  play in the export are written beside the published video, named after it
+  (`cut.mp4` → `cut.srt`): Text layers on enabled caption-role tracks of the
+  root and of the Groups it plays, mapped through each Group's window, clipped
+  to the range and shifted so it starts at 0 (`main/state/playedCaptions.ts`,
+  the serializers `export_captions` uses). The cues are read when the job is
+  admitted, while editing is locked, so the file matches the picture.
+  The file is written after publication, under the published name, as a temp
+  file renamed or hard-linked into place, so it is whole or absent. An
+  existing file of that name is replaced only under the overwrite consent
+  that also lets the video replace its namesake (the UI's auto-overwrite;
+  MCP never has it). The dialog's name check counts the subtitle file as a
+  collision; under `on_conflict: fail` it is refused before the job exists,
+  otherwise the job reports it. Under `rename` the free name is chosen for the
+  video alone; a subtitle file already holding the renamed video's name is a
+  `captions_conflict`, since a player pairs the two by name and a second
+  suffix would break that. A subtitle failure never fails the export: the job
+  completes with `captions_error` (`no_captions` when nothing plays in the
+  range, `captions_conflict`, `captions_write_failed`) instead of
+  `captions_path`, and the panel says which. `no_captions` names, as `path`, a
+  file of the subtitle name left beside the video by an earlier export: it is
+  never deleted, but the panel says it is not this video's.
+
 ## Failure messages
 
 A failed export's panel leads with a summary and keeps the raw error under
@@ -141,7 +176,18 @@ encoder, an ffmpeg child its progress watchdog stopped (`ffmpeg-stalled`;
 [architecture.md](architecture.md#3-ffmpeg-never-composites)), reads "The
 encoder stopped responding" and suggests exporting again with **Video
 encoder** set to **Software** on the Video tab; when only finishing can be
-retried, the retry hint replaces that suggestion. Anything else gets the
+retried, the retry hint replaces that suggestion. A LUT an enabled `lut`
+effect reads that cannot be read (file missing, changed or no longer a valid
+`.cube`) stops the export before any audio is mixed or frame drawn, naming
+the LUT and saying to relink it or remove the effect (a still render with
+effects off reads no table); `check_composition` reports the same case as
+`lut-unavailable`. A project filter an enabled `custom.<filter_id>` effect
+draws that is missing, changed while the export started, or does not compile
+stops it at the same point, naming the filter and saying to fix it with
+`update_filter` or remove the effect (`filter-invalid` in the audit). A GPU
+device or WebGL context lost while drawing fails the export ("the GPU device
+was lost"), checked before and after each frame and before finishing, so no
+file is written without the frames it held (ADR 0174). Anything else gets the
 generic hint.
 
 ## Export jobs (UI and MCP)
@@ -169,7 +215,8 @@ frozen while a job is active or awaiting retry (ADR 0111).
 
 An export preset is a named, versioned copy of portable output values
 (`src/shared/export-presets.ts`): `ExportSettings` minus `encoderEngine`,
-`decodeEngine` and `hwAccel`. Paths, conflict policy and range are never part
+`decodeEngine`, `hwAccel` and the caption outputs (`burnCaptions`,
+`captionsFile`; [§ Captions](#captions)). Paths, conflict policy and range are never part
 of a preset. Built-ins (`builtin:match`, `builtin:hd` 720p, `builtin:fullhd`
 1080p, `builtin:uhd` 2160p) are read-only and seed explicit bitrates for
 standard and high frame rates. Personal presets and `default_export_preset_id`

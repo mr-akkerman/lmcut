@@ -9,12 +9,14 @@ import { rootComposition } from './state/model';
 import { snapFrameRound } from './state/snap';
 import { resolveExportRequest, resolveExportOptions, EXPORT_COMPATIBILITY, ExportValidationError } from '../shared/exportValidation';
 import { exportTerminal, exportWire, type ExportJob, type ExportRun } from '../shared/exportJob';
+import { formatSrt, formatVtt } from '../shared/subtitleFormat';
+import { CaptionWalkTooLarge, cuesInRange, playedCaptions } from './state/playedCaptions';
 
 /** Rendered stills: JPEG bytes per time, or one labelled sheet of them. */
 export interface StillsResult {
   /** Without `sheet`, each frame's JPEG; with it, the times and sizes only.
    *  `omitted`: what `without` skipped on this frame (it held effects). */
-  frames: Array<{ t_us: number; width: number; height: number; jpeg?: Uint8Array; omitted?: string[] }>;
+  frames: Array<{ t_us: number; width: number; height: number; jpeg?: Uint8Array; omitted?: string[]; variant?: 'before' | 'after' }>;
   sheet?: { width: number; height: number; jpeg: Uint8Array };
 }
 
@@ -26,6 +28,9 @@ interface Entry {
   session: string; renderer?: string; dispatched: boolean; cancelling: boolean;
   published: boolean; prepared?: boolean; timer?: ReturnType<typeof setTimeout>; preparation: Promise<void>;
   publishing?: Promise<string>; finishing?: Promise<void>;
+  /** The subtitle body `settings.captionsFile` asked for, taken from the
+   *  project as admitted (edits are refused while the job is active). */
+  captions?: { format: 'srt' | 'vtt'; body: string; cues: number; error?: { code: string; message: string } };
 }
 interface Deps {
   host: () => TsActorHost | null;
@@ -56,6 +61,35 @@ function exportQueued(value: unknown): NonNullable<ExportJob['queued']> {
   return { reason, holders };
 }
 
+/** The subtitle file beside an export: the video's name, the format's extension. */
+export function captionsSidecarPath(video: string, format: 'srt' | 'vtt'): string {
+  const { dir, name } = path.parse(video);
+  return path.join(dir, `${name}.${format}`);
+}
+
+/** Writes `body` to `file` whole or not at all. Without `overwrite` an
+ *  existing file is never replaced (EEXIST); a volume without hard links
+ *  falls back to an exclusive create. */
+export async function writeCaptionsSidecar(file: string, body: string, overwrite: boolean): Promise<void> {
+  const temp = path.join(path.dirname(file), `.lmcut-captions-${randomUUID()}.tmp`);
+  try {
+    await fs.writeFile(temp, body, { encoding: 'utf8', flag: 'wx' });
+    if (overwrite) { await fs.rename(temp, file); return; }
+    try { await fs.link(temp, file); }
+    catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') throw e;
+      // No hard links on this volume. The exclusive create owns the name it
+      // made, so a write that fails part-way removes its own partial file.
+      try { await fs.writeFile(file, body, { encoding: 'utf8', flag: 'wx' }); }
+      catch (w) {
+        if ((w as NodeJS.ErrnoException).code !== 'EEXIST') await fs.rm(file, { force: true });
+        throw w;
+      }
+    }
+  } finally { await fs.rm(temp, { force: true }); }
+}
+
 /** Suggest only: the UI adopts the name explicitly and publication rechecks it. */
 export async function suggestExportName(file: string): Promise<string | null> {
   const { dir, name, ext } = path.parse(file);
@@ -81,15 +115,19 @@ export class ExportJobs {
    *  in the app window and handed back as JPEGs (one contact sheet with
    *  `sheet`). Never alongside an export; the renderer must have announced the
    *  open project's session. `without: ['effects']` draws them with effects
-   *  skipped; export has no such switch. */
-  async renderStills(req: { times_us: number[]; width: number; sheet: boolean; without?: ['effects'] }): Promise<StillsResult> {
+   *  skipped; export has no such switch. `compare_effect_ids` renders each
+   *  time twice ("before" with those effects off, then "after");
+   *  `disabled_effect_ids` renders it once with those effects off; `rect`
+   *  crops every frame to a normalised region at `width`; `draft_filter`
+   *  draws an uncommitted filter (`preview_filter`) without writing it. */
+  async renderStills(req: { times_us: number[]; width: number; sheet: boolean; without?: ['effects']; compare_effect_ids?: string[]; disabled_effect_ids?: string[]; rect?: { x: number; y: number; w: number; h: number }; draft_filter?: import('../renderer/render/exportFilters').DraftFilter }): Promise<StillsResult> {
     const h = this.host();
     if (this.active) throw new ExportJobError('export_active', 'An export is running; render frames after it finishes');
     if (!this.ready || this.ready.session !== this.session(h)) throw new ExportJobError('renderer_unavailable', 'The app window is not ready to render this project yet; retry in a moment');
     const settings = await this.savedSettings(h);
     const id = randomUUID(), token = this.ready.token;
     // The renderer stops at the same deadline: its admission waits have none.
-    const timeout_ms = 60_000 + 20_000 * req.times_us.length;
+    const timeout_ms = 60_000 + 20_000 * req.times_us.length * (req.compare_effect_ids ? 2 : 1);
     return new Promise<StillsResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.stills.delete(id);
@@ -251,6 +289,19 @@ export class ExportJobs {
     j.preparation = (async () => {
       const { resolved, destination } = planned ?? await this.plan(h, preset, a, agent, policy);
       Object.assign(j.view, { settings: resolved.settings, range: resolved.range });
+      const format = resolved.settings.captionsFile;
+      if (format !== 'none') {
+        const range = { t_start_us: resolved.range.startUs, t_end_us: resolved.range.endUs };
+        try {
+          const cues = cuesInRange(playedCaptions(h.actor.snapshot(), range), range);
+          j.captions = { format, cues: cues.length, body: format === 'vtt' ? formatVtt(cues) : formatSrt(cues) };
+        } catch (e) {
+          // A subtitle failure never fails the export (docs/export.md § Captions).
+          j.captions = { format, cues: 0, body: '', error: e instanceof CaptionWalkTooLarge
+            ? { code: 'captions_too_large', message: e.message }
+            : { code: 'captions_write_failed', message: `Could not read the captions: ${e instanceof Error ? e.message : String(e)}` } };
+        }
+      }
       j.video = path.join(os.tmpdir(), `lmcut-export-${j.view.job_id}-video.${['prores', 'dnxhr'].includes(resolved.settings.codec) ? 'mov' : 'mp4'}`);
       j.audio = path.join(os.tmpdir(), `lmcut-export-${j.view.job_id}-audio.${resolved.settings.audio.codec === 'opus' ? 'mka' : 'm4a'}`);
       j.view.output_path = destination; j.view.filename = path.basename(destination);
@@ -299,6 +350,10 @@ export class ExportJobs {
     }
     if (path.extname(destination).toLowerCase() !== `.${resolved.extension}`) throw new ExportValidationError(`output_path must end in .${resolved.extension}, the extension these settings write (get_export_options reports it); got ${path.basename(destination)}`);
     if (policy === 'fail' && await exportPathExists(destination)) throw new ExportJobError('output_conflict', `${destination} already exists and on_conflict is fail; nothing is overwritten`, { path: destination });
+    const captions = resolved.settings.captionsFile === 'none' ? null : captionsSidecarPath(destination, resolved.settings.captionsFile);
+    // An agent's job never overwrites its subtitle file either; under fail the
+    // name is exact, so a collision is known now.
+    if (policy === 'fail' && captions && await exportPathExists(captions)) throw new ExportJobError('output_conflict', `${captions} already exists and on_conflict is fail; nothing is overwritten`, { path: captions });
     return { resolved, destination };
   }
   rendererReady(token: string, rootId: string, generation = 0) {
@@ -338,10 +393,39 @@ export class ExportJobs {
     if (j.published) return j.view.output_path;
     if (j.cancelling) throw new ExportJobError('cancelled', 'Export cancelled');
     if (j.publishing) return j.publishing;
-    j.publishing = this.deps.native('export_publish_output', { staging: j.staging, output: j.view.output_path, policy: j.policy }).then(actual => {
-      j.published = true; j.view.output_path = String(actual); j.view.filename = path.basename(String(actual)); return String(actual);
+    j.publishing = this.deps.native('export_publish_output', { staging: j.staging, output: j.view.output_path, policy: j.policy }).then(async actual => {
+      j.published = true; j.view.output_path = String(actual); j.view.filename = path.basename(String(actual));
+      await this.writeCaptions(j);
+      return String(actual);
     });
     try { return await j.publishing; } finally { j.publishing = undefined; }
+  }
+  /** The subtitle file beside a published video. Its failure never fails the
+   *  export: the job completes and `captions_error` says what is missing. An
+   *  existing file of that name is replaced only under the `overwrite` policy,
+   *  the one consent that also lets the video replace its namesake. */
+  private async writeCaptions(j: Entry): Promise<void> {
+    if (!j.captions) return;
+    delete j.view.captions_path; delete j.view.captions_error;
+    const file = captionsSidecarPath(j.view.output_path, j.captions.format);
+    if (j.captions.error) { j.view.captions_error = j.captions.error; return; }
+    if (j.captions.cues === 0) {
+      // A file of that name is never deleted (it may be the user's own), but
+      // said, since beside this video it reads as its subtitles. The check is
+      // advisory: a fault in it never fails the published export.
+      const stale = await exportPathExists(file).catch(() => false)
+      j.view.captions_error = { code: 'no_captions', message: `No captions play in the exported span, so no subtitle file was written${stale ? `; a file named ${path.basename(file)} is already beside the video and was left as it was` : ''}`, ...(stale ? { path: file } : {}) };
+      return;
+    }
+    try {
+      await writeCaptionsSidecar(file, j.captions.body, j.policy === 'overwrite');
+      j.view.captions_path = file;
+    } catch (e) {
+      const err = e as NodeJS.ErrnoException;
+      j.view.captions_error = err.code === 'EEXIST'
+        ? { code: 'captions_conflict', message: `${file} already exists and this export does not overwrite`, path: file }
+        : { code: 'captions_write_failed', message: `Could not write ${file}: ${err.message}`, path: file };
+    }
   }
   async cancel(id: string) {
     const j = this.entries.get(id);

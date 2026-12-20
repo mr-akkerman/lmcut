@@ -15,6 +15,8 @@
 //
 // Plan: docs/render.md
 
+import { onLutChange, syncLutMedia } from "./effects/filters/lutTextures";
+import { beginCustomFilterFrame, holdCustomFilterFrame, onCustomFilterChange, syncCustomFilters } from "./effects/filters/customFilters";
 import { Application, Container } from "pixi.js";
 import { PreviewSyncTracker, type PreviewSyncSnapshot } from "./previewSync";
 import { observePreviewSubmit } from "./previewPresentation";
@@ -40,11 +42,13 @@ import {
 } from "./motifs/MotifFrameReader";
 import { isMotifReaderDiv, type MotifReaderDiv } from "../../shared/motifs/readerProtocol";
 import { useAppSettingsStore } from "../settings/appSettingsStore";
+import { useBeforeAfterStore } from "../preview/beforeAfter";
 import { Nv12Ingest } from "./nv12/Nv12Ingest";
 import { TenBitIngest } from "./tenbit/TenBitIngest";
-import { loadBundledFontBytes } from "./fonts/registry";
-import { loadFontsIntoFaceSet } from "./fonts/loadFontsIntoFaceSet";
+import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, settleShadowedLibraryFaces, syncPooledFontsIntoDocument } from "./fonts/registry";
+import { fontGeneration, loadFontsIntoFaceSet, type FontSource } from "./fonts/loadFontsIntoFaceSet";
 import { installCjkLineBreaking } from "./fonts/lineBreak";
+import { PreviewFontRequests } from "./fonts/previewFontRequests";
 import type { TextFit } from "./textBox";
 import { STAGE, stageAdd, stageRecord } from "./perf/stageTimers";
 import {
@@ -66,6 +70,8 @@ export type { ActiveClipProbe, ResolvedRendererSource } from "./CompositionNode"
 /// (`FrameRing.DEFAULT_LOOKAHEAD_US`). We only use this to warm the next clip
 /// boundary; video preparation never gates the session's audio clock.
 const UPCOMING_CLIP_PREWARM_US = 1_000_000;
+/// How long the preview waits before asking again for library fonts whose load failed.
+const PREVIEW_FONT_RETRY_MS = 30_000;
 
 /// Plain-numbers diagnostic snapshot for the dev `PerfHUD`. All fields
 /// are safe to ship to a React state hook every 500ms; no live decoder
@@ -303,6 +309,10 @@ export class Compositor {
   /// reset/accumulate/fire ownership split as `unsupportedMedia`.
   private sweepLateLayers = 0;
 
+  /// Repaints when a LUT table lands, so a grade shows without a seek.
+  private readonly stopLutWatch: () => void = onLutChange(() => this.scheduleRepaint());
+  private readonly stopFilterWatch: () => void = onCustomFilterChange(() => this.scheduleRepaint());
+
   constructor(init: CompositorInit) {
     this.app = init.app;
     this.stage = new Container();
@@ -393,10 +403,53 @@ export class Compositor {
       // Bundled fonts: same set as the export Worker, so preview matches the
       // burned-in output. Awaited off the constructor; the first post-load
       // redraw picks them up.
-      void loadBundledFontBytes().then((b) =>
-        loadFontsIntoFaceSet(document.fonts, b),
-      );
+      void loadBundledFontBytes().then((b) => this.adoptPreviewFonts(b)).catch((err: unknown) => {
+        console.warn("[fonts] bundled font load failed", err);
+      });
     }
+  }
+
+  /// Library families the preview still has to ask for, with a per-family
+  /// wait after a failed load.
+  private previewFonts = new PreviewFontRequests(PREVIEW_FONT_RETRY_MS);
+
+  /// Preview only: keep the project's own fonts in the document (every one,
+  /// so the font picker can show them) and register the library faces
+  /// `summary`'s Text layers use. Text measured before a face lands fell back
+  /// to another font, so a landing repaints; `TextSprite` keys its layout on
+  /// `fontGeneration()`.
+  private loadPreviewFonts(summary: ProjectSummary): void {
+    if (this.mode !== "preview" || typeof document === "undefined") return;
+    const pooled = pooledFontFamilies(summary.media);
+    void syncPooledFontsIntoDocument(summary.media).then((changed) => {
+      if (changed) this.scheduleRepaint();
+    }).catch((err: unknown) => {
+      console.warn("[fonts] project font sync failed", err);
+    });
+    const values: string[] = [];
+    for (const comp of Object.values(summary.compositions)) {
+      for (const track of comp.tracks) for (const layer of track.layers) {
+        if (layer.params.kind === "Text" && layer.params.font_family) values.push(layer.params.font_family);
+      }
+    }
+    const fresh = this.previewFonts.take(values, pooled);
+    // One load per family, so a broken family holds back only itself.
+    for (const family of fresh) {
+      void libraryFontSources([family], pooled).then((faces) => this.adoptPreviewFonts(faces)).catch((err: unknown) => {
+        // A later snapshot asks again after the wait; the text keeps its fallback.
+        this.previewFonts.failed([family]);
+        console.warn("[fonts] library font load failed", err);
+      });
+    }
+  }
+
+  private async adoptPreviewFonts(faces: FontSource[]): Promise<void> {
+    if (faces.length === 0) return;
+    const before = fontGeneration();
+    await loadFontsIntoFaceSet(document.fonts, faces);
+    // A library face that landed after a project font of its family took over.
+    settleShadowedLibraryFaces();
+    if (fontGeneration() !== before) this.scheduleRepaint();
   }
 
   /// The open composition's node, lent to it: `stage` is its container. Root
@@ -435,6 +488,7 @@ export class Compositor {
     // the export fails admission. Async arrivals wait for the driver's next frame.
     if (this.mode === "export") return;
     if (!this.presentationVisible) {
+      holdCustomFilterFrame();
       this.presentationDirty = true;
       return;
     }
@@ -577,6 +631,12 @@ export class Compositor {
     this.decodePriorityPlanCache = null;
     const prevProjectId = this.projectSummary?.project_id ?? null;
     this.projectSummary = summary;
+    if (summary) this.loadPreviewFonts(summary);
+    // A LUT whose file was relinked or changed is read again; with no
+    // project, every table is released.
+    syncLutMedia(summary?.media ?? []);
+    // A project filter's new version loads; a removed one is forgotten.
+    syncCustomFilters(summary?.filters);
     const composition = compositionOrRoot(summary, openId) ?? EMPTY_COMPOSITION;
     const sameNode =
       composition.id === this.root.composition.id &&
@@ -627,6 +687,7 @@ export class Compositor {
     if (this.suspended) return;
     this.lastTUs = tUs;
     if (!this.projectSummary) return;
+    beginCustomFilterFrame();
     const compositeStart = performance.now();
 
     // Snap wall-clock tUs to the project's frame grid. Without this, rAF
@@ -678,7 +739,7 @@ export class Compositor {
         ? this.exportEffects
         : effectInput
           ? true
-          : useAppSettingsStore.getState().settings.preview_effects_enabled;
+          : useAppSettingsStore.getState().settings.preview_effects_enabled && !useBeforeAfterStore.getState().before;
 
     // Fresh per-composite unsupported-media set — the reset half of the
     // ownership split documented on `unsupportedMedia`; the nodes only ADD
@@ -867,6 +928,11 @@ export class Compositor {
   /// Release every sprite + decoder + the stage container. Does NOT
   /// touch the Application — the host owns its lifecycle.
   dispose(): void {
+    this.stopLutWatch();
+    this.stopFilterWatch();
+    // The tables are textures of this renderer: a later one (the same
+    // project reopened) reads them again rather than reuse dead ones.
+    syncLutMedia([]);
     this.stopObservingSubmit?.();
     this.stopObservingSubmit = null;
     this.readOutputClock = null;

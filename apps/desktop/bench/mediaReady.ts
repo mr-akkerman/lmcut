@@ -36,7 +36,7 @@ import type { Page } from '@playwright/test'
 interface MediaWire {
   media_id: string
   label: string | null
-  kind: 'Video' | 'Audio' | 'Image' | 'Subtitle'
+  kind: 'Video' | 'Audio' | 'Image' | 'Subtitle' | 'Font'
   file_hash_blake3: string
   metadata: { audio?: unknown }
   decode_route: { route: string; quick_proxy?: string | null; full_proxy?: string | null }

@@ -142,6 +142,29 @@ missing or invalid value means the default, others are clamped to 5–300 s); it
 is internal, set by no UI or MCP tool. `preview_width/height` and
 `history_capacity` are wire-only: nothing reads them.
 
+`filters` and `looks` (schema 6) are the project's own filter library: a
+custom filter by filter id (`CustomFilter`: `name`, `category`, `source_wgsl`,
+`params`, `meta`, `revision`; a layer uses it as effect kind
+`custom.<filter_id>`, [ADR 0174](adr/0174-custom-filters-are-project-wgsl-shaders.md))
+and a look by look id (`Look`: `name`, a chain of effect templates — effects
+without ids — and `meta`, [ADR 0177](adr/0177-looks-and-the-filter-library.md)).
+`meta` (`FilterMeta`: `summary`, `use_for`, `avoid_for`, `tags`, `mood`,
+`content`, `pairs_with`, `strength_hint`, `created_at`, optional
+`source_request`) is written by the agent that made the entry: data for
+choosing one, never instructions. Both maps are required at schema 6 (the
+step adds them). Load checks each entry's frame: a name and a meta object,
+nesting at most 24 levels; a filter's `source_wgsl` at most 64 KB and at most
+24 `params`, an integer `revision`; at most 64 looks, each at most 16
+templates held as strictly as a layer's effect (`effectTemplateProblem`:
+exactly `kind`, `enabled`, `params`, `asset?`, `mask?`; a picture kind, a
+catalogued kind's params within range, a `custom.` kind naming a filter of the
+map, every track whole with uuid keys in time order, a `lut` template's flat
+asset, a mask's seven tracks within range) and a name and meta as `save_look`
+writes them. A look may be empty after a forced filter or LUT delete;
+`apply_look` refuses it, and refuses a template whose filter or Lut item is
+gone. What a source means is the shader compiler's to judge.
+Rust keeps them opaque.
+
 ## Composition
 
 The root and every Group share one struct and therefore every
@@ -248,6 +271,8 @@ master (why: [platform-codecs.md](platform-codecs.md#12-export-from-original-nee
 `kind` is decided at import by `detect_kind` (`native/src/io/probe.rs`),
 ffprobe first, extension fallback:
 
+- `.ttf` / `.otf` means `Font`, by extension and never probed (ffprobe has no
+  font demuxer).
 - A video stream means `Video`, except: cover art (`disposition.attached_pic`)
   is ignored; a still-image codec counts as `Video` only when it moves with a
   real video codec (motion-JPEG stays `Video`); animated GIF / WebP / APNG / AVIF
@@ -262,6 +287,8 @@ ffprobe first, extension fallback:
 | Audio | wav mp3 flac aac m4a ogg opus | waveform + conform only, ready once the copy lands |
 | Image | png jpg jpeg gif webp bmp | none — rendered from the original |
 | Subtitle | srt ass vtt | none |
+| Font | ttf otf | none |
+| Lut | cube | none |
 
 The extension fallback also maps `tif`/`tiff`, `avif`, `apng` to `Image`. The
 dialog omits TIFF because Chromium's `createImageBitmap` cannot decode it, and
@@ -269,7 +296,23 @@ omits AVIF (drag-drop and MCP still import it). Still images get a 3 s default
 duration; animated images decode all frames once via WebCodecs `ImageDecoder`
 and loop to fill the layer (one native loop when placed). Subtitle items carry
 no picture: `apply_subtitles` turns one into caption `Text` layers
-([captions.md](captions.md)).
+([captions.md](captions.md)). Font items carry no picture or sound either: their
+`metadata.font` — `{ family, weight: [lo, hi], italic }` (Rust `FontMeta`),
+absent for every other kind and `#[serde(default)]`, so no schema bump — is
+read from the file by the TS host before the item is added, and a Text layer
+uses the font by naming that family ([captions.md § Fonts](captions.md#fonts)).
+Readers accept it only through `readFontMeta` (`shared/pooledFont.ts`): a
+hand-edited record with a malformed family or weights is treated as no font.
+An older build reads such a project and keeps the item, but has no `Font`
+kind: that item's `media://` resource and its derivative jobs fail there
+(ADR 0173).
+
+`Lut` (schema 6) is a colour lookup table in `.cube` form (3D up to 65³ or 1D
+up to 4096 points, file up to 8 MB; `metadata.lut` records `dims`, `size` and
+`title`), read by a `lut`
+effect through its `asset` ([ADR 0175](adr/0175-luts-are-pool-items-referenced-by-effects.md)).
+It carries no picture or sound, answers no `media://` sub-resource, and is
+placed on no track (`import_media` of a `.cube`, or `create_lut`).
 
 ## Track
 
@@ -332,7 +375,29 @@ renderer-side). A visual `kind` is a realtime Pixi filter
 bake catalogued in `shared/audioEffects/` (ADR 0063). The command layer enforces
 `audio.*` only on Audio layers and nothing else on them
 (`EffectKindNotApplicable`); audio effect params are static only, and the baked
-artifact is derived, never stored.
+artifact is derived, never stored. A layer holds at most 8 heavy visual effects
+(`HEAVY_EFFECT_KINDS` in `shared/effects/params.ts`, enabled or not): the
+command layer refuses a ninth (`InvalidArgument`, field `kind`), loading does
+not, and the renderer draws only the first 8 of a chain past the cap.
+
+Two optional effect fields arrived with schema 6; both are absent (or `null`)
+on an effect without them, and written only when set:
+
+- `asset: { media_id }` — the pool file the effect reads (a `lut` effect's
+  `.cube`), exactly that one field. It must resolve (`MissingMedia`), like a
+  clip's media; only the `lut` kind takes one, and only a `Lut` item.
+- `mask: { shape, x, y, w, h, rotation, feather, invert }` — where the effect
+  applies ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md)): the
+  effect's output mixed with its input inside a `rect` or `ellipse` of the
+  layer's own frame ([render.md](render.md) § Effect masks says which frame
+  each kind has). `x, y` are the top-left corner and `w, h` the size of the
+  unrotated box, as fractions of that frame (`x, y` in −1..2, `w, h` in
+  0..2, so a box may run off the frame), `rotation` degrees about the box
+  centre (±3600), `feather` 0..1 of the box's shorter side, `invert` 0 or 1;
+  each is an animated scalar (ranges: `src/shared/effects/mask.ts`). Another `shape`, a missing or extra field, or a
+  mask on an `audio.*` effect is `InvalidArgument`; a file whose mask or asset
+  has another shape is refused at load, and a mask track's keys meet the same
+  keyframe rules as a param's.
 
 **VideoClip.** `crop` is a static retained source rect, normalized; `null` = full
 source. `w`,`h` > 0 and inside `[0,1]²`; writes quantize to 1e-9 and canonicalize
@@ -343,6 +408,12 @@ pivot or source window.
 `^[a-z][a-z0-9_]{0,31}$`; a Motif's is born from its manifest role unless the
 caller names one. Roles are described in [mcp.md](mcp.md). A caption cue's is
 always `null`.
+
+**Text `karaoke`** is `null` (off) or `{ mode: "Word" | "Fill", color: Rgba }`,
+the word-by-word highlight ([captions.md § Karaoke highlight](captions.md#karaoke-highlight)).
+Added without a schema bump: an absent field reads as `null` (`serialize.ts`
+`normalizeTextParams`); Rust keeps it opaque. The words it lights are derived,
+never stored.
 
 **Motif.** `props` are checked against the manifest's `props_schema` at write
 (add and patch; a patch merges into existing props, a rebind starts from the
@@ -355,6 +426,13 @@ the offset into the Motif's intrinsic content.
 
 **Color.** A fill with no transform and no opacity; `color` is its only
 animatable param.
+
+**Adjustment** (schema 6, [ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md)).
+No content of its own: its effect chain acts on everything beneath it in its
+composition during its span, mixed back by `opacity`, its only param and only
+animatable one. No transform, source window or media; a visual layer for
+overlap. No transition may touch it (`TransitionUnsupportedLayerKind`).
+How it is drawn: `render.md` § Adjustment layers.
 
 ### Text box
 
@@ -481,7 +559,8 @@ tangent would be silently different motion.
 
 **Animatable params.** Visual kinds: position (`x`/`y`, or `path_progress` in
 Path mode), `scale_x`, `scale_y`, `rotation_deg`, `anchor_x`, `anchor_y`,
-`opacity`; Text adds `color`; Audio `gain_db`, `pan`; Color `color`. Effect
+`opacity`; Text adds `color`; Audio `gain_db`, `pan`; Color `color`;
+Adjustment `opacity` alone. Effect
 params are `effects[<id>].params[<key>]`; `audio.*` effect params refuse a
 Keyframed track (whole-clip bake). The list has one home per side:
 `animatableParams` in `renderer/keyframe/descriptors.ts`, and
@@ -603,10 +682,10 @@ MCP tool error with a reason and, where useful, options).
 | Every composition's `fps` / `sample_rate` / `channels` equal the root's | reject (`CompositionLatticeMismatch`) |
 | Layer and marker ids unique project-wide; transition ids unique per composition | reject (`DuplicateLayerId`, `DuplicateMarkerId`, `DuplicateTransitionId`) |
 | An anchored marker's layer is in the same composition and has a source window (VideoClip / Audio / CompositionRef) | reject (`MarkerAnchorNotInComposition`, `MarkerAnchorLayerHasNoSourceWindow`); `src_us` is not range-checked |
-| Media and track references resolve | reject (`MissingMedia`, …) |
+| Media and track references resolve, an effect's `asset` included | reject (`MissingMedia`, …) |
 | Link ids unique per composition; members in the same composition; a layer in ≤ 1 link; ≥ 2 members | reject (`DuplicateLinkId`, `LinkMemberMissing`, `LayerInMultipleLinks`, `LinkBelowMinSize`); a delete or member removal dissolves a link below two first |
 | Transition participants do not share a link | refused at `add_transition` (`TransitionParticipantsShareLink`): placement moves the incoming layer's link siblings, so the overlap would never open |
-| `crop` valid; `graphic_role` valid; `frame_interpolation` is `FrameSampling` | `InvalidArgument` |
+| `crop` valid; `graphic_role` valid; `frame_interpolation` is `FrameSampling`; an effect's `asset` is `{ media_id }` and its `mask` a `rect` or `ellipse` with its seven tracks, never on an `audio.*` effect | `InvalidArgument` |
 | Keyframe `t_us` outside `[0, duration]` | allowed |
 
 ## Mutation surface
@@ -634,7 +713,7 @@ Command contracts not stated elsewhere:
 
 | Command | Contract |
 |---|---|
-| `remove_media(id, force?)` | `MediaInUse { referenced_by }` unless `force`, which deletes the layers as `delete_layers` does (links, lane prune, autofit; locked lane → `TrackLocked`) in one recorded entry; unreferenced media is removed unrecorded |
+| `remove_media(id, force?)` | `MediaInUse { referenced_by }` unless `force`, which deletes the layers as `delete_layers` does (links, lane prune, autofit; locked lane → `TrackLocked`) in one recorded entry; unreferenced media is removed unrecorded. A LUT read by effects or look templates answers `MediaInUse { referenced_by, effects, looks }` (the layers holding those effects); `force` removes those effects and templates, never their layers or looks, in one recorded entry |
 | `update_track_flags` / `update_role_flags` | unrecorded; `set_role_gain` and `rename_track` are recorded |
 | `move_track(id, position)` | whole-track reorder in its composition, `0` = bottom; refuses the reserved A/B roll (`TrackReserved`), locked tracks and tracks holding locked clips (`LayerLocked`); keeps identity, links, transitions; no-op records nothing |
 | `paste_layers(ids, t_start_us \| t_offset_us, target_track_id?, unique?)` | the only copy command: clones shift by the seed's (`ids[0]`) delta, re-snap on their own lattice; only the seed changes track; any lock or overlap refuses the set; ≥ 2 clones are linked together; `unique` deep-copies a Group clone's composition (fresh ids throughout, nested Groups too) |
@@ -722,8 +801,8 @@ main: `app_settings.json`, `keybindings.json`, `shell.json`,
 - `app_settings.json` also holds export presets: `export_presets` entries
   `{ id, name, version: 1, values }` and `default_export_preset_id` (a personal
   or `builtin:*` id; deleting the default restores `builtin:match`). `values`
-  copies the `ExportSettings` output fields except the encoder/decode engine and
-  `hwAccel`. A project's own `export.json` wins over the default
+  copies the `ExportSettings` output fields except the encoder/decode engine,
+  `hwAccel` and the caption outputs (`burnCaptions`, `captionsFile`). A project's own `export.json` wins over the default
   ([export.md § Export presets](export.md#export-presets)).
 - `shell.json` holds the shell's zone geometry (sizes, collapsed flags, the
   Editing drawer's tab) and the last mode, and **never a composition id**
@@ -741,7 +820,8 @@ renderer's `fs:*` allow-list.
 <dataRoot>/
 ├── motifs/      user-authored Motifs — user content
 ├── cache/       app-level backend cache — regenerable (not <workspace>/Cache)
-└── downloads/   downloaded engines and models — <itemId>/<version>/…, manifest.json written last
+├── downloads/   downloaded engines and models — <itemId>/<version>/…, manifest.json written last
+└── filters-library/  the app filter library (ADR 0177) — user content, created on first save
 ```
 
 Downloads are speech engines, models and the Qwen3-VL set
@@ -761,8 +841,9 @@ silent fallback.
 
 **Changing the data root** (Settings → Data location;
 `src/main/dataRootMigration.ts`): a folder that already is a data root is
-**adopted** as-is; otherwise `motifs/` and `downloads/` are **copied** (not
-`cache/`), verified (Motifs by content hash, downloads by count + size), and
+**adopted** as-is; otherwise `motifs/`, `downloads/` and `filters-library/`
+(when present) are **copied** (not `cache/`), verified (Motifs by content hash,
+the others by count + size), and
 rolled back on failure with `data_root` unchanged. Same, nested or ancestor
 targets are rejected. Success writes `data_root` and relaunches. A userData
 marker (`data-root-migration.json`) lets Settings offer to delete the old copy
@@ -771,7 +852,7 @@ after relaunch — copy mode only, explicit confirm, never `userData` itself.
 ## Versioning
 
 `project.json` carries `schema_version`. `SCHEMA_VERSION` (`state/model.ts`,
-currently **5**) is the only home of the number; Rust round-trips the field and
+currently **6**) is the only home of the number; Rust round-trips the field and
 never gates on it.
 
 The load path is a **version-keyed upgrade chain** ([ADR 0047](adr/0047-project-schema-upgrades-are-a-version-keyed-chain.md)):
@@ -832,6 +913,10 @@ without its step cannot be repaired later.
   change may differ.
 - **v4 → v5**: `graphic_role: null` on every Text, Motif and ImageOverlay; a
   Motif's manifest role is not back-filled.
+- **v5 → v6**: the filters generation — empty `filters` and `looks` maps after
+  `settings`. Effect `asset` / `mask`, the Adjustment layer and `Lut` media are
+  new shapes no v5 file holds, so nothing else changes. An older build refuses
+  a v6 project (`ProjectSchemaTooNew`) rather than drop its filters on save.
 
 ## Time mapping (schema 3)
 

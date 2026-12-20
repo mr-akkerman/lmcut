@@ -86,6 +86,8 @@ import {
   AUDIO_CHANNELS,
   audioCodecsForContainer,
   isAudioCodecContainerValid,
+  CAPTIONS_FILE_FORMATS,
+  type CaptionsFileFormat,
 } from "../render/exportSettings";
 
 type ExportCategory = "general" | "video" | "audio" | "subtitle";
@@ -158,6 +160,10 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
   const [pathCheckRevision, setPathCheckRevision] = useState(0);
   const [suggestedName, setSuggestedName] = useState<string | null>(null);
   const overwrite = useExportAutoOverwrite();
+  // Caption clips anywhere in the project (Groups included): the Subtitle
+  // pane says when there is nothing to burn in or write out.
+  const captionCount = useProjectStore((st) => Object.values(st.summary?.compositions ?? {})
+    .reduce((n, comp) => n + comp.tracks.filter((tr) => tr.role === "caption").reduce((m, tr) => m + tr.layers.length, 0), 0));
   const preferencesLoaded = useAppSettingsLoaded();
   const [savingOverwrite, setSavingOverwrite] = useState(false);
   const [overwriteSaveFailed, setOverwriteSaveFailed] = useState(false);
@@ -173,6 +179,16 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     }
   };
   const outputExtension = settings ? exportOutputExtension(settings) : '';
+  const captionsFormat = settings?.captionsFile ?? 'none';
+  /// Whether exporting under this name would replace a file: the video, or
+  /// the subtitle file written beside it. Both are replaced only with
+  /// overwrite on (docs/export.md § Captions).
+  const nameTaken = async (videoPath: string): Promise<boolean> => {
+    if (await invoke<boolean>('export_job_path_exists', {path: videoPath})) return true;
+    if (captionsFormat === 'none') return false;
+    const sidecar = videoPath.replace(/\.[^./\\]+$/, `.${captionsFormat}`);
+    return invoke<boolean>('export_job_path_exists', {path: sidecar});
+  };
   useEffect(() => {
     let stale = false;
     setPathCheck('checking');
@@ -180,7 +196,7 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     if (!location || !filename.trim() || !outputExtension) return;
     void join(location, `${filename.trim()}.${outputExtension}`)
       .then(async path => {
-        const exists = await invoke<boolean>('export_job_path_exists', {path});
+        const exists = await nameTaken(path);
         if (stale) return;
         setPathCheck(exists ? 'exists' : 'free');
         if (exists) {
@@ -192,7 +208,8 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
       })
       .catch(() => { if (!stale) setPathCheck('error'); });
     return () => { stale = true; };
-  }, [location, filename, outputExtension, pathCheckRevision]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- nameTaken reads captionsFormat, listed.
+  }, [location, filename, outputExtension, captionsFormat, pathCheckRevision]);
   /// True once a one-frame WebCodecs smoke-encode confirms the current
   /// codec/dims/fps combo actually encodes; false if it fails; null while
   /// checking. Purely informational (which branch encodes is decided by
@@ -422,7 +439,7 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
     try {
       const ext = exportOutputExtension(settings);
       const out = await join(location, `${filename.trim()}.${ext}`);
-      if (await invoke<boolean>('export_job_path_exists', {path:out}) && !overwrite) {
+      if (await nameTaken(out) && !overwrite) {
         setPathCheck('exists'); setPathCheckRevision(revision => revision + 1);
         submittingRef.current = false; return;
       }
@@ -1439,11 +1456,36 @@ export function ExportSettingsDialog({ comp, durationUs, hasTenBitSource, onCanc
                   title={t("export_dialog.cat_subtitle")}
                   description={t("export_dialog.page_desc_subtitle")}
                 />
-                <CardGroup className="settings-section" ariaLabel={t("export_dialog.cat_subtitle")}>
-                  <p className="settings-card-note">
-                    {t("export_dialog.subtitle_placeholder")}
-                  </p>
+                <CardGroup title={t("export_dialog.captions_in_video")} className="settings-section">
+                  <CardGroupRow as="label" label={t("export_dialog.burn_captions")}>
+                    <AppSwitch
+                      checked={settings.burnCaptions}
+                      disabled={!settings.includeVideo}
+                      ariaLabel={t("export_dialog.burn_captions")}
+                      onCheckedChange={(next) => patch({ burnCaptions: next })}
+                    />
+                  </CardGroupRow>
                 </CardGroup>
+                <CardGroup title={t("export_dialog.captions_file")} className="settings-section">
+                  <CardGroupRow label={t("export_dialog.captions_file_format")}>
+                    <SegmentedControl<CaptionsFileFormat>
+                      ariaLabel={t("export_dialog.captions_file")}
+                      value={settings.captionsFile}
+                      onValueChange={(v) => patch({ captionsFile: v })}
+                      options={CAPTIONS_FILE_FORMATS.map((f) => ({ value: f, label: t(`export_dialog.captions_file_${f}`) }))}
+                    />
+                  </CardGroupRow>
+                  {settings.captionsFile !== "none" && (
+                    <p className="settings-card-note">
+                      {t("export_dialog.captions_file_note", { name: `${filename.trim()}.${settings.captionsFile}` })}
+                    </p>
+                  )}
+                </CardGroup>
+                {captionCount === 0 ? (
+                  <p className="settings-card-note">{t("export_dialog.captions_none_in_project")}</p>
+                ) : !settings.burnCaptions && settings.captionsFile === "none" && (
+                  <p role="status" className="settings-warn">{t("export_dialog.captions_nowhere")}</p>
+                )}
               </div>
             </>
           )}

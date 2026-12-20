@@ -18,9 +18,11 @@ export function effectsFor(
   chain: EffectChain,
   layer: LayerSummary,
   tInLayerUs: number,
-  opts?: { previewEffectsEnabled?: boolean; effectInput?: EffectInputRequest },
+  opts?: { previewEffectsEnabled?: boolean; effectInput?: EffectInputRequest; rootTimeUs?: number; fpsNum?: number; fpsDen?: number },
 ): Filter[] {
   if (opts?.previewEffectsEnabled === false) return [];
+  const clock = opts?.rootTimeUs !== undefined && opts.fpsNum && opts.fpsDen
+    ? { tUs: opts.rootTimeUs, fpsNum: opts.fpsNum, fpsDen: opts.fpsDen } : undefined;
   return chain.sync(layer.effects ?? [], tInLayerUs,
-    opts?.effectInput?.layerId === layer.id ? opts.effectInput : undefined);
+    opts?.effectInput?.layerId === layer.id ? opts.effectInput : undefined, clock);
 }

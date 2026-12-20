@@ -44,6 +44,9 @@ type ExportPhase =
   // job record so an agent reads the variant and its ids, not just the text.
   | { kind: "error"; detail: string; code?: string; fault?: Record<string, unknown>; onRetry?: (filename?: string) => Promise<void>; onDiscard?: () => Promise<void> };
 
+/// The last path segment, either separator (the job reports native paths).
+const baseName = (file: string): string => file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1);
+
 /// Ordered as they run. `sink` only occurs on the native-encode path.
 export type FinalizeStep = "sink" | "audio" | "mux";
 
@@ -179,6 +182,20 @@ export function ExportPanel({
             <div className="export-destination-summary">
               <p className="export-output-name">{filename}</p>
               {directory && <p className="export-output-directory">{directory}</p>}
+              {state.kind === "complete" && state.job?.captions_path && (
+                <p className="export-output-directory">
+                  {t("export.captions_saved", { name: baseName(state.job.captions_path) })}
+                </p>
+              )}
+              {state.kind === "complete" && state.job?.captions_error && (
+                <p className="settings-warn" role="status">
+                  {state.job.captions_error.code === "no_captions"
+                    ? state.job.captions_error.path
+                      ? t("export.captions_none_stale", { name: baseName(state.job.captions_error.path) })
+                      : t("export.captions_none")
+                    : t("export.captions_failed", { reason: state.job.captions_error.message })}
+                </p>
+              )}
             </div>
             {retryable && (
               <div className="export-rename">

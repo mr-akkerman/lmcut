@@ -7,6 +7,7 @@ import { layerRateNumber } from '../../../renderer/layerTiming'
 // and delete. Rendering, navigation and the UI surface live elsewhere.
 import type { Animated, Composition, CompositionRefParams, Layer, Project, Track, Transform, Uuid } from '../model'
 import { eachLayer, newComposition } from '../model'
+import { forEachEffectTrack, shiftKeyframes } from './animated'
 import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
 import { frameGrid, gridForLayerKind, snapOnGrid } from '../snap'
@@ -243,7 +244,10 @@ export function applyGroupsUngroup(p: Project, idGen: IdGen, layerId: Uuid): voi
       const cutIn = a - l.t_start_us
       const cutOut = l.t_end_us - b
       if (hasSourceWindow(copy.params)) { copy.params.src_in_us += cutIn; copy.params.src_out_us -= cutOut }
-      if (cutIn > 0) shiftLayerKeyframes(copy.params, -cutIn)
+      if (cutIn > 0) {
+        shiftLayerKeyframes(copy.params, -cutIn)
+        for (const effect of copy.effects) forEachEffectTrack(effect, (track) => shiftKeyframes(track, -cutIn))
+      }
       const grid = gridForLayerKind(copy.params.kind, parent.fps)
       copy.t_start_us = snapOnGrid(a + offset, grid)
       copy.t_end_us = snapOnGrid(b + offset, grid)

@@ -677,6 +677,12 @@ A subtitle document (`.srt`, `.vtt`, `.ass`) held as a `Subtitle` pool item.
 Applying it (`apply_subtitles` or a drag) lays copies of its cues as Captions.
 _Avoid_: subtitle for a cue on the timeline, subtitle track
 
+**Project font**:
+A `.ttf` / `.otf` file held as a `Font` pool item; a Text layer uses it by
+naming its family in `font.family`, and it travels with the project. Beside it,
+the font library ships with the app. UI word: Project fonts / Шрифты проекта.
+_Avoid_: custom font, uploaded font
+
 **Caption**:
 One cue on the timeline: an ordinary `Text` layer on a caption-role track. UI
 word: caption / субтитры.
@@ -689,6 +695,20 @@ estimates. An agent passes the **script** (the full verbatim transcript) per
 call and corrects text only, never cue boundaries. UI word: Text correction /
 Правка текста. See [captions.md](docs/captions.md).
 _Avoid_: forced alignment (that is acoustic), script alignment
+
+**Word highlight**:
+A Text layer's `karaoke` style: its words light as they are spoken, the word
+being spoken or everything so far, from the transcript's word timing while it
+is current, else estimated by word length. UI word: Word highlight / Подсветка
+слов. See [captions.md](docs/captions.md#karaoke-highlight) and ADR 0172.
+_Avoid_: karaoke in UI copy (the model word)
+
+**Moment search**:
+Finding where words are said (caption and title text, to the word) or a thing
+is shown (cached clip and shot descriptions, to the described span). MCP
+`search_moments`; the search palette seeks caption hits the same way. UI word:
+Search the video / Поиск по видео. See [features.md](docs/features.md#moment-search).
+_Avoid_: semantic search (it matches words, not meaning)
 
 ## Performance resources
 

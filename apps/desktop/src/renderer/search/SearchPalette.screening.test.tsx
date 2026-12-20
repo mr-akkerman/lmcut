@@ -54,7 +54,7 @@ function provideApp(): void {
   };
   const menu = {
     addColorLayer: spy("addColorLayer"),
-    addTextLayer: spy("addTextLayer"),
+    addTextLayer: spy("addTextLayer"), addAdjustmentLayer: spy("addAdjustmentLayer"),
     openMotifPicker: spy("openMotifPicker"),
     openAgentPanel: spy("openAgentPanel"),
     createCheckpoint: spy("createCheckpoint"),

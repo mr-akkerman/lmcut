@@ -24,6 +24,13 @@ describe('styleText', () => {
     expect([t.intro, t.outro]).toEqual(['FadeIn', 'FadeOut'])
   })
 
+  it('gives a caption the karaoke token with its palette colour, and null turns it off', () => {
+    const comp = { width: 1920, height: 1080 }
+    const lit = styleText(textParamsDefault('cue', comp), { karaoke: { mode: 'Word', color: 'accent' } }, tokens, comp)
+    expect(lit.karaoke).toEqual({ mode: 'Word', color: { r: 0xff, g: 0xd2, b: 0x3f, a: 255 } })
+    expect(styleText(lit, { karaoke: null }, tokens, comp).karaoke).toBeNull()
+  })
+
   it('falls back to none for a custom role with no tokens, and resolves palette names', () => {
     expect(roleTokens(tokens, 'chapter_card')).toBe(tokens.text!.none)
     expect(resolveColor(tokens, 'accent')).toEqual({ r: 0xff, g: 0xd2, b: 0x3f, a: 255 })

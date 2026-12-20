@@ -12,6 +12,7 @@ vi.mock('../panels/PanelBodies', () => {
   return {
     MediaPanelBody: body('media'),
     TransitionsPanelBody: body('transitions'),
+    FiltersPanelBody: body('filters'),
     CaptionPanelBody: body('caption'),
     MarkerPanelBody: body('marker'),
     RoleMixerPanelBody: body('role-mixer'),
@@ -50,7 +51,7 @@ describe('EditingDrawer', () => {
     render(<Drawer />)
     expect(screen.getByRole('tablist').getAttribute('aria-orientation')).toBe('vertical')
     expect(screen.getAllByRole('tab').map(t => t.getAttribute('aria-label'))).toEqual([
-      'Media Pool', 'Transitions', 'Caption', 'Markers', 'Role Mixer', 'Shots', 'Playhead', 'History',
+      'Media Pool', 'Transitions', 'Filters', 'Caption', 'Markers', 'Role Mixer', 'Shots', 'Playhead', 'History',
     ])
     expect(selected()).toBe('Media Pool')
     const panel = screen.getByRole('tabpanel')
@@ -81,7 +82,7 @@ describe('EditingDrawer', () => {
     render(<Drawer />)
     fireEvent.click(screen.getByRole('tab', { name: 'Media Pool' }))
     expect(screen.queryByRole('tabpanel')).toBeNull()
-    expect(screen.getAllByRole('tab')).toHaveLength(8)
+    expect(screen.getAllByRole('tab')).toHaveLength(9)
     const toggle = screen.getByRole('button', { name: 'Expand the panels' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(toggle)

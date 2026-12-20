@@ -5,6 +5,7 @@ import path from 'node:path'
 import { readFrontmatter } from './packages'
 import { DEFAULT_STYLE, listStyles, tasteView, type StyleDirs } from './view'
 import { BUILTIN_MANIFESTS } from '../../shared/motifs/catalog'
+import { fontAvailability } from '../fonts/listFonts'
 
 const BUILTIN = path.join(import.meta.dirname, '../../shared/styles/builtin')
 const roots: string[] = []
@@ -63,6 +64,13 @@ describe('TASTE.md over its style', () => {
     const v = tasteView(dirs(), project('---\ntokens:\n  text:\n    title: { outline: null, shadow: { color: shade, offset_x: 2, offset_y: 2, blur: 0 } }\n---\n'))
     expect(v.tokens.text?.title?.outline).toBeNull()
     expect(v.tokens.text?.title?.shadow).toEqual({ color: 'shade', offset_x: 2, offset_y: 2, blur: 0 })
+  })
+
+  it('reads a caption karaoke token, and refuses an unknown mode', () => {
+    const on = tasteView(dirs(), project('---\ntokens:\n  caption: { karaoke: { mode: Fill, color: accent } }\n---\n'))
+    expect(on.tokens.caption?.karaoke).toEqual({ mode: 'Fill', color: 'accent' })
+    const bad = tasteView(dirs(), project('---\ntokens:\n  caption: { karaoke: { mode: Bounce, color: accent } }\n---\n'))
+    expect(bad.diagnostics.map((d) => d.path)).toContain('tokens.caption.karaoke.mode')
   })
 
   it('drops a bad field with a diagnostic and keeps the style value for it', () => {
@@ -148,6 +156,16 @@ describe('the built-in clipping style', () => {
       title: ['clipping-headline'], lower_third: ['clipping-stamp'], plate: ['clipping-paper'], illustration: ['clipping-sticker'] })
     expect(v.fonts?.headline).toMatchObject({ resolved: 'Impact', missing: ['Anton', 'Bebas Neue', 'Arial Black', 'Noto Sans SC Black'] })
     expect(v.tokens.caption).toMatchObject({ max_chars_per_line: 42, max_lines: 2 })
+  })
+})
+
+describe('font slots', () => {
+  it('resolve against every source the renderer draws from, the library included, when the host gives them', () => {
+    const user = temp()
+    style(user, 'lib', 'tokens:\n  fonts: { headline: [Missing Face, Oswald, Impact] }')
+    const drawable = fontAvailability({ media_pool: {} }, new Set(['impact']))
+    const v = tasteView(dirs(user), project('---\nextends: lib\n---\n'), { fonts: new Set(['impact']), drawable })
+    expect(v.fonts?.headline).toEqual({ wanted: ['Missing Face', 'Oswald', 'Impact'], resolved: 'Oswald', missing: ['Missing Face'] })
   })
 })
 

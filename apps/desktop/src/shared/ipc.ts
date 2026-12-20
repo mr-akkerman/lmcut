@@ -487,6 +487,7 @@ export interface LmcutApi {
     /** Whether the floating sidebar was collapsed in `shell.json` when main
      *  created this window (see shared/shell.ts); null when main did not pass it. */
     launchSidebarCollapsed?: boolean | null
+    suppressTour?: boolean
     /** The Motif tuning main resolved for this run (see
      *  shared/motifs/tuning.ts); null when main did not pass it. */
     motifTuning: import('./motifs/tuning').ResolvedMotifTuning | null
@@ -525,6 +526,21 @@ export interface LmcutApi {
     resolve(family: string): Promise<Uint8Array | null>
     /** Session snapshot; family names only, never filesystem paths. */
     listFamilies(): Promise<string[]>
+    /** A project font's file (a `Font` pool item, by media id); null when the
+     *  item is gone, not a font, or its file is missing or no longer a font. */
+    readPooled(mediaId: string): Promise<Uint8Array | null>
+  }
+  filters: {
+    /** A project filter compiled by main from its stored source, by filter
+     *  id (ADR 0174): the programs under the summary's version key, or the
+     *  compile errors; null for an id the open project does not hold. */
+    compiled(filterId: string): Promise<import('./filters/contract').CompiledFilterView | { key: string; errors: Array<{ message: string; line: number; column: number }> } | null>
+  }
+  lut: {
+    /** A project LUT (a `Lut` pool item, by media id) parsed by main; null
+     *  when the item is gone, not a LUT, or its file is missing or no longer
+     *  a valid .cube (ADR 0175). */
+    readPooled(mediaId: string): Promise<import('./look/cube').CubeLut | null>
   }
   /// Native GPU-decode preview (Windows). Session commands only — per-frame
   /// `ImageBitmap`s do NOT travel over this bridge (a MessagePort/frame can't

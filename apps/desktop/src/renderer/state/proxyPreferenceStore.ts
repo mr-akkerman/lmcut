@@ -7,7 +7,10 @@
 
 import { create } from "zustand";
 
+import { emit, listen } from "../bridge/events";
+import { inSettingsWindow } from "../bridge/windowRole";
 import { getProjectSettings, updateProjectSettings } from "../ipc";
+import { SETTINGS_WINDOW_EVENTS } from "../../shared/settingsWindow";
 import { useProjectStore } from "./projectStore";
 
 interface ProxyPrefState {
@@ -31,6 +34,8 @@ export function proxyIntent(mediaId: string): boolean {
 export async function setPreferProxies(v: boolean): Promise<void> {
   await updateProjectSettings({ prefer_proxies: v });
   useProxyPrefStore.setState({ preferProxies: v });
+  // The editor's preview reads its own store: tell it to re-read.
+  if (inSettingsWindow()) void emit(SETTINGS_WINDOW_EVENTS.projectSettingsChanged);
 }
 
 export async function setProxyOverride(mediaId: string, value: boolean | null): Promise<void> {
@@ -56,7 +61,12 @@ async function rehydrate(): Promise<void> {
  *  (new project / reload). Call once from App.tsx; returns an unsubscribe. */
 export function wireProxyPrefStore(): () => void {
   void rehydrate();
-  return useProjectStore.subscribe((s, prev) => {
+  let alive = true;
+  let unlisten: (() => void) | undefined;
+  void listen(SETTINGS_WINDOW_EVENTS.projectSettingsChanged, () => { void rehydrate(); })
+    .then((off) => { if (alive) unlisten = off; else off(); })
+    .catch(() => {});
+  const unsubscribe = useProjectStore.subscribe((s, prev) => {
     // Compare project IDENTITY, not the summary object: `projectStore.apply()`
     // installs a brand-new `summary` object on every `project:changed` event
     // (every edit/undo/marker/MCP call), so comparing objects re-hydrates on
@@ -66,4 +76,5 @@ export function wireProxyPrefStore(): () => void {
     // and clobber it with a stale settings snapshot.
     if (s.summary?.project_id !== prev.summary?.project_id) void rehydrate();
   });
+  return () => { alive = false; unlisten?.(); unsubscribe(); };
 }

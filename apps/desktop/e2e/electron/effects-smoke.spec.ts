@@ -671,3 +671,157 @@ test('effects: chromakey keys out a green color layer; viewMatte previews the ma
 
   await app.close()
 })
+
+test('looks: analyze_look measures a grade, render_frames compares it before | after', async () => {
+  test.skip(
+    process.env.LMCUT_E2E_NO_EXPORT === '1',
+    'render_frames draws through the export pipeline, which needs a real GPU not on headless CI; verified locally',
+  )
+  test.skip(!existsSync(CHART), `chart fixture not found at ${CHART} (run: cd apps/desktop/e2e && npm run fixtures)`)
+  test.setTimeout(180_000)
+  const { app, page } = await launchApp()
+  const parent = tmpDir('lmcut-looks-smoke-')
+  await newProject(page, { parentFolder: parent, name: 'looks-smoke', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
+  const placed = await importAndPlaceMedia(page, { mediaAbsPath: CHART, tStartUs: 0 })
+  const info = (await page.evaluate(() => (window as any).api.mcp.getInfo())) as McpInfo
+  const mcp = await connectMcp(info)
+  const json = (r: { content: unknown }) => JSON.parse((r.content as Array<{ type: string; text?: string }>).at(-1)!.text!) as any
+  const add = await mcp.callTool({ name: 'add_effect', arguments: { layer_id: placed.layerId, kind: 'exposure', params: { stops: 1 } } })
+  const effectId = json(add).effect_id as string
+
+  // The grade lifts the median; the ungraded measurement does not see it.
+  const graded = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000] } }))
+  const ungraded = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000], without: ['effects'] } }))
+  console.log('LOOKS_SMOKE p50 graded/ungraded =', graded.frames[0].luma.p50, ungraded.frames[0].luma.p50)
+  expect(graded.frames[0].luma.p50).toBeGreaterThan(ungraded.frames[0].luma.p50 + 0.05)
+  expect(graded.frames[0].palette.length).toBeGreaterThan(1)
+
+  // The source still, read without rendering, matches the ungraded frame's tone.
+  const source = json(await mcp.callTool({ name: 'analyze_look', arguments: { media_id: placed.mediaId } }))
+  expect(source.frames[0].media_id).toBe(placed.mediaId)
+  expect(Math.abs(source.frames[0].luma.p50 - ungraded.frames[0].luma.p50)).toBeLessThan(0.05)
+
+  // A compare pair: before has the effect off, after has it on; one sheet, two columns.
+  const pair = await mcp.callTool({ name: 'render_frames', arguments: { t_us: [500_000], compare: { layer_id: placed.layerId, without: [effectId] }, rect: { x: 0, y: 0, w: 0.5, h: 0.5 } } })
+  const rec = json(pair)
+  expect(rec.frames.map((f: { variant: string }) => f.variant)).toEqual(['before', 'after'])
+  expect(rec.compare).toEqual({ layer_id: placed.layerId, effect_ids: [effectId] })
+  expect(rec.sheet.columns).toBe(2)
+  expect((pair.content as Array<{ type: string }>)[0]!.type).toBe('image')
+  expect(rec.rect).toEqual({ x: 0, y: 0, w: 0.5, h: 0.5 })
+  // One image per frame. The chart's top-left quarter is black and white,
+  // which +1 stop leaves alone, so brightness is judged on the whole frame.
+  const pairImages = async (rect?: Record<string, number>) => {
+    const r = await mcp.callTool({ name: 'render_frames', arguments: { t_us: [500_000], sheet: false, width: 320, compare: { layer_id: placed.layerId, without: [effectId] }, ...(rect ? { rect } : {}) } })
+    const images = (r.content as Array<{ type: string; data?: string }>).filter((c) => c.type === 'image').map((c) => c.data!)
+    expect(images).toHaveLength(2)
+    return measure(images)
+  }
+  const measure = (b64s: string[]) => page.evaluate(async (b64s: string[]) => Promise.all(b64s.map(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(bitmap, 0, 0)
+    const d = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += d[i]! + d[i + 1]! + d[i + 2]!
+    return { width: bitmap.width, height: bitmap.height, mean: sum / (d.length / 4) / 3 }
+  })), b64s)
+  // The crop keeps the region's aspect, its long side at the asked width.
+  const cropped = await pairImages({ x: 0, y: 0, w: 0.5, h: 0.5 })
+  expect(cropped.map((m) => [m.width, m.height])).toEqual([[320, 180], [320, 180]])
+  // "after" (exposure +1) is brighter than "before".
+  const whole = await pairImages()
+  expect(whole[1]!.mean).toBeGreaterThan(whole[0]!.mean + 5)
+  // Nothing was written: the effect is still on.
+  const s = await summary(page)
+  expect((effectsOf(s as any, placed.layerId) as Array<{ id: string; enabled: boolean }>).find((e) => e.id === effectId)?.enabled).toBe(true)
+  await mcp.close()
+  await app.close()
+})
+
+test('luts: create_lut + a lut effect grade the preview and the export path; an in-use LUT refuses deletion', async () => {
+  test.skip(
+    process.env.LMCUT_E2E_NO_EXPORT === '1',
+    'pixel sampling and render_frames need a real GPU not on headless CI; verified locally',
+  )
+  test.setTimeout(150_000)
+  const { app, page } = await launchApp()
+  const parent = tmpDir('lmcut-lut-smoke-')
+  await newProject(page, { parentFolder: parent, name: 'lut-smoke', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
+  const track = await invokeCmd<string>(page, 'add_track', {})
+  const layerId = await invokeCmd<string>(page, 'add_color_layer', { trackId: track, color: { r: 200, g: 100, b: 50, a: 255 }, tStartUs: 0, durationUs: 2_000_000 })
+  const info = (await page.evaluate(() => (window as any).api.mcp.getInfo())) as McpInfo
+  const mcp = await connectMcp(info)
+  const json = (r: { content: unknown }) => JSON.parse((r.content as Array<{ type: string; text?: string }>).at(-1)!.text!) as any
+
+  // An inverting 17³ table, written as text: red fastest, as .cube orders it.
+  const n = 17
+  const rows: string[] = []
+  for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++)
+    rows.push([r, g, b].map((v) => (1 - v / (n - 1)).toFixed(6)).join(' '))
+  const madeRes = await mcp.callTool({ name: 'create_lut', arguments: { cube_text: `TITLE "Invert"\nLUT_3D_SIZE ${n}\n${rows.join('\n')}\n`, name: 'Invert' } })
+  const made = json(madeRes)
+  expect(made.kind).toBe('Lut')
+  const lutId = made.media_id as string
+  expect(lutId).toMatch(/[0-9a-f-]{36}/)
+
+  const before = await sampleAt(page, 500_000, 320, 180)
+  expect(before.r).toBeGreaterThan(190)
+  await mcp.callTool({ name: 'add_effect', arguments: { layer_id: layerId, kind: 'lut', asset: { media_id: lutId } } })
+  // The table loads over IPC; the effect is a pass-through until it lands.
+  let graded = await sampleAt(page, 500_000, 320, 180)
+  await expect.poll(async () => (graded = await sampleAt(page, 500_000, 320, 180)).r, { timeout: 8_000 }).toBeLessThanOrEqual(80)
+  console.log('LUT_SMOKE preview rgb =', graded.r, graded.g, graded.b)
+  expect(Math.abs(graded.r - 55)).toBeLessThanOrEqual(6)
+  expect(Math.abs(graded.g - 155)).toBeLessThanOrEqual(6)
+  expect(Math.abs(graded.b - 205)).toBeLessThanOrEqual(6)
+
+  // The export Worker draws it too: the graded frame's luma moves past the ungraded one.
+  const withLut = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000] } }))
+  const without = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [500_000], without: ['effects'] } }))
+  console.log('LUT_SMOKE export luma graded/ungraded =', withLut.frames[0].luma.p50, without.frames[0].luma.p50)
+  expect(withLut.frames[0].luma.p50).toBeGreaterThan(without.frames[0].luma.p50 + 0.04)
+
+  // In use: deletion refuses, naming the effect.
+  const del = await mcp.callTool({ name: 'delete_media', arguments: { media_id: lutId } })
+  expect(del.isError).toBe(true)
+  expect(JSON.stringify(del.content)).toMatch(/is read by 1 effect.*Nothing was removed/)
+  await mcp.close()
+  await app.close()
+})
+
+test('match_look: a timeline reference grades the target layer through a baked LUT in the export path', async () => {
+  test.skip(
+    process.env.LMCUT_E2E_NO_EXPORT === '1',
+    'render_frames-backed tools need a real GPU not on headless CI; verified locally',
+  )
+  test.setTimeout(150_000)
+  const { app, page } = await launchApp()
+  const parent = tmpDir('lmcut-match-smoke-')
+  await newProject(page, { parentFolder: parent, name: 'match-smoke', canvas: { width: 640, height: 360, fpsNum: 30, fpsDen: 1 } })
+  const track = await invokeCmd<string>(page, 'add_track', {})
+  const target = await invokeCmd<string>(page, 'add_color_layer', { trackId: track, color: { r: 200, g: 110, b: 50, a: 255 }, tStartUs: 0, durationUs: 2_000_000 })
+  await invokeCmd<string>(page, 'add_color_layer', { trackId: track, color: { r: 40, g: 120, b: 170, a: 255 }, tStartUs: 2_000_000, durationUs: 2_000_000 })
+  const info = (await page.evaluate(() => (window as any).api.mcp.getInfo())) as McpInfo
+  const mcp = await connectMcp(info)
+  const json = (r: { content: unknown }) => JSON.parse((r.content as Array<{ type: string; text?: string }>).at(-1)!.text!) as any
+
+  const res = await mcp.callTool({ name: 'match_look', arguments: { reference: { t_us: 3_000_000 }, target: { layer_id: target }, strength: 1 } })
+  expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
+  const m = json(res)
+  console.log('MATCH_SMOKE distance before/after =', m.distance.before, m.distance.after)
+  expect(m.effect).toBe('added')
+  // Orange to teal is past the transfer's bounded chroma shift: closer, not equal.
+  expect(m.distance.after).toBeLessThan(m.distance.before * 0.75)
+
+  // The export Worker reads the baked table: the target's frame turns bluer.
+  const graded = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [1_000_000] } }))
+  const plain = json(await mcp.callTool({ name: 'analyze_look', arguments: { t_us: [1_000_000], without: ['effects'] } }))
+  const rgb = (f: any) => f.frames[0].zones.midtones.rgb as number[]
+  console.log('MATCH_SMOKE midtones graded/plain =', rgb(graded), rgb(plain))
+  expect(rgb(graded)[2]! - rgb(graded)[0]!).toBeGreaterThan(rgb(plain)[2]! - rgb(plain)[0]! + 60)
+  await mcp.close()
+  await app.close()
+})

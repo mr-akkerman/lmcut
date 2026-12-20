@@ -589,7 +589,7 @@ async function envBlock() {
   const app = await electron.launch({
     executablePath: fs.existsSync(ELECTRON_EXE) ? ELECTRON_EXE : undefined,
     args: [MAIN],
-    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: "1" },
+    env: { ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: "1", LMCUT_SUPPRESS_TOUR: "1" },
   });
   try {
     const w = await app.firstWindow({ timeout: 60_000 });
@@ -641,7 +641,7 @@ async function runCell(leg, tracks) {
     executablePath: fs.existsSync(ELECTRON_EXE) ? ELECTRON_EXE : undefined,
     args: [`--user-data-dir=${userData}`, MAIN],
     env: {
-      ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: "1", ...spec.env,
+      ...process.env, LMCUT_SUPPRESS_ELEVATION_NOTICE: "1", LMCUT_SUPPRESS_TOUR: "1", ...spec.env,
       ...(leg.barrier ? { LMCUT_HW_BARRIER: leg.barrier } : {}),
     },
   });

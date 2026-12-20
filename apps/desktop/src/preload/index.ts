@@ -4,7 +4,7 @@ import { installMotifFrames } from './motifFrames'
 import { MotifReadBarrier, completeMotifReadOnGpu } from './motifReadBarrier'
 import { readLayoutThemeArgument } from '../shared/layout-theme'
 import { readMotifTuningArgument } from '../shared/motifs/tuning'
-import { readSidebarCollapsedArgument } from '../shared/shell'
+import { readSidebarCollapsedArgument, readSuppressTourArgument } from '../shared/shell'
 import type {
   LmcutApi,
   AppNotice,
@@ -169,6 +169,7 @@ const api: LmcutApi = {
     versions: (): Promise<AppVersions> => ipcRenderer.invoke('app:versions') as Promise<AppVersions>,
     launchLayoutTheme: readLayoutThemeArgument(process.argv),
     launchSidebarCollapsed: readSidebarCollapsedArgument(process.argv),
+    suppressTour: readSuppressTourArgument(process.argv),
     motifTuning: readMotifTuningArgument(process.argv),
   },
 
@@ -209,6 +210,18 @@ const api: LmcutApi = {
     listFamilies: (): Promise<string[]> => ipcRenderer.invoke('font:listFamilies') as Promise<string[]>,
     resolve: (family: string): Promise<Uint8Array | null> =>
       ipcRenderer.invoke('font:resolve', { family }) as Promise<Uint8Array | null>,
+    readPooled: (mediaId: string): Promise<Uint8Array | null> =>
+      ipcRenderer.invoke('font:readPooled', { mediaId }) as Promise<Uint8Array | null>,
+  },
+  filters: {
+    /** A project filter compiled by main, named by its id (ADR 0174). */
+    compiled: (filterId: string): Promise<{ key: string; wgsl: string; glsl: string } | { key: string; errors: Array<{ message: string; line: number; column: number }> } | null> =>
+      ipcRenderer.invoke('filter:compiled', { filterId }) as Promise<{ key: string; wgsl: string; glsl: string } | { key: string; errors: Array<{ message: string; line: number; column: number }> } | null>,
+  },
+  lut: {
+    /** A project LUT parsed by main, named by its media id (ADR 0175). */
+    readPooled: (mediaId: string): Promise<import('../shared/look/cube').CubeLut | null> =>
+      ipcRenderer.invoke('lut:readPooled', { mediaId }) as Promise<import('../shared/look/cube').CubeLut | null>,
   },
 
   // Event subscription: main relays core events via webContents.send →

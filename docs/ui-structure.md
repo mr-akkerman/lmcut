@@ -35,9 +35,9 @@
     │   ├── Режим «Монтаж» (Editing, id `editing`): колонка Библиотеки, превью + транспорт/инструменты,
     │   │   инспектор (при выделении), таймлайн с вкладками композиций и панелью у выделения
     │   └── Нижний оверлей: журнал действий (LogConsole, ⌘`)
-    └── Слой оверлеев: модалки (Settings, Export, New project и др.), поповер задачи («Монтаж»),
+    └── Слой оверлеев: модалки (Export, New project и др.), поповер задачи («Монтаж»),
         палитра поиска (⌘K), System Status, уведомления (ComputeJobNotice, ProjectSwitchNotice, LogFeedbackNotice), пипетка
-Вторичные окна: Performance Monitor, Render & Play, экранная пипетка
+Вторичные окна: Settings (ADR 0178), Performance Monitor, Render & Play, экранная пипетка
 Скрытые окна: растеризация SVG, захват кадров Motif
 ```
 
@@ -93,7 +93,8 @@ Windows/Linux и статус-пилюлю на фоне `--background`, что�
     списке раздел не выводится);
   - **низ панели** (`StartupSidebarFooter`): строка обновления `UpdateButton`
     (`app/UpdateButton.tsx`, скрыта в релизе, пока обновления нет; при наличии
-    показывает статус/версию и акцентную точку `--ring`), **Report an Issue** и
+    показывает статус/версию и акцентную точку `--ring`), **Guide** с живым
+    хоткеем `F1` (`help/SidebarGuideRow.tsx`, ADR 0179), **Report an Issue** и
     **Settings** с живым хоткеем `⌘,`. Переключателя языка на старте нет — язык
     меняется в Settings → General.
 - **Тихая шапка контента** (`.startup-header`, `data-drag-region`): высота
@@ -116,7 +117,8 @@ Windows/Linux и статус-пилюлю на фоне `--background`, что�
 - **Перетаскивание:** папку проекта (или `project.json`) можно бросить в любое место
   экрана, и она откроется, как через Open project…. Путь достаёт preload
   (`media.onProjectFolderDropped`); поверх экрана видна рамка-подсказка. Пока поверх
-  открыт модальный диалог (Settings, Update, Report), клавиши и сброс папки молчат.
+  открыт модальный диалог (Update, Report), клавиши и сброс папки молчат. Окно Settings
+  отдельное и этому не мешает.
 - **Встроенная форма `NewProjectForm`:** открывается прямо в области контента вместо
   домашней страницы старта (без модального окна), слева две группы-карточки
   `CardGroup` / `CardGroupRow`, справа сводка во всю высоту (`.project-create-summary`):
@@ -200,8 +202,8 @@ Windows/Linux и статус-пилюлю на фоне `--background`, что�
   1. **Режимы** (`shell/ModeSwitch.tsx`): две верхние строки — **Режиссура**
      (`Directing`, `⌘1`) и **Монтаж** (`Editing`, `⌘2`), активная выделена подложкой и
      акцентной иконкой (`--ring`), справа показана актуальная клавиша режима.
-  2. **Библиотека** (`shell/EditingDrawer.tsx` `DrawerRail`): 8 пунктов панелей с
-     иконками и подписями — Media Pool, Transitions, Caption, Markers, Role Mixer,
+  2. **Библиотека** (`shell/EditingDrawer.tsx` `DrawerRail`): 9 пунктов панелей с
+     иконками и подписями — Media Pool, Transitions, Filters, Caption, Markers, Role Mixer,
      Shots, Playhead, History. В «Монтаже» работает как вертикальный `tablist` с
      кнопкой сворачивания/разворачивания колонки в заголовке секции (повторный клик по
      открытой вкладке сворачивает колонку); в «Режиссуре» работает как `role="group"`
@@ -433,7 +435,7 @@ min `180`, пол превью `320`; при окне 1440 × 900 со всем�
   ADR 0170): управляется разделом «Библиотека» в плавающей боковой панели (§2.1) и
   открывается колонкой между боковой панелью и превью на фоне `--background` с шапкой
   заголовка (`48px`), пилюлями-фильтрами (`PillTabs`) и карточками/строками поверх
-  него. Вкладки по порядку: Media Pool, Transitions, Caption, Markers, Role Mixer,
+  него. Вкладки по порядку: Media Pool, Transitions, Filters, Caption, Markers, Role Mixer,
   Shots, Playhead, History. При первом запуске открыта на Media Pool. Сворачивается;
   вкладка, свёрнутость и ширина хранятся в `shell.json`. Тела панелей лежат в
   `panels/PanelBodies.tsx`.
@@ -539,13 +541,17 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
 | 10 | `agent` | Agent | вкладка «Действия» «Режиссуры» | `agent/AgentPanel.tsx` |
 | 11 | `history` | History | Библиотека; список чекпоинтов — «Версии» «Режиссуры» | `history/HistoryPanel.tsx` |
 | 12 | `shots` | Shots | Библиотека | `shots/ShotsPanel.tsx` |
+| 13 | `filters` | Filters | Библиотека | `panels/FiltersPanel.tsx` |
 
 ### 3.1 Media Pool
 - **Тулбар и фильтры:** Import media, поиск, тумблер «Show only unused», вид Large cards /
   Grid / List и полоса пилюль-фильтров по типу (`All / Video / Audio / Images`, а при
   наличии групп — `Groups`).
 - **Тело:** карточки групп и медиа (`--card` / `--radius-card`) либо компактные строки
-  списка (`--radius-control`) с превью, типом и длительностью. Бейджи статусов:
+  списка (`--radius-control`) с превью, типом и длительностью (у шрифта вместо превью —
+  образец «Aa», набранный им самим; в инспекторе — семейство, насыщенность, курсив;
+  на таймлайн шрифт не перетаскивается: призрак отказа «Шрифт задаётся текстовому
+  слою»). Бейджи статусов:
   Copying… / Waiting to copy / Copy failed / Missing / Changed / Preparing… /
   Engine unsupported / Optimizing in background.
 - **Drop-зона:** «Drop files to import».
@@ -562,6 +568,32 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
 карточек: Crossfade (1), Wipe (4 направления), Slide (4 направления). Клик ставит переход
 на выбранный стык. Если валидного стыка нет, карточки неактивны с хинтом (пилюли фильтра
 при этом остаются доступны).
+
+### 3.2a Filters
+Пилюли-вкладки `Built-in / Project / Library / Looks / LUT` и поиск по названию,
+описанию и тегам. Строки (`--card`): название, бейдж (категория, «Built-in»,
+«Filter»/«Look»), описание из метаданных, строки «Для чего» / «Не для» и теги.
+У записи библиотеки с `thumb.jpg` сверху строки — её миниатюра (16:9).
+- **Тег** — отдельная кнопка под строкой: клик оставляет в списке только строки с этим
+  тегом (`aria-pressed`), над списком появляется «Tag: …» с ✕; повторный клик, ✕ или
+  смена вкладки снимают фильтр.
+- **Клик по строке** применяет её к выбранному клипу (`add_effect`, `apply_look`,
+  LUT — `add_effect` с таблицей); без выбранного клипа или на аудиоклипе — строка
+  статуса с причиной.
+- **Перетаскивание** (`panels/filterDrag.ts`) на клип добавляет в его цепочку; на пустое
+  место дорожки — создаёт корректирующий слой с началом в точке сброса (вид — одним
+  шагом, эффект и LUT — добавление слоя и эффекта). Запертая дорожка сброс не принимает.
+- **Меню ⋯:** у фильтра проекта — Save to library, View source; у вида проекта — Save to
+  library, Delete look; у записи библиотеки — Add to project (кнопкой) и Delete from
+  library (в корзину).
+- **Looks:** кнопка «Save clip's effects as a look» (диалог: название, что делает, для
+  чего), встроенные виды подписаны `looks.builtin.<key>`.
+- Инструменты видов и библиотеки идут через канал `filters_ui` — те же функции хоста MCP,
+  что у агента, с записью в историю от пользователя.
+- **Миниатюра записи библиотеки** рисуется при Save to library из панели: кадр под
+  плейхедом путём экспорта, ширина 320; у фильтра — на выбранном визуальном клипе, как
+  `preview_filter` рисует черновик. Не получилось (превью не готово, нет кадра, фильтр изменили до отрисовки) — запись
+  сохраняется без миниатюры. Запись, сохранённая агентом, миниатюры не получает.
 
 ### 3.3 Preview
 - **Верхняя панель** (`.preview-target-bar`):
@@ -589,6 +621,8 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
     Jump to end;
   - индикаторы: статус аудио, «Not all drawn» (ограничения рендерера), Motif proposal,
     пропущенные и запоздавшие кадры;
+  - кнопка «до/после» (`preview/BeforeAfterToggle.tsx`): пока нажата, превью рисует кадр
+    без эффектов; только на сессию, в файл и экспорт не попадает;
   - справка о холсте: W×H, fps, длительность.
 - **Разрешение воспроизведения:** компактное меню в транспорте (Full / 1/2 / 1/4).
 - В «Монтаже» строка транспорта несёт ещё инструменты Selection, Blade и Text одним
@@ -724,7 +758,8 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
   - карточка видео (`VideoClip`): Crop (правка оверлеем на превью / Reset) и Flip;
   - карточки типа клипа:
     - **Text:** карточка Content / Font / Size / Color и раскрывающиеся карточки
-      «Text box & spacing» и «Outline»;
+      «Text box & spacing», «Outline» и «Word highlight» (Off / Current word /
+      Fill as spoken и цвет подсветки);
     - **Color:** Width, Height, Color;
     - **Motif:** статус pre-bake, карточка параметров Motif, раскрывающиеся карточки
       «Manage Motif» (Edit, Duplicate, Update, Save as new, Discard, Install, Delete) и
@@ -748,12 +783,26 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
     - **Пустое состояние:** у клипа нет эффектов;
     - **Строка эффекта:** grip, сворачивание, вкл/выкл, меню «…» (Move up / Move down /
       Reset / Remove), параметры (у Chroma Key пипетка, у Denoise регион);
+    - **Свой фильтр проекта** (`custom.<id>`): название — имя фильтра, поля параметров
+      строятся из его описания параметров (`toggle` — переключатель, `color3` — одна
+      группа с пипеткой, остальное — числовое поле); в меню «…» — View shader source (диалог только
+      для чтения с кнопкой Copy, `properties/FilterSourceDialog.tsx`); если фильтр не
+      отрисован (ошибка компиляции, потерянное устройство GPU), под строкой — «Not drawn:
+      <причина>»;
     - **Футер:** подпись «Applied top to bottom» и кнопка «+ Add effect» (поповер с
-      поиском и группами Blur, Keying, Color, Stylize, Audio).
+      поиском и группами Blur, Keying, Color, Stylize, Audio; у визуального клипа в
+      группах и фильтры проекта, с их описанием).
 
 ### 3.7 Caption
 - **Секция стиля:** заголовок с кнопкой Text correction (открывает диалог) и карточка
-  `CardGroup` со строками Size, Outline, Color.
+  `CardGroup` со строками Font, Size, Outline, Color, Word highlight (и цвет подсветки,
+  когда она включена) — для всех субтитров проекта одним шагом отмены.
+- **Выбор шрифта (`FontSelect`)** — общий для панели субтитров, инспектора и
+  настроек: поиск по имени; группы «По умолчанию», «Используется» (значение, которого
+  нет ни в одном списке), «Шрифты проекта» (шрифты из пула, перед библиотекой: шрифт
+  проекта перекрывает одноимённый), категории библиотеки (без засечек, заголовочные,
+  рукописные, с засечками, моноширинные) и «Установленные на компьютере»; каждая
+  строка набрана своим шрифтом (начертания библиотеки грузятся при первом открытии).
 - Статус задач транскрибации.
 - **Фильтры и список реплик:** пилюли выбора дорожки (когда дорожек субтитров больше
   одной), поиск по тексту реплик и скруглённые строки с кнопкой seek и полем текста.
@@ -919,6 +968,8 @@ ADR 0170). В редакторе строятся разделы **LMCut (App)**
 - Color layer · Text layer · Motifs…
 
 **Help** (`HELP_MENU_ENTRIES`, `app/HelpMenu.tsx`)
+- Guide (`F1`) · Show the Tour (ADR 0179)
+- ---
 - Check for Updates · Report an Issue
 - ---
 - About LMCut
@@ -991,7 +1042,6 @@ About, обновлений (включая окно сохранения пер
 
 | Диалог | Файл | Откуда открывается |
 |--------|------|--------------------|
-| Settings | `settings/SettingsPanel.tsx` | `LMCut → Settings` (macOS), `≡ → File → Settings` (Win/Linux), `⌘,`, низ боковой панели старта, поповер пилюли агента |
 | Export settings | `panels/ExportSettingsDialog.tsx` | `File → Export`, меню проекта в шапке, кнопка «Экспорт» в шапке, `⌘E` |
 | Export (прогресс / готово / ошибка) | `panels/ExportPanel.tsx` | заменяет Export settings после старта |
 | New project (лист редактора) | `shell/ProjectSwitching.tsx` (`EditorNewProjectDialog` + `NewProjectForm`) | кнопка `+` в разделе «Проекты» боковой панели редактора (на старте форма встроена, §1.2) |
@@ -1006,6 +1056,8 @@ About, обновлений (включая окно сохранения пер
 | Voiceover | `speech/VoiceoverDialog.tsx` | `Edit → Voiceover` |
 | Check audio before transcription | `speech/TranscriptionInputDialog.tsx` | Transcribe |
 | Text correction | `speech/TextCorrectionDialog.tsx` | панель Caption |
+| First-run tour | `help/OnboardingTour.tsx` | сам — один раз на старте после заставки и отчёта о сбое; `Help → Show the Tour`; из Guide (ADR 0179) |
+| Guide | `help/GuideDialog.tsx` | `Help → Guide`, `F1`, строка Guide внизу боковой панели старта, последний шаг тура |
 | About LMCut | `app/AboutDialog.tsx` | `Help → About LMCut` (macOS: также меню App) |
 | Check for Updates | `app/UpdateDialog.tsx`, `UpdateActions.tsx` | `Help → Check for Updates`, строка обновления в боковой панели |
 | Report an Issue / crash report | `app/DiagnosticReport.tsx` | `Help → Report an Issue`, низ боковой панели старта, после краша |
@@ -1015,7 +1067,18 @@ About, обновлений (включая окно сохранения пер
 | Export preset name | `settings/ExportPresets.tsx` | Export settings |
 
 ### 5.3 Settings (внутренняя структура)
-Лист поверх редактора (или стартового экрана) на фоне `--background` (ADR 0170). Слева
+Отдельное окно ОС (ADR 0178): `settings/SettingsWindow.tsx` монтирует
+`settings/SettingsPanel.tsx` на всё окно по адресу `?settings=<страница>`. Открывается
+из `LMCut → Settings` (macOS), `≡ → File → Settings` (Win/Linux), `⌘,`, низа боковой панели
+старта, поповера пилюли агента и кнопки «Open settings» экспорта
+(`settings/settingsWindowHost.ts`). Окно одно: если оно уже открыто, команда поднимает его
+и переключает на нужную страницу. Esc закрывает окно, если внутри не открыт свой диалог;
+`⌘W` (Ctrl+W вне macOS, в любой раскладке) закрывает его всегда и никогда не доходит до
+«Save and Close» редактора. Окно закрывается вместе с редактором. Настройки приложения окно читает из общего
+потока `app_settings:changed`. Состояние редактора (холст открытого проекта, «Режиссура»,
+устройства декодирования) редактор присылает событием `settings:context`. Сохранённые
+сочетания клавиш окно объявляет событием `keybindings:changed`. Фон — `--background`
+(ADR 0170). Слева
 плавающий сайдбар (`--card`, `--radius-card`): сверху поле поиска, под ним страницы со
 значками строками `SidebarRow` (`role="tab"`), собранные в три группы — приложение
 (General, Keyboard, Performance), **Project** (Canvas & duration — скрыта на старте без
@@ -1089,7 +1152,12 @@ About, обновлений (включая окно сохранения пер
     Preview), Video encoder, Encoder preset и Keyframe interval (`SegmentedControl`).
 - **Audio:** `CardGroup` — Audio codec, Channels и Sample rate (`SegmentedControl`),
   Audio bitrate (`AppSelect`).
-- **Subtitle:** `CardGroup` с заглушкой будущего экспорта субтитров.
+- **Subtitle:** группа «Captions in the video» с переключателем вжигания
+  субтитров в кадр и группа «Subtitle file» с сегментом None / SRT / WebVTT и
+  подсказкой с именем файла; пустой проект и случай «ни в кадре, ни файлом»
+  получают пояснение ([export.md § Captions](export.md#captions)). Окно
+  завершения экспорта показывает имя записанного файла субтитров или причину,
+  почему его нет.
 - **После старта (`ExportPanel`):** модальный лист на `--background` с карточками
   `CardGroup` для фазы и прогресс-бара, предупреждения об ошибке, итогового файла (со
   встроенным переименованием при повторе) и раскрывающихся технических подробностей, плюс
@@ -1101,6 +1169,7 @@ About, обновлений (включая окно сохранения пер
 | Окно | Где создаётся | Что это |
 |------|---------------|---------|
 | Главное окно | `main/index.ts`, `main/windowConfig.ts` | macOS: `titleBarStyle: 'hidden'` + `titleBarOverlay` + `trafficLightPosition`; Win/Linux: `frame: false`; геометрия запоминается |
+| Settings | `main/windows.ts` (`settings`) | `index.html?settings=<страница>`, `settings/SettingsWindow.tsx` (ADR 0178) |
 | Performance Monitor | `main/windows.ts` (`perf-hud`) | `index.html?perfHud=1`, `render/PerfHUD.tsx` |
 | Render & Play | `main/windows.ts` | плеер готового экспорта 960×600, `public/render-play.html` |
 | Экранная пипетка | `main/screenPick.ts` | прозрачное окно на каждый дисплей, `screen-pick.html` |
@@ -1132,7 +1201,7 @@ About, обновлений (включая окно сохранения пер
 - **In/Out:** `I` / `O` / `⌥X` — в «Монтаже» точки таймлайна, в «Режиссуре» концы
   отрезка ленты.
 - **Прочее:** `` ⌘` `` журнал действий, `` ⌘⇧` `` поиск по журналу, `⌘K` поиск, `⌘,`
-  настройки, `Z` fit превью.
+  настройки, `F1` инструкция (ADR 0179; на macOS без нативного акселератора), `Z` fit превью.
 
 ### 8.2 Только «Монтаж»
 В «Режиссуре» эти клавиши молчат и не забирают событие: у действия с `scope` все регионы —
@@ -1167,7 +1236,7 @@ About, обновлений (включая окно сохранения пер
 - Fit / Fill / Restore size, Crop, Center H/V;
 - уровни разрешения воспроизведения;
 - Color / Text layer, Motifs, Voiceover, Checkpoint, Agent panel, Reset layout;
-- Check for Updates, Report an Issue, About LMCut;
+- Show the Tour, Check for Updates, Report an Issue, About LMCut;
 - копирование ссылки для агента (`copyHerePointer` и команды контекстных меню).
 
 ---

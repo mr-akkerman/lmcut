@@ -1,4 +1,4 @@
-import { _electron as electron, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -382,6 +382,37 @@ process.on('exit', () => {
 /// parallel workers. Pass an explicit `opts.userDataDir` only for a
 /// same-userData relaunch: mint the dir with `tmpDir` and hand it to both
 /// launches (see the lifecycle comment above).
+/// The Settings window (ADR 0178) once something opened it: its page, loaded
+/// and showing the panel. Settings are a window of their own, so a test that
+/// opens them reads and drives this page, not the editor's.
+export async function settingsWindow(app: ElectronApplication, timeoutMs = 20_000): Promise<Page> {
+  const find = (): Page | undefined => app.windows().find((w) => /[?&]settings=/.test(w.url()))
+  const deadline = Date.now() + timeoutMs
+  // Its URL is the witness: a new window may still be on about:blank.
+  await expect.poll(() => find() !== undefined, { timeout: timeoutMs, message: 'the Settings window did not open' }).toBe(true)
+  const win = find()!
+  await win.waitForLoadState('domcontentloaded')
+  await win.locator('main.settings-window').waitFor({ timeout: Math.max(1_000, deadline - Date.now()) })
+  return win
+}
+
+/// Closes the Settings window the way a person does, with Esc, and waits until
+/// it is gone. Only the key's press goes in: the window closes on keydown, so
+/// there is no page left to take the release.
+export async function escapeSettingsWindow(app: ElectronApplication, settings: Page): Promise<void> {
+  const closed = settings.waitForEvent('close')
+  await settings.keyboard.down('Escape').catch(() => {})
+  await closed
+  if (app.windows().includes(settings)) throw new Error('the Settings window stayed open after Esc')
+}
+
+/// Closes the Settings window and waits until it is gone.
+export async function closeSettingsWindow(app: ElectronApplication): Promise<void> {
+  const win = app.windows().find((w) => /[?&]settings=/.test(w.url()))
+  if (!win) return
+  await win.close()
+}
+
 export async function launchApp(
   opts: { userDataDir?: string; locale?: string; env?: Record<string, string> } = {},
 ): Promise<{ app: ElectronApplication; page: Page }> {
@@ -415,6 +446,8 @@ export async function launchApp(
       LANGUAGE: `${locale.replace('-', '_')}:${localeBase}`,
       LC_ALL: processLocale,
       LMCUT_SUPPRESS_ELEVATION_NOTICE: '1',
+      // The first-run tour stays out of the way; a spec about it passes '0'.
+      LMCUT_SUPPRESS_TOUR: '1',
       ...(opts.env ?? {}),
     } as Record<string, string>,
   })

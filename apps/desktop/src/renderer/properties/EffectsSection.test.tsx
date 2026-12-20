@@ -88,6 +88,7 @@ vi.mock("../components/AppSwitch", () => ({
 }));
 
 import { audioCatalogForUi, EffectsSection } from "./EffectsSection";
+import { useProjectStore } from "../state/projectStore";
 import { LayerReadOnly } from "./LayerEditing";
 import type { EffectView, LayerSummary } from "../ipc";
 import type { UiEffectDescriptor } from "../render/effects/effectRegistry";
@@ -559,5 +560,35 @@ describe("audio chain", () => {
     });
     // The param-track batch is the visual chain's path and cannot remove a key.
     expect(updateLayerParamTracks).not.toHaveBeenCalled();
+  });
+});
+
+describe("project filters", () => {
+  const FID = "00000000-0000-4000-8000-00000000f001";
+  afterEach(() => useProjectStore.setState({ summary: null }));
+  const seedFilters = () =>
+    useProjectStore.setState({
+      summary: { filters: { [FID]: { name: "Scanlines", revision: 1, key: "k", params: { amount: { kind: "number", default: 0.5, range: [0, 1] } }, category: "stylize" } } } as never,
+    });
+
+  it("offers the project's filters on a visual layer and names a card by its filter", () => {
+    seedFilters();
+    const custom: EffectView = { id: "E1", kind: `custom.${FID}`, enabled: true, params: {} } as unknown as EffectView;
+    render(<EffectsSection catalog={CATALOG} layer={layerWith([custom])} tInLayerUs={0} playheadInSpan onMutated={onMutated} />);
+    expect((screen.getByTestId("effect-add").getAttribute("data-kinds") ?? "").split(",")).toContain(`custom.${FID}`);
+    expect(within(screen.getByTestId("effect-row-0")).getByText("Scanlines")).toBeTruthy();
+  });
+
+  it("says a card's filter is missing when the project holds none of that id", () => {
+    const custom: EffectView = { id: "E1", kind: `custom.${FID}`, enabled: true, params: {} } as unknown as EffectView;
+    render(<EffectsSection catalog={CATALOG} layer={layerWith([custom])} tInLayerUs={0} playheadInSpan onMutated={onMutated} />);
+    // The stub `t` answers with the key: the not-drawn line is there.
+    expect(screen.getByTestId("effect-problem-0").textContent).toBe("effects.filter_not_drawn");
+  });
+
+  it("offers no project filter on an audio layer", () => {
+    seedFilters();
+    render(<EffectsSection catalog={audioCatalogForUi} layer={{ id: "A1", params: { kind: "Audio" }, effects: [] } as unknown as LayerSummary} tInLayerUs={0} playheadInSpan onMutated={onMutated} />);
+    expect(screen.getByTestId("effect-add").getAttribute("data-kinds")).toBe("audio.denoise");
   });
 });

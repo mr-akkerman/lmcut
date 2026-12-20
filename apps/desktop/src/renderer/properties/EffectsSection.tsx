@@ -1,8 +1,10 @@
 import { AppMenuPositioner } from "../components/PopupPositioner";
 import {
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +20,6 @@ import {
 import { AUDIO_EFFECTS, isAudioKind } from "../../shared/audioEffects/catalog";
 import { AppSwitch } from "../components/AppSwitch";
 import {
-  addEffect,
   updateEffect,
   moveEffect,
   removeEffect,
@@ -39,12 +40,21 @@ import {
 } from "../render/effects/effectOverrides";
 import { AudioRegionRow } from "./AudioRegionRow";
 import { EffectParamFields } from "./EffectParamField";
+import { EffectMaskFields } from "./EffectMaskFields";
 import { EffectPicker } from "./EffectPicker";
 import { AppIcon } from "@/components/AppIcon";
+import { AppSelect } from "../components/AppSelect";
+import { useProjectStore } from "../state/projectStore";
+import { customFilterId } from "../../shared/filters/contract";
+import { customFilterProblem, onCustomFilterChange } from "../render/effects/filters/customFilters";
+import { customCatalog } from "./effectCatalog";
+import { addEffectKind } from "../panels/filterDrag";
+import { FilterSourceDialog } from "./FilterSourceDialog";
 
 interface Props {
   layer: LayerSummary;
-  /// The kinds this layer can carry: `effectCatalogFor(layer)`.
+  /// The built-in kinds this layer can carry: `effectCatalogFor(layer)`. A
+  /// visual layer's chain also offers the project's own filters.
   catalog: UiEffectDescriptor[];
   /// Playhead relative to the layer's t_start; forwarded to the keyframe rows.
   tInLayerUs: number;
@@ -70,8 +80,13 @@ export const audioCatalogForUi: UiEffectDescriptor[] = Object.values(AUDIO_EFFEC
 /// Per-layer effect chain editor. Data-driven off the `catalog` prop: the add
 /// picker, the row names, and the param rows all come from it, so a new effect
 /// of either lifecycle is zero UI change.
-export function EffectsSection({ layer, catalog, tInLayerUs, playheadInSpan, onMutated }: Props) {
+export function EffectsSection({ layer, catalog: builtIn, tInLayerUs, playheadInSpan, onMutated }: Props) {
   const { t } = useTranslation();
+  const filters = useProjectStore((s) => s.summary?.filters);
+  const catalog = useMemo(
+    () => (builtIn === audioCatalogForUi || !filters ? builtIn : [...builtIn, ...customCatalog(filters)]),
+    [builtIn, filters],
+  );
   const readOnly = useLayerReadOnly();
   const [err, setErr] = useState<string | null>(null);
 
@@ -103,7 +118,7 @@ export function EffectsSection({ layer, catalog, tInLayerUs, playheadInSpan, onM
 
   const add = (kind: string) => {
     setErr(null);
-    addEffect(layer.id, kind).then(onMutated).catch((e) => setErr(refusalText(e)));
+    addEffectKind(layer.id, kind).then(onMutated).catch((e) => setErr(refusalText(e)));
   };
 
   return (
@@ -195,8 +210,19 @@ function EffectRow({
   const [collapsed, setCollapsed] = useState(false);
   const readOnly = useLayerReadOnly();
   const name = descriptor
-    ? t(descriptor.nameI18nKey, { defaultValue: effect.kind })
+    ? descriptor.label ?? t(descriptor.nameI18nKey, { defaultValue: effect.kind })
     : effect.kind;
+  const filterId = customFilterId(effect.kind);
+  // A `custom.<id>` kind the project holds no filter for has no catalog
+  // entry: nothing draws it and there is no source to show.
+  const filterMissing = filterId !== null && descriptor === null;
+  const cacheProblem = useCustomFilterProblem(effect.kind);
+  const problem = filterMissing
+    ? t("effects.filter_missing")
+    : cacheProblem !== null && Object.hasOwn(CACHE_REASON_KEYS, cacheProblem)
+      ? t(CACHE_REASON_KEYS[cacheProblem]!)
+      : cacheProblem;
+  const [sourceOpen, setSourceOpen] = useState(false);
   const run = (fn: () => Promise<unknown>) => () => {
     setErr(null);
     fn().then(onMutated).catch((e) => setErr(refusalText(e)));
@@ -347,6 +373,15 @@ function EffectRow({
                 >
                   <span className="app-menu-item-label">{t("effects.move_down")}</span>
                 </Menu.Item>
+                {filterId !== null && !filterMissing && (
+                  <Menu.Item
+                    className="app-menu-item"
+                    data-testid={`effect-source-${index}`}
+                    onClick={() => setSourceOpen(true)}
+                  >
+                    <span className="app-menu-item-label">{t("effects.view_source")}</span>
+                  </Menu.Item>
+                )}
                 <Menu.Separator className="menu-separator" />
                 <Menu.Item
                   className="app-menu-item"
@@ -374,7 +409,7 @@ function EffectRow({
               it edits three color scalars, so it belongs to the body. */}
           {colorGroups.map((group, gi) => (
             <div className="prop-field prop-effect-colorgroup" key={`cg-${gi}`}>
-              <span className="prop-field-label">{t("effects.key_color")}</span>
+              <span className="prop-field-label">{group.label ?? t("effects.key_color")}</span>
               <div className="prop-field-control">
                 <button
                   type="button"
@@ -388,6 +423,10 @@ function EffectRow({
               </div>
             </div>
           ))}
+          {effect.kind === "lut" && (
+            <LutTableRow index={index} disabled={readOnly} assetId={effect.asset?.media_id ?? null}
+              onPick={(mediaId) => run(() => updateEffect(layer.id, effect.id, { asset: { media_id: mediaId } }))()} />
+          )}
           <EffectParamFields
             layer={layer}
             effect={effect}
@@ -396,6 +435,10 @@ function EffectRow({
             playheadInSpan={playheadInSpan}
             onMutated={onMutated}
           />
+          {!isAudioKind(effect.kind) && (
+            <EffectMaskFields layer={layer} effect={effect} index={index} disabled={readOnly}
+              tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
+          )}
           {descriptor?.region && (
             <AudioRegionRow
               layer={layer}
@@ -406,7 +449,60 @@ function EffectRow({
           )}
         </EditControls>
       )}
+      {problem && effect.enabled && (
+        <p className="settings-error" data-testid={`effect-problem-${index}`}>{t("effects.filter_not_drawn", { reason: problem })}</p>
+      )}
       {err && <p className="settings-error">{err}</p>}
+      {sourceOpen && filterId !== null && (
+        <FilterSourceDialog filterId={filterId} name={name} onClose={() => setSourceOpen(false)} />
+      )}
+    </div>
+  );
+}
+
+/// Why a project filter is not drawn now (its compile error, a lost device),
+/// or null; follows the renderer's filter cache.
+/// The filter cache's own reasons (`customFilters.ts`), by their words; a
+/// compiler's message is passed through as it is.
+const CACHE_REASON_KEYS: Readonly<Record<string, string>> = {
+  "disabled after the GPU device was lost": "effects.filter_gpu_lost",
+  "the project holds no such filter": "effects.filter_missing",
+  "the filter changed while it compiled": "effects.filter_changed",
+  "it does not compile": "effects.filter_no_compile",
+  "no filter loader": "effects.filter_no_loader",
+};
+
+const subscribeCustomFilters = (notify: () => void): (() => void) => onCustomFilterChange(notify);
+
+function useCustomFilterProblem(kind: string): string | null {
+  return useSyncExternalStore(subscribeCustomFilters, () => customFilterProblem(kind));
+}
+
+/// A `lut` effect's table (ADR 0175): one of the pool's LUT items, written as
+/// the effect's `asset`. With none imported, the row says how to get one.
+function LutTableRow({ index, assetId, disabled, onPick }: { index: number; assetId: string | null; disabled: boolean; onPick: (mediaId: string) => void }) {
+  const { t } = useTranslation();
+  const mediaById = useProjectStore((s) => s.mediaById);
+  const luts = [...mediaById.values()].filter((m) => m.kind === "Lut");
+  return (
+    <div className="prop-field" data-testid={`effect-lut-${index}`}>
+      <span className="prop-field-label">{t("effects.lut_table")}</span>
+      <div className="prop-field-control">
+        {luts.length === 0 ? (
+          <span className="text-xs text-muted-foreground">{t("effects.lut_none")}</span>
+        ) : (
+          <AppSelect
+            value={assetId ?? ""}
+            disabled={disabled}
+            ariaLabel={t("effects.lut_table")}
+            onValueChange={(v) => { if (v) onPick(v); }}
+            options={[
+              ...(assetId === null ? [{ value: "", label: t("effects.lut_choose"), disabled: true }] : []),
+              ...luts.map((m) => ({ value: m.id, label: m.label })),
+            ]}
+          />
+        )}
+      </div>
     </div>
   );
 }

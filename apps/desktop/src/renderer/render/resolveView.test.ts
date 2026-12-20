@@ -60,6 +60,26 @@ describe("resolveView", () => {
     expect(resolveTextView({ ...raw, intro: "Typewriter", outro: null }, 80_000, 4_000_000).content).toBe("He");
   });
 
+  it("text karaoke lights the word spoken at this time, and only what a typewriter shows", () => {
+    const raw: TextView = {
+      content: "Hello world", font_family: "Arial", font_size_px: 16,
+      weight: 400, italic: false, align: "Left",
+      anchor_x: stat(0), anchor_y: stat(0), color: { mode: "Static", value: white },
+      x: stat(0), y: stat(0), scale_x: stat(1), scale_y: stat(1), scale_linked: true,
+      rotation_deg: stat(0), opacity: stat(1), outline: null, shadow: null,
+      box_w: null, box_h: null, valign: "Middle", line_height: 0, letter_spacing: 0,
+      karaoke: { mode: "Word", color: white },
+      karaoke_words: [{ from: 0, to: 5, start_us: 0, end_us: 500_000 }, { from: 6, to: 11, start_us: 500_000, end_us: 1_000_000 }],
+    };
+    expect(resolveTextView(raw, 600_000, 1_000_000).highlight).toEqual([6, 11]);
+    expect(resolveTextView({ ...raw, karaoke: null }, 600_000, 1_000_000).highlight).toBeUndefined();
+    // Mid-typewriter the second word is due but not yet typed: nothing off screen is lit.
+    const early = { ...raw, intro: "Typewriter", karaoke_words: [{ from: 0, to: 5, start_us: 0, end_us: 100_000 }, { from: 6, to: 11, start_us: 100_000, end_us: 200_000 }] };
+    const typed = resolveTextView(early, 150_000, 4_000_000);
+    expect(typed.content.length).toBeLessThan(6);
+    expect(typed.highlight).toBeNull();
+  });
+
   it("text color Static track resolves to its value (resolveAnimatedColor short-circuit)", () => {
     const raw: TextView = {
       content: "hi", font_family: "Arial", font_size_px: 16,

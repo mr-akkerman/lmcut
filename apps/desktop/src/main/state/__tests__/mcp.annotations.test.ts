@@ -5,6 +5,7 @@ import { EXPORT_TOOL_DEFS } from "../../mcp/exportTools";
 // service takes `readOnlyHint` from the same merged catalog — one statement of
 // the fact, visible to the client. A second classifier (a regex over tool
 // names) would drift from it invisibly, which is what these pins refuse.
+import { HYBRID_TOOLS } from '../../mcp/mutationTools'
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -59,7 +60,7 @@ describe('the read set', () => {
   const OLD_RULE = /^(get_|list_|read_|ping$|view_|analyze_|describe_|transcribe_|compare_|detect_|extract_|preview_)/
   // Reads whose names the pattern does not match — each one a review
   // decision, listed here so a stray annotation is still caught.
-  const READS_BEYOND_THE_REGEX = ['export_captions', 'check_composition', 'render_frames', 'resolve_pointer']
+  const READS_BEYOND_THE_REGEX = ['export_captions', 'check_composition', 'render_frames', 'resolve_pointer', 'search_moments']
   it('is exactly the set the retired name regex named, plus the reads added since', () => {
     const byAnnotation = merged.filter((t) => (t.annotations as Ann | undefined)?.readOnlyHint === true).map((t) => t.name).sort()
     const byRegex = [...merged.filter((t) => OLD_RULE.test(t.name)).map((t) => t.name), ...READS_BEYOND_THE_REGEX].sort()
@@ -80,8 +81,13 @@ describe('the read set', () => {
       export_captions: { format: 'srt' },
       check_composition: {},
       resolve_pointer: { pointer: `lmcut://${actor.snapshot().project_id}/clip/${layerId}` },
+      search_moments: { query: 'anything' },
+      list_fonts: {},
+      list_looks: {},
     }
-    const reads = MCP_TOOL_DEFS.filter((d) => d.annotations.readOnlyHint === true).map((d) => d.name)
+    // list_library reads the app library through the MCP host, never the
+    // actor (libraryTools.test.ts covers it).
+    const reads = MCP_TOOL_DEFS.filter((d) => d.annotations.readOnlyHint === true && !HYBRID_TOOLS.has(d.name)).map((d) => d.name)
     expect(reads.sort()).toEqual(Object.keys(argsFor).sort()) // a new TS read tool needs its probe here
     for (const name of reads) {
       const before = actor.snapshot()

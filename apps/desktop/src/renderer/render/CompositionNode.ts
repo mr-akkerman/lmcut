@@ -1,4 +1,5 @@
 import { ROOT_CLOCK, localAt, type CompositionClock } from './compositionClock';
+import { holdCustomFilterFrame } from "./effects/filters/customFilters";
 import { approximateTime } from '../timeMapping';
 import { layerRateNumber, contentAtUs } from '../layerTiming';
 // One composition INSTANCE's sprites and Pixi Container, drawn at a time
@@ -23,7 +24,9 @@ import { layerRateNumber, contentAtUs } from '../layerTiming';
 import { CropFilter } from './CropFilter';
 import { cropPreview } from '../state/cropEditingStore';
 import type { Sprite } from 'pixi.js';
-import { Container, Texture } from "pixi.js";
+import { Container, Rectangle, Sprite as PixiSprite, Texture } from "pixi.js";
+import { AdjustmentFilter } from "./effects/filters/AdjustmentFilter";
+import { resolveAnimated } from "./animated";
 import type { InjectedMotifFrames } from "./worker/motifStream";
 import type { MotifReaderDiv } from "../../shared/motifs/readerProtocol";
 import type { Renderer } from "pixi.js";
@@ -387,6 +390,19 @@ interface ActiveColor {
   effects: EffectChain;
 }
 
+/// An Adjustment layer (ADR 0176): the container the picture beneath it is
+/// moved into each frame, and the pass that grades it.
+/// The most Adjustment passes one composition stages in a frame (ADR 0176);
+/// past it a further Adjustment layer is skipped, in preview and export alike.
+/// Each pass holds a full-frame target while the passes nested in it draw.
+export const MAX_ADJUSTMENT_PASSES = 16;
+
+interface ActiveAdjustment {
+  container: Container;
+  filter: AdjustmentFilter;
+  effects: EffectChain;
+}
+
 interface ActiveText {
   layerId: string;
   sprite: TextSprite;
@@ -437,6 +453,10 @@ export class CompositionNode {
   /// so the export Worker can await all image loads before the frame loop.
   private imageLoadPromises = new Map<string, Promise<void>>();
   private colors = new Map<string, ActiveColor>();
+  private adjustments = new Map<string, ActiveAdjustment>();
+  /// Adjustment passes staged this frame; each nests the picture beneath it
+  /// one filter deeper, so their number is bounded.
+  private adjustmentPasses = 0;
   private texts = new Map<string, ActiveText>();
   private activeMotifs = new Map<string, ActiveMotif>();
   /// A repaint at the end of a Motif's hold: a paused preview has no tick to
@@ -541,6 +561,12 @@ export class CompositionNode {
         this.colors.delete(layerId);
       }
     }
+    for (const [layerId, a] of this.adjustments) {
+      if (!livingLayerIds.has(layerId)) {
+        this.disposeAdjustment(a);
+        this.adjustments.delete(layerId);
+      }
+    }
     for (const [layerId, t] of this.texts) {
       if (!livingLayerIds.has(layerId)) {
         t.sprite.dispose();
@@ -638,11 +664,13 @@ export class CompositionNode {
     if (this.host.mode === "preview" && !this.canPresentClipsAt(tUs) && this.container.children.length > 0) {
       this.host.noteLateLayer();
       this.host.noteHeldScene?.(this.lastPresentedRootUs);
+      holdCustomFilterFrame();
       return;
     }
     this.lastPresentedRootUs = effectOpts.rootTimeUs!;
     const tRebuild = stageNow();
-    this.container.removeChildren();
+    this.clearStage();
+    this.adjustmentPasses = 0;
     stageAdd(STAGE.SceneRebuild, tRebuild);
 
     // Two-input transition node: pick this frame's active windows, then let
@@ -703,6 +731,9 @@ export class CompositionNode {
           if (!ref) continue;
           this.updateCompositionRef(ref, layer, z++, tInLayerUs, effectOpts);
           this.stageVisual(ref.sprite, ref.effects, layer, tInLayerUs, effectOpts);
+        } else if (kind === "Adjustment") {
+          z++;
+          this.stageAdjustment(layer, tInLayerUs, effectOpts);
         }
       }
     }
@@ -711,6 +742,56 @@ export class CompositionNode {
     // (so any branch's staging is caught) and before the container renders
     // (so the quad samples THIS frame's pixels).
     this.transitionNodes?.finishFrame();
+  }
+
+  /// An Adjustment layer: everything staged so far — the picture beneath it
+  /// in this composition — moves into its container, whose one filter runs
+  /// the layer's chain over the composition frame and mixes the result by
+  /// its opacity. Layers above stage over it as usual; a second Adjustment
+  /// wraps this one in turn.
+  private stageAdjustment(layer: LayerSummary, tInLayerUs: number, effectOpts: EffectOpts): void {
+    if (layer.params.kind !== "Adjustment" || this.container.children.length === 0) return;
+    if (this.adjustmentPasses >= MAX_ADJUSTMENT_PASSES) return;
+    let adj = this.adjustments.get(layer.id);
+    if (!adj) {
+      adj = { container: new Container(), filter: new AdjustmentFilter(), effects: new EffectChain() };
+      adj.container.filters = [adj.filter];
+      this.adjustments.set(layer.id, adj);
+    }
+    const tEffects = stageNow();
+    const chain = effectsFor(adj.effects, layer, tInLayerUs, { ...effectOpts, fpsNum: this.host.fpsNum(), fpsDen: this.host.fpsDen() });
+    stageAdd(STAGE.Effects, tEffects);
+    adj.filter.set(chain, resolveAnimated(layer.params.opacity, tInLayerUs, 1));
+    // No enabled effect, or no opacity: nothing changes, so nothing nests.
+    if (!adj.filter.active) return;
+    this.adjustmentPasses++;
+    // The whole composition frame, so a frame-relative effect (a vignette)
+    // sits on the frame and not on the bounds of what happens to be beneath.
+    const area = adj.container.filterArea ??= new Rectangle(0, 0, this.width, this.height);
+    area.width = this.width;
+    area.height = this.height;
+    // An Adjustment layer's frame is the composition's (ADR 0176).
+    if (adj.effects.hasMask) adj.effects.setMaskTarget({ object: adj.container, frame: new Rectangle(0, 0, this.width, this.height) });
+    adj.container.removeChildren();
+    const beneath = this.container.removeChildren();
+    adj.container.addChild(...beneath);
+    this.container.addChild(adj.container);
+  }
+
+  /// Empty the stage, and every Adjustment container a previous frame moved
+  /// sprites into: a sprite left parented there would read as staged.
+  private clearStage(): void {
+    this.container.removeChildren();
+    for (const a of this.adjustments.values()) a.container.removeChildren();
+  }
+
+  private disposeAdjustment(a: ActiveAdjustment): void {
+    a.container.removeChildren();
+    a.container.parent?.removeChild(a.container);
+    a.container.filters = null;
+    a.filter.destroy();
+    a.effects.dispose();
+    a.container.destroy();
   }
 
   private canPresentClipsAt(tUs: number): boolean {
@@ -780,7 +861,7 @@ export class CompositionNode {
   /// empty container, and the transition node's RTs back in the pool.
   compositeNothing(): void {
     if (this.disposed) return;
-    this.container.removeChildren();
+    this.clearStage();
     if (this.transitionNodes?.hasNodes()) this.transitionNodes.beginFrame([]);
   }
 
@@ -798,7 +879,13 @@ export class CompositionNode {
   ): void {
     if (effects) {
       const tEffects = stageNow();
-      sprite.displayObject.filters = effectsFor(effects, layer, tInLayerUs, effectOpts);
+      sprite.displayObject.filters = effectsFor(effects, layer, tInLayerUs, { ...effectOpts, fpsNum: this.host.fpsNum(), fpsDen: this.host.fpsDen() });
+      if (effects.hasMask) {
+        // A Text node's own bounds are its glyphs; its frame is the box.
+        const box = this.texts.get(layer.id)?.sprite.maskFrame();
+        const frame = box ? new Rectangle(box.x, box.y, box.w, box.h) : maskFrameOf(sprite.displayObject);
+        effects.setMaskTarget({ object: sprite.displayObject, frame });
+      }
       stageAdd(STAGE.Effects, tEffects);
     }
     if (layer.params.kind === 'VideoClip') {
@@ -1055,7 +1142,7 @@ export class CompositionNode {
       c.effects.dispose();
     }
     this.clips.clear();
-    this.container.removeChildren();
+    this.clearStage();
     this.cancelAllSwaps();
     this.transitionNodes?.reset();
     for (const ref of this.refs.values()) ref.sprite.node.suspend();
@@ -1076,6 +1163,8 @@ export class CompositionNode {
     this.imageLoadPromises.clear();
     for (const c of this.colors.values()) { c.sprite.dispose(); c.effects.dispose(); }
     this.colors.clear();
+    for (const a of this.adjustments.values()) this.disposeAdjustment(a);
+    this.adjustments.clear();
     for (const t of this.texts.values()) { t.sprite.dispose(); t.effects.dispose(); }
     this.texts.clear();
     for (const t of this.activeMotifs.values()) { t.sprite.dispose(); t.effects.dispose(); }
@@ -1866,4 +1955,17 @@ function codedSize(m: MediaSummary | undefined): { width: number | null; height:
   return quarter
     ? { width: m?.height ?? null, height: m?.width ?? null }
     : { width: m?.width ?? null, height: m?.height ?? null };
+}
+
+/// A layer's own frame for its effect masks (ADR 0176), in the display
+/// object's local units: a sprite's texture frame around its anchor (a
+/// VideoClip's full source frame, before crop; a Group's composition), else
+/// the object's local bounds (filter padding is not part of them).
+function maskFrameOf(o: Container): Rectangle {
+  if (o instanceof PixiSprite) {
+    const { width, height } = o.texture.orig;
+    return new Rectangle(-o.anchor.x * width, -o.anchor.y * height, width, height);
+  }
+  const b = o.getLocalBounds();
+  return new Rectangle(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
 }

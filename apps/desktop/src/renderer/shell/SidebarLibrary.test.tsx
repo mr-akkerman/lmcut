@@ -38,6 +38,7 @@ vi.mock("../panels/PanelBodies", () => {
   return {
     MediaPanelBody: body("media"),
     TransitionsPanelBody: body("transitions"),
+    FiltersPanelBody: body("filters"),
     CaptionPanelBody: body("caption"),
     MarkerPanelBody: body("marker"),
     RoleMixerPanelBody: body("role-mixer"),
@@ -124,6 +125,7 @@ describe("Sidebar Library section", () => {
     ).toEqual([
       "Media Pool",
       "Transitions",
+      "Filters",
       "Caption",
       "Markers",
       "Role Mixer",
@@ -160,6 +162,7 @@ describe("Sidebar Library section", () => {
     expect(labels).toEqual([
       "Медиатека",
       "Переходы",
+      "Фильтры",
       "Субтитры",
       "Маркеры",
       "Микшер ролей",

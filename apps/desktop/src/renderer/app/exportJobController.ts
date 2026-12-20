@@ -4,7 +4,7 @@ import { projectSummary } from '../ipc';
 import { exportTerminal, type ExportJob, type ExportRun } from '../../shared/exportJob';
 import { createExportRunner } from './exportRunner';
 import { RendererCannotDrawError, type OmittableFeature } from '../render/rendererCapability';
-import { composeStillsSheet } from './stillsSheet';
+import { composeStillsSheet, cropStill, type NormRect } from './stillsSheet';
 import type { ExportState } from '../panels/ExportPanel';
 
 /** Renderer adapter: readiness is announced only after all control listeners
@@ -109,17 +109,24 @@ export function createExportJobController(deps: Omit<Parameters<typeof createExp
         }),
         // `render_frames`: export-path stills for an agent, queued behind any
         // export so the two never share the pipeline.
-        listen<{ request_id: string; renderer_token: string; times_us: number[]; width: number; sheet: boolean; settings: ExportRun['settings']; timeout_ms?: number; without?: OmittableFeature[] }>('render_frames:run', ({ payload: r }) => {
+        listen<{ request_id: string; renderer_token: string; times_us: number[]; width: number; sheet: boolean; settings: ExportRun['settings']; timeout_ms?: number; without?: OmittableFeature[]; compare_effect_ids?: string[]; disabled_effect_ids?: string[]; rect?: NormRect; draft_filter?: import('../render/exportFilters').DraftFilter }>('render_frames:run', ({ payload: r }) => {
           if (disposed || r.renderer_token !== token) return;
           void enqueue(undefined, async () => {
             const reply = (body: Record<string, unknown>) => invoke('export_job_stills', { request_id: r.request_id, renderer_token: token, ...body });
             try {
               // Main gives up at `timeout_ms`; stop there too, so a queued
               // admission does not outlive the request.
-              const frames = await runner.runStills(r, AbortSignal.timeout(r.timeout_ms ?? 60_000));
-              const sheet = r.sheet && frames.length > 0 ? await composeStillsSheet(frames) : null;
+              // With a rect, render wide enough that the crop keeps the asked
+              // width in real pixels, up to the 1920 px ceiling.
+              const renderWidth = r.rect ? Math.min(1920, Math.ceil(r.width / r.rect.w)) : r.width;
+              const rendered = await runner.runStills({ ...r, width: renderWidth }, AbortSignal.timeout(r.timeout_ms ?? 60_000));
+              // One crop at a time: each holds a decoded frame and a canvas.
+              const frames = [];
+              for (const f of rendered) frames.push(r.rect ? await cropStill(f, r.rect, r.width) : f);
+              // A compare sheet is before | after, one time per row.
+              const sheet = r.sheet && frames.length > 0 ? await composeStillsSheet(frames, r.compare_effect_ids ? 2 : 4) : null;
               await reply(sheet
-                ? { frames: frames.map(({ t_us, width, height, omitted }) => ({ t_us, width, height, ...(omitted ? { omitted } : {}) })), sheet: { ...sheet, jpeg: new Uint8Array(sheet.jpeg) } }
+                ? { frames: frames.map(({ t_us, width, height, omitted, variant }) => ({ t_us, width, height, ...(omitted ? { omitted } : {}), ...(variant ? { variant } : {}) })), sheet: { ...sheet, jpeg: new Uint8Array(sheet.jpeg) } }
                 : { frames: frames.map((f) => ({ ...f, jpeg: new Uint8Array(f.jpeg) })) });
             } catch (error) {
               await reply({ error: error instanceof Error ? error.message : String(error), ...(error instanceof RendererCannotDrawError ? { fault: error.fault } : {}) }).catch(reportError);

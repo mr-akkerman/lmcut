@@ -2,6 +2,7 @@ import { useSyncExternalStore, type ComponentProps } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Select } from '@base-ui/react/select';
 import { Popover } from '@base-ui/react/popover';
+import { Combobox } from '@base-ui/react/combobox';
 
 function subscribeToResize(onChange: () => void) {
   window.addEventListener('resize', onChange);
@@ -25,6 +26,10 @@ export function AppMenuPositioner(props: ComponentProps<typeof Menu.Positioner>)
 
 export function AppSelectPositioner(props: ComponentProps<typeof Select.Positioner>) {
   return <Select.Positioner sticky {...props} collisionPadding={usePopupPadding()} />;
+}
+
+export function AppComboboxPositioner(props: ComponentProps<typeof Combobox.Positioner>) {
+  return <Combobox.Positioner sticky {...props} collisionPadding={usePopupPadding()} />;
 }
 
 export function AppPopoverPositioner(props: ComponentProps<typeof Popover.Positioner>) {

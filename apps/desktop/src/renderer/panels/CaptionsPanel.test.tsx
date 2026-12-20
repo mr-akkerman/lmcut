@@ -15,6 +15,9 @@ vi.mock("../ipc", async (importActual) => {
   };
 });
 
+vi.mock("../components/fontFamilies", () => ({ getSystemFontFamilies: vi.fn().mockResolvedValue([]) }));
+vi.mock("../render/fonts/registry", () => ({ loadLibraryFontsIntoDocument: vi.fn(async () => {}), loadLibraryFamilyIntoDocument: vi.fn(async () => {}) }));
+
 import { updateLayerParams, restyleCaptions, cancelComputeJob, type ComputeJob, type ComputePhase } from "../ipc";
 import { receiveComputeJobs } from "../compute/computeJobsStore";
 import { useTranscribeRunStore } from "../speech/transcribeRun";
@@ -202,6 +205,16 @@ describe("CaptionsPanel", () => {
     fireEvent.blur(outlineInput);
     await Promise.resolve();
     expect(restyleCaptions).toHaveBeenLastCalledWith({ outline_width: 0 });
+  });
+
+  it("sets one font on every caption from the style section", async () => {
+    seed();
+    (window as unknown as { PointerEvent: unknown }).PointerEvent ??= window.MouseEvent;
+    render(<CaptionPanel onMutated={vi.fn().mockResolvedValue(undefined)} onActivateCue={ignoreCueActivation} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Font" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Oswald" }));
+    await Promise.resolve();
+    expect(restyleCaptions).toHaveBeenCalledWith({ font_family: "Oswald" });
   });
 
   it("restyles the whole corpus (restyleCaptions, no track id) on font-size commit", async () => {

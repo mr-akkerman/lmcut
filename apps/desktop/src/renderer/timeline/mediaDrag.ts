@@ -68,15 +68,17 @@ export interface MediaDragAbsorptionTarget {
 /// `"cycle"` is a composition dropped where it would contain itself. It refuses
 /// like a collision — see `mediaDropInvalid` — and exists as its own answer
 /// because the chrome has to say WHICH refusal it is; the lane is free, and
-/// "Overlap" on an empty lane reads as a bug.
-export type MediaDropValidity = PlacementValidity | "cycle";
+/// "Overlap" on an empty lane reads as a bug. `"font"` is a font file: a
+/// typeface is set on a Text layer by its family, never placed. `"lut"` is a
+/// colour lookup table: applied as a layer's `lut` effect, never placed.
+export type MediaDropValidity = PlacementValidity | "cycle" | "font" | "lut";
 
 /// Whether a pool drop wears the refusing chrome and is blocked at release.
 /// `"spawn"` is committable and `"locked"` has its own amber (placement.ts's
 /// `placementRefuses` draws the same line for a clip drag) — so this is the
 /// predicate the ghost's red branch asks, not `!== "valid"`.
 export function mediaDropInvalid(validity: MediaDropValidity): boolean {
-  return validity === "collision" || validity === "cycle";
+  return validity === "collision" || validity === "cycle" || validity === "font" || validity === "lut";
 }
 
 export interface MediaDropPlan {
@@ -347,6 +349,12 @@ export function planMediaDrop({
   // cues pack onto the caption tracks (docs/captions.md#ingestion), so the
   // lane can neither refuse it nor be spawned for it. The ghost shrinks to a
   // marker at the time the document's 0 lands.
+  if (media.source === "media" && media.kind === "Font") {
+    return { rawStartUs, tStartUs, tEndUs: tStartUs, validity: "font", conflictingLayerIds: [], overlapClass, sharesLane: false };
+  }
+  if (media.source === "media" && media.kind === "Lut") {
+    return { rawStartUs, tStartUs, tEndUs: tStartUs, validity: "lut", conflictingLayerIds: [], overlapClass, sharesLane: false };
+  }
   if (media.source === "media" && media.kind === "Subtitle") {
     return {
       rawStartUs,

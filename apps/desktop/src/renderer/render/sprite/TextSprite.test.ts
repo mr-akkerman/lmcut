@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { isShrunk, TEXT_BOX_MIN_PX } from "../textBox";
 import { blockAnchorInBox, TextSprite } from "./TextSprite";
+import { loadFontsIntoFaceSet } from "../fonts/loadFontsIntoFaceSet";
 
 const base = {
   kind: "Text" as const, content: "x", font_family: "Liberation Sans", font_size_px: 54,
@@ -95,6 +96,42 @@ describe("TextSprite", () => {
     expect(s.text.style.dropShadow).toBeTruthy();
     expect(s.text.style.align).toBe("center");
     expect(s.text.anchor.y).toBe(1.0);
+  });
+
+  it("draws the karaoke span in its own fill over the lines the plain text wraps into", () => {
+    const yellow = { r: 255, g: 210, b: 0, a: 255 };
+    const s = new TextSprite({ layerId: "L" });
+    const view = { ...plain, content: "aaa bbb", box_w: 40, karaoke: { mode: "Word" as const, color: yellow } };
+    s.update(view);
+    const unlit = s.naturalSize();
+    expect(s.text.text).toBe("aaa bbb");
+    s.update({ ...view, highlight: [4, 7] });
+    expect(s.text.text).toBe("aaa\n<k>bbb</k>");
+    expect(s.text.style.tagStyles?.k).toMatchObject({ fill: { color: 0xffd200, alpha: 1 } });
+    // Only the fill changes: the block keeps the size the plain text measured.
+    expect(s.naturalSize()).toEqual(unlit);
+  });
+
+  it("keeps the highlight on text with a double space, wrapped or not", () => {
+    const k = { mode: "Word" as const, color: { r: 255, g: 210, b: 0, a: 255 } };
+    const s = new TextSprite({ layerId: "L" });
+    s.update({ ...plain, content: "aaa  bbb", karaoke: k, highlight: [5, 8] });
+    expect(s.text.text).toContain("<k>bbb</k>");
+    s.update({ ...plain, content: "aaa  bbb", box_w: 40, karaoke: k, highlight: [5, 8] });
+    expect(s.text.text).toContain("<k>bbb</k>");
+  });
+
+  it("lays the text out again once a font face lands, and not otherwise", async () => {
+    const s = new TextSprite({ layerId: "L" });
+    s.update({ ...plain, content: "late font" });
+    const first = s.text.style;
+    s.update({ ...plain, content: "late font" });
+    expect(s.text.style).toBe(first);
+    vi.stubGlobal("FontFace", class { async load() { return this; } });
+    await loadFontsIntoFaceSet(new Set() as unknown as FontFaceSet, [{ family: "Late Face", bytes: new ArrayBuffer(4) }]);
+    vi.unstubAllGlobals();
+    s.update({ ...plain, content: "late font" });
+    expect(s.text.style).not.toBe(first);
   });
 
   it("applies scale and rotation without rebuilding text style", () => {

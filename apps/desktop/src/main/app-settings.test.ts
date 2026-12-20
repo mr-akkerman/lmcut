@@ -71,6 +71,20 @@ describe('app-settings store', () => {
     createAppSettingsStore(deps).apply({ auto_install_updates_on_quit: true })
     expect(createAppSettingsStore(deps).get().auto_install_updates_on_quit).toBe(true)
   })
+  it('reads an absent or invalid tour version as never seen, and refuses an invalid write (ADR 0179)', () => {
+    for (const saved of [undefined, 0, -1, 1.5, '1', 1001]) {
+      expect(store({ [PATH]: JSON.stringify({ onboarding_version: saved }) }).get().onboarding_version).toBeUndefined()
+    }
+    const { fs, files } = memFs()
+    const deps = { fs, path: PATH, dir: DIR }
+    createAppSettingsStore(deps).apply({ onboarding_version: 1 })
+    expect(createAppSettingsStore(deps).get().onboarding_version).toBe(1)
+    const before = files.get(PATH)
+    for (const bad of [0, 2.5, '2', 1001]) {
+      expect(() => createAppSettingsStore(deps).apply({ onboarding_version: bad as never })).toThrow()
+    }
+    expect(files.get(PATH)).toBe(before)
+  })
   it('persists a skipped update version and clears it with an empty string', () => {
     const { fs, files } = memFs()
     const deps = { fs, path: PATH, dir: DIR }

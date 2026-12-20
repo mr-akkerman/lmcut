@@ -5,6 +5,9 @@
 //
 // Plan: docs/render.md
 
+import { disableDrawnCustomFilters } from "./effects/filters/customFilters";
+import { useBeforeAfterStore } from "../preview/beforeAfter";
+import { LostFiltersNotice } from "./LostFiltersNotice";
 import { useCropEditingStore } from '../state/cropEditingStore';
 import {
   type CSSProperties,
@@ -92,6 +95,7 @@ import {
   setPixiPresentationVisible,
 } from "./previewPresentation";
 import type { PreviewFrameCapture } from "../testhook/e2eHook";
+import { withEffectsDisabled, withoutCaptionTracks } from "./captionBurn";
 
 interface Props {
   // Explicit `| undefined` (not just `?`) so PreviewSurface can pass its own
@@ -188,6 +192,9 @@ function sameHostBox(a: HostBox, b: HostBox): boolean {
   );
 }
 
+/** Renderer rebuilds after device losses no custom filter explains. */
+const MAX_UNEXPLAINED_REBUILDS = 3;
+
 export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPreview(
   { previewDecodableOf, visible = true, exportSuspended = false },
   ref,
@@ -236,6 +243,11 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
   const unsubTransformOverridesRef = useRef<(() => void) | null>(null);
   const unsubCropRef = useRef<(() => void) | null>(null);
   const [initializing, setInitializing] = useState(true);
+  // A lost GPU device rebuilds the renderer (a new key remounts it) without
+  // the custom filters that frame drew, and says which (ADR 0174).
+  const [rendererEpoch, setRendererEpoch] = useState(0);
+  const [lostFilters, setLostFilters] = useState<string[]>([]);
+  const unexplainedLossesRef = useRef(0);
   // On-screen media the Compositor can't decode with any engine — fed ONLY
   // by `Compositor.onUnsupported` (membership-change snapshots, never
   // per-frame; see that field's contract). This component must NEVER clear
@@ -335,6 +347,21 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       // whatever is still wired to it.
       if (!mountedRef.current) return;
       applicationRef.current = app;
+      const onLost = (why: string) => {
+        if (applicationRef.current !== app) return;
+        const off = disableDrawnCustomFilters();
+        console.warn(`[preview] GPU device lost (${why}); rebuilding the renderer${off.length ? ` without filters ${off.map((f) => f.name).join(", ")}` : ""}`);
+        if (off.length) setLostFilters((cur) => [...new Set([...cur, ...off.map((f) => f.name)])]);
+        // A loss no custom filter explains is rebuilt a few times, never in
+        // an endless loop: a driver failing on its own stays failed.
+        if (!off.length && ++unexplainedLossesRef.current > MAX_UNEXPLAINED_REBUILDS) {
+          console.warn("[preview] GPU device lost again with no custom filter drawn; not rebuilding the renderer");
+          return;
+        }
+        setRendererEpoch((n) => n + 1);
+      };
+      device?.lost.then((info) => { if (info.reason !== "destroyed") onLost(info.message || "device lost"); }, () => { });
+      (app.canvas as HTMLCanvasElement).addEventListener("webglcontextlost", () => onLost("WebGL context lost"), { once: true });
       app.stage.once("destroyed", () => {
         if (applicationRef.current !== app) return;
         engineRef.current?.dispose();
@@ -828,6 +855,11 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
     });
   }, []);
 
+  // The before/after compare redraws the paused frame at once.
+  useEffect(() => useBeforeAfterStore.subscribe((s, previous) => {
+    if (s.before !== previous.before) compositorRef.current?.scheduleRepaint();
+  }), []);
+
   // The view's own changes. `fit` is NOT one of them: it is written from
   // inside `applyPreviewFit` by whatever geometry change is already applying,
   // so re-entering here would re-apply the same box a second time.
@@ -979,6 +1011,7 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       }
     >
       <PixiApplication
+        key={rendererEpoch}
         width={composition.width}
         height={composition.height}
         background={0x000000}
@@ -1010,6 +1043,7 @@ export const PixiPreview = forwardRef<PixiPreviewHandle, Props>(function PixiPre
       {(import.meta.env.DEV || import.meta.env.VITE_LMCUT_E2E === "1") && (
         <PerfTelemetryBridge compositorRef={compositorRef} engineRef={engineRef} />
       )}
+      {lostFilters.length > 0 && <LostFiltersNotice names={lostFilters} onDismiss={() => setLostFilters([])} />}
       {unsupportedMediaId !== undefined && (
         <UnsupportedClipCard mediaId={unsupportedMediaId} />
       )}
@@ -1037,16 +1071,28 @@ async function handlePixiExport(
     stills?: import("./worker/runExport").RunExportInit["stills"];
     onStill?: import("./worker/runExport").RunExportInit["onStill"];
     decodeRouting?: ExportDecodeRouting;
+    burnCaptions?: boolean;
+    /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
+    disabledEffectIds?: ReadonlySet<string>;
+    /// Stills only: programs for filters a draft replaces (`preview_filter`).
+    customFilters?: Readonly<Record<string, import("../../shared/filters/contract").CompiledFilterView>>;
+    /// Stills only: the project as the caller read it, so every pass of one
+    /// request (a compare's before and after) draws the same edit, not the
+    /// store's, which trails main's events.
+    summary?: import("../ipc").ProjectSummary;
   },
 ): Promise<PixiExportResult> {
   const store = useProjectStore.getState();
-  const summary = store.summary;
+  const summary = opts.summary ?? store.summary;
   if (!summary) {
     throw new Error("No project loaded");
   }
   const result = await runExport({
-    summary,
-    mediaById: store.mediaById,
+    summary: withEffectsDisabled(opts.burnCaptions === false ? withoutCaptionTracks(summary) : summary, opts.disabledEffectIds ?? new Set()),
+    // The media of the snapshot the caller read, so both match (a clip
+    // imported just before the call is in the summary but not yet the store).
+    mediaById: opts.summary ? new Map(opts.summary.media.map((m) => [m.id, m])) : store.mediaById,
+    ...(opts.customFilters ? { customFilters: opts.customFilters } : {}),
     writeChunk: opts.writeChunk,
     finalizationToken: opts.finalizationToken,
     resourcePlan: opts.resourcePlan,

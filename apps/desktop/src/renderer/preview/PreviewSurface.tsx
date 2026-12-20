@@ -1,4 +1,5 @@
 import { CropOverlayHost } from './CropOverlay';
+import { MaskOverlayHost } from './MaskOverlay';
 import { PreviewContextMenu } from './PreviewContextMenu';
 import { canEditCrop } from '../commands/cropCommands';
 import { canScaleLayer } from '../commands/scaleCommands';
@@ -86,6 +87,12 @@ export interface PreviewSurfaceHandle {
     onStill?: import("../render/worker/runExport").RunExportInit["onStill"];
     /// Per-media decode routing table (see render/exportDecodeRouting.ts).
     decodeRouting?: import("../render/exportDecodeRouting").ExportDecodeRouting;
+    /// false ⇒ captions are not drawn (`ExportSettings.burnCaptions`).
+    burnCaptions?: boolean;
+    /// Stills only: effects drawn as if switched off (`render_frames { compare }`).
+    disabledEffectIds?: ReadonlySet<string>;
+    /// Stills only: the project the caller read, drawn instead of the store's.
+    summary?: import("../ipc").ProjectSummary;
   }): Promise<PixiExportResult>;
 }
 
@@ -211,6 +218,7 @@ export const PreviewSurface = forwardRef<PreviewSurfaceHandle, Props>(
         {visible && <AgentPresenceFrame />}
         {editing && <TransformGizmoHost />}
         {editing && <CropOverlayHost />}
+        {editing && <MaskOverlayHost />}
         {/* Above the selection's box, which takes presses over its whole
             footprint: a pin under a full-frame clip must still be pressable. */}
         {visible && screening && canvasReady && <BriefMarks />}

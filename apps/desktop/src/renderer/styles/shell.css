@@ -2721,6 +2721,262 @@
   white-space: nowrap;
 }
 
+/* Filters library panel (`panels/FiltersPanel.tsx`). It owns its scroller:
+   the bar stays put while the rows scroll. */
+.filters-panel-shell {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--ui-px));
+  min-width: 0;
+  min-height: 0;
+  padding: calc(2 * var(--ui-px)) calc(12 * var(--ui-px)) calc(12 * var(--ui-px));
+}
+
+.filters-panel-bar > .app-input,
+.filters-panel-bar > .app-input-wrap {
+  flex: 1 1 100%;
+}
+
+.filters-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+}
+
+.filters-panel-empty {
+  margin: 0;
+  padding: calc(12 * var(--ui-px)) calc(4 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+}
+
+.filters-group {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--ui-px));
+  min-width: 0;
+}
+
+.filters-group-title {
+  margin: 0;
+  padding: 0 calc(2 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: calc(6 * var(--ui-px));
+  min-width: 0;
+  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.filters-row:hover {
+  border-color: var(--border);
+}
+
+.filters-row-main {
+  /* A zero basis: a long summary wraps inside the column instead of pushing
+     the row's buttons onto a line of their own. */
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--ui-px));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+  text-align: left;
+}
+
+button.filters-row-main {
+  cursor: grab;
+}
+
+button.filters-row-main:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-control);
+}
+
+.filters-row-head {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  max-width: 100%;
+}
+
+.filters-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+}
+
+.filters-row-badge {
+  flex: none;
+  padding: 0 calc(5 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: var(--hover-neutral-strong);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-caption);
+}
+
+.filters-row-summary,
+.filters-row-line {
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+}
+
+.filters-row-tags {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(4 * var(--ui-px));
+}
+
+.filters-row-tag {
+  padding: 0 calc(5 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.filters-row-tag:hover {
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.filters-row-tag[aria-pressed="true"] {
+  border-color: var(--ring);
+  background: var(--selection-bg);
+  color: var(--foreground);
+}
+
+.filters-row-tag:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The library entry's thumbnail: its frame at 16:9, whatever the project's
+ * format, so rows keep one height. */
+/* A library entry's thumbnail heads its row, across the card. The slot holds
+   its place until the row comes into view and it is read, so the list does
+   not jump when it arrives. */
+.filters-row-thumb,
+.filters-row-thumb-slot {
+  display: block;
+  flex: 1 0 100%;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.filters-panel-tag-filter {
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+  padding: 0 calc(8 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+}
+
+.filters-row-more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(2 * var(--ui-px));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.filters-row-more:hover {
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+}
+
+.filters-panel-status {
+  flex: none;
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+}
+
+.filters-save-look {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(16 * var(--ui-px)) calc(16 * var(--ui-px));
+}
+
+.filters-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+}
+
+.filters-save-look-actions,
+.filter-source-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(6 * var(--ui-px));
+}
+
+/* A project filter's source (`properties/FilterSourceDialog.tsx`). */
+.filter-source-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(16 * var(--ui-px)) calc(16 * var(--ui-px));
+}
+
+.filter-source-code {
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  padding: calc(10 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  white-space: pre;
+  user-select: text;
+}
+
+/* A filter dragged over a lane (`panels/filterDrag.ts`). */
+[data-filter-drop] {
+  outline: 1px dashed var(--primary);
+  outline-offset: -1px;
+}
+
 .editing-drawer-body {
   flex: 1 1 auto;
   min-width: 0;

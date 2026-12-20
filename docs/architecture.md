@@ -113,6 +113,7 @@ runs the same stop once the app's pipe to it closes, or by a kill-on-close job
 |---|---|
 | Renderer → main | contextBridge capabilities (`src/preload/index.ts`), mostly `api.backend.invoke(channel, args)` → `ipcMain.handle('backend:invoke')` in `src/main/index.ts`. Main first intercepts channels that need main-held state (clip compute, audio effects, and the single-media and export channels, which get the project slice injected). `routeChannel` (`src/main/state/router.ts`) sends the rest to the TS host, or to `Backend.invoke` when pure-native. |
 | Clip compute | `transcribe_clip`, `detect_pauses` and `describe_clip` from the UI call the MCP host's `callClipComputeTool` (`src/main/mcp/server.ts`), so the human and agent paths are one function. |
+| Filters panel | `filters_ui { tool, args }` from the Filters panel (`add_effect`, the look and library tools, `filter_source`, `library_thumbnail`) runs the MCP host's own tool functions through `runFiltersUiTool` (`src/main/mcp/server.ts`), recorded as the user; main answers only the editor window's main frame. |
 | Main → renderer | `webContents.send('evt:<event>', payload)`, received via `api.on(event, …)`. Carries actor events and Rust events relayed from the thread-safe function. |
 | Renderer → files | `lmcut-media://localhost/<encoded-abs-path>` (privileged, fetch + stream, HTTP `Range`) for media reads; `motif:` for Motif documents; `fs:*` IPC confined by `fsGuard.ts` to temp, userData, the data root and the open workspace. |
 | Native decode → renderer | Windows hardware preview hands over persistent D3D11 shared textures (`src/main/previewGpu.ts`); other lanes copy frame bytes ([preview.md](preview.md#decode-engine)). |
@@ -131,7 +132,7 @@ runs the same stop once the app's pipe to it closes, or by a kill-on-close job
 | Audio: conform, mixers, baked effects | `native/src/audio/`, `src/renderer/render/audio/`, `src/main/audioFx/` | [audio.md](audio.md) |
 | Derivative jobs and caches | `native/src/jobs/`, `native/src/cache/` (project `Cache/`; app-level cache under the data root) | [data-model.md](data-model.md#app-level-storage-the-data-root) |
 | Motifs | `src/main/motif/`, `src/renderer/render/motifs/`, `native/src/motif_*.rs` | [motifs.md](motifs.md), [motif-authoring.md](motif-authoring.md) |
-| MCP host, agent activity, tacks, audits, styles | `src/main/mcp/`, `src/main/agent/`, `src/main/lint/`, `src/main/taste/`, `native/src/mcp/` | [mcp.md](mcp.md) |
+| MCP host, agent activity, tacks, audits, styles, moment search | `src/main/mcp/`, `src/main/agent/`, `src/main/lint/`, `src/main/taste/`, `src/main/search/`, `native/src/mcp/` | [mcp.md](mcp.md) |
 | Speech, captions, video understanding | `native/src/speech/`, `subtitles/`, `vlm/`, `inference/`; clip-compute jobs `src/main/compute/` | [captions.md](captions.md), [mcp.md](mcp.md#video-understanding-optional-user-supplied) |
 | Resource admission and performance | `native/src/resources.rs`, `src/main/resources.ts` | [performance-settings.md](performance-settings.md) |
 | Logs and status | `native/src/logs/`, `src/renderer/logs/` | [status-log.md](status-log.md) |

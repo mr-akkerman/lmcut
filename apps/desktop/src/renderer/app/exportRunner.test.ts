@@ -691,6 +691,15 @@ describe("exportRunner", () => {
       expect(bridge.log).not.toContain("invoke export_video_sink_start");
     });
 
+    it("a caption track left out of the picture needs nothing drawn, so its effect does not refuse the export", async () => {
+      await load(summary([track("track-v", "Video", [COLOR_LAYER]), { ...track("track-c", "Subtitle", [DARK]), role: "caption" }]));
+      const { result } = mount(stillsPreview([]), CANVAS);
+      await act(async () => {
+        await result.current.runExportWithSettings({ ...DEFAULT_EXPORT_SETTINGS, burnCaptions: false, includeVideo: true, audio: { ...DEFAULT_EXPORT_SETTINGS.audio, include: false } }, "/out/movie.mp4");
+      });
+      expect(result.current.exportState).not.toMatchObject({ code: "renderer_cannot_draw" });
+    });
+
     it("an auto export without WebGL encodes with WebCodecs, not the native sink", async () => {
       await load(summary([track("track-v", "Video", [COLOR_LAYER])]));
       const runs: RunOpts[] = [];

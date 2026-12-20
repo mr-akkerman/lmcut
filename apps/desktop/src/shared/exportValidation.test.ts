@@ -171,3 +171,16 @@ describe("resolveExportRequest", () => {
     throw new Error("Expected validation failure");
   });
 });
+
+describe("caption output settings", () => {
+  const comp = { width: 1920, height: 1080, fps_num: 30, fps_den: 1, duration_us: 1_000_000 };
+  it("default to burning captions in and writing no file, and take overrides", () => {
+    expect(resolveExportRequest(null, undefined, comp).settings).toMatchObject({ burnCaptions: true, captionsFile: "none" });
+    expect(resolveExportRequest(null, { burnCaptions: false, captionsFile: "vtt" }, comp).settings)
+      .toMatchObject({ burnCaptions: false, captionsFile: "vtt" });
+  });
+  it("refuse a format that is not a subtitle file the export writes", () => {
+    expect(() => resolveExportRequest(null, { captionsFile: "ass" }, comp)).toThrow(ExportValidationError);
+    expect(() => resolveExportRequest(null, { burnCaptions: "no" }, comp)).toThrow(ExportValidationError);
+  });
+});

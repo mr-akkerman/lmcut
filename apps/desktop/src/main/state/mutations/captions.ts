@@ -1,4 +1,4 @@
-import type { Composition, Project, Rgba, TextAlign, TextParams, Track, Uuid } from '../model'
+import type { Composition, Karaoke, Project, Rgba, TextAlign, TextParams, Track, Uuid } from '../model'
 import { locateLayerIn, requireLayer, requireSameComposition, scopeComposition } from './helpers'
 import { applyDeleteLayer } from './delete'
 import { CommandFailure } from '../errors'
@@ -7,6 +7,7 @@ import { gridForLayerKind, snapOnGrid } from '../snap'
 import { quantizeExtentPx, quantizeParam } from '../quantize'
 import { applyAddLayer, defaultTransform } from './add'
 import { DEFAULT_CAPTION_FONT_FAMILY } from '../../../shared/fonts'
+import { KARAOKE_MODES } from '../../../shared/karaoke'
 
 /** subtitles/mod.rs CueStyle — per-cue style hints (all optional; absent ⇒
  *  the default caption look applies). `align` is the ASS 9-grid (1..9). */
@@ -94,6 +95,7 @@ export function cueToTextParams(cue: Cue, compW: number, compH: number): TextPar
     box_w: quantizeExtentPx(compW * (1 - 2 * SAFE_AREA_MARGIN)), box_h: null, valign: 'Middle', line_height: 0, letter_spacing: 0,
     // A cue has no graphic role: caption identity is the caption track.
     graphic_role: null,
+    karaoke: null,
   }
 }
 
@@ -129,6 +131,8 @@ export interface CaptionStylePatch {
   font_size_px?: number | null
   color?: Rgba | null
   outline_width?: number | null
+  /** The one field where null is a value: "highlight off". Absent leaves it. */
+  karaoke?: Karaoke | null
 }
 
 /** add_caption_track — lay the cues onto Caption tracks (one Text layer per
@@ -205,6 +209,11 @@ function restyleTextLayer(tp: TextParams, patch: CaptionStylePatch): void {
   if (patch.font_family !== undefined && patch.font_family !== null) tp.font.family = patch.font_family
   if (patch.font_size_px !== undefined && patch.font_size_px !== null) tp.font.size_px = patch.font_size_px
   if (patch.color !== undefined && patch.color !== null) tp.color = { mode: 'Static', value: patch.color }
+  if (patch.karaoke === null) tp.karaoke = null
+  else if (patch.karaoke !== undefined) {
+    if (!KARAOKE_MODES.includes(patch.karaoke.mode)) throw new CommandFailure({ error: 'InvalidArgument', field: 'karaoke.mode', detail: `karaoke.mode must be one of ${KARAOKE_MODES.join(' | ')}` })
+    tp.karaoke = { mode: patch.karaoke.mode, color: patch.karaoke.color }
+  }
   if (patch.outline_width !== undefined && patch.outline_width !== null) {
     if (patch.outline_width <= 0) {
       tp.outline = null

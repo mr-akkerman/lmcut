@@ -95,6 +95,7 @@ import { ShellFrame } from "./shell/ShellFrame";
 import { SidebarBackgroundJobs } from "./shell/SidebarBackgroundJobs";
 import { SidebarCollapseButton } from "./shell/SidebarCollapseButton";
 import { SidebarMenuButton } from "./shell/SidebarMenuButton";
+import { openGuide, openTour } from "./help/helpStore";
 import { SidebarProjects } from "./shell/SidebarProjects";
 import {
   LogErrorAnnouncer,
@@ -111,9 +112,13 @@ import { resumeViewState, suspendViewState } from "./state/viewState";
 import { SidebarSearchButton } from "./shell/SidebarSearchButton";
 import { revealPanel } from "./shell/revealPanel";
 import {
-  SettingsPanel,
   type SettingsCategory,
 } from "./settings/SettingsPanel";
+import { openSettingsWindow, useKeybindingsFromSettingsWindow, usePublishSettingsContext } from "./settings/settingsWindowHost";
+import { SETTINGS_WINDOW_EVENTS } from "../shared/settingsWindow";
+import { useProxyPrefStore } from "./state/proxyPreferenceStore";
+import { cacheBudget } from "./render/cacheBudget";
+import type { SettingsComposition } from "../shared/settingsWindow";
 import { MotifPicker } from "./motifs/MotifPicker";
 import { tenBitExportCapable } from "./render/exportSettings";
 import { MotifStaleDialog } from "./panels/MotifStaleDialog";
@@ -198,6 +203,7 @@ import {
 import { useFocusedCompositionId } from "./state/compositionAnchorStore";
 import {
   addColorLayerIn,
+  addAdjustmentLayerIn,
   addMarkerAtIn,
   addTextLayerIn,
 } from "./ipc/compositionScoped";
@@ -263,20 +269,20 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // App-root state re-rendered the whole tree per frame (dev-mode memory
   // ratchet + prod CPU). It lives in playheadStore; consumers pick their tier
   // (transient / throttled / imperative) — see playheadStore.ts.
-  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
+    let stopWindow: (() => void) | undefined;
     void listen(MODEL_EVENTS.activated, onDescribeViewChanged).then(unlisten => {
       if (disposed) unlisten(); else stop = unlisten;
     });
-    return () => { disposed = true; stop?.(); };
+    // The Settings window's language and describe controls change the view
+    // this window holds descriptions in.
+    void listen(SETTINGS_WINDOW_EVENTS.describeViewChanged, onDescribeViewChanged).then(unlisten => {
+      if (disposed) unlisten(); else stopWindow = unlisten;
+    }).catch(() => {});
+    return () => { disposed = true; stop?.(); stopWindow?.(); };
   }, []);
-  // The full tab union, not just the system-status subset: the describe
-  // dialog's remedy button deep-links to Video understanding, which no
-  // capability notice names.
-  const [settingsCategory, setSettingsCategory] =
-    useState<SettingsCategory>("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const logConsoleOpen = useLogStore((state) => state.consoleOpen);
   const [systemStatusOpen, setSystemStatusOpen] = useState(false);
@@ -423,9 +429,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     else transportPlay();
   }, []);
 
+  // Settings are a window of their own (ADR 0178). The full section union,
+  // not just the system-status subset: the describe dialog's remedy button
+  // deep-links to Video understanding, which no capability notice names.
   const openSettings = useCallback((category: SettingsCategory = "general") => {
-    setSettingsCategory(category);
-    setSettingsOpen(true);
+    void openSettingsWindow(category).catch((e) => setError(String(e)));
   }, []);
   // Surfaces with no `openSettings` dep (a panel's refusal, a notice card) ask
   // through the request store (`settings/settingsRequest.ts`).
@@ -477,6 +485,35 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   // read, so a restored Screening never mounts Editing (and its preview)
   // first.
   const shellView = useShellMode();
+  // The Settings window shows the root composition, Screening and the
+  // preview's decode devices from here, and saves keybindings back (ADR 0178).
+  // The root and not the focused composition: these are the film's own canvas
+  // and runtime, and a Group's are read-only everywhere else.
+  const settingsComposition: SettingsComposition | null = useMemo(() => rootComp ? {
+    id: rootComp.id,
+    durationUs: rootComp.duration_us,
+    durationPinned: rootComp.duration_pinned,
+    // The floor for a user-set duration: `max(layer.t_end_us)` across every
+    // track/layer. Mirrors the `applyDurationAutofit` overflow guard in
+    // main/state/mutations/helpers.ts so the UI can pre-validate before
+    // invoking `set_composition`.
+    layersMaxEndUs: rootComp.tracks.flatMap((t) => t.layers.map((l) => l.t_end_us)).reduce((a, b) => Math.max(a, b), 0),
+    fpsNum: rootComp.fps_num,
+    fpsDen: rootComp.fps_den,
+    width: rootComp.width,
+    height: rootComp.height,
+    fpsLocked: rootComp.fps_locked,
+  } : null, [rootComp]);
+  const preferProxies = useProxyPrefStore((s) => s.preferProxies);
+  usePublishSettingsContext(
+    () => {
+      const cache = cacheBudget.snapshot();
+      return { projectOpen: true, composition: settingsComposition, screening: shellView === "screening",
+        decodeDevices: readDecodeDevices(), preferProxies, cacheUsage: { total: cache.total, limit: cache.limit } };
+    },
+    JSON.stringify([settingsComposition, shellView, preferProxies]),
+  );
+  useKeybindingsFromSettingsWindow(setKeybindings);
   const sidebarCollapsed = useSidebarCollapsed();
   const shellLoaded = useShell((s) => s.loaded);
   useEffect(() => { void loadShell(); }, []);
@@ -1052,6 +1089,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     clearRange: () => (shellView === "screening" ? clearScreeningRange() : clearMarkedRange()),
     openSearchPalette: () => setPaletteOpen(true),
     openSettings: () => openSettings("general"),
+    openGuide: () => openGuide(),
     toggleShellMode,
     goToScreening: () => setShellMode("screening"),
     goToEditing: () => setShellMode("editing"),
@@ -1084,6 +1122,16 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   const handleAddColorLayer = useCallback(async () => {
     if (switchingOrCreatingRef.current) return;
     const layerId = await addColorLayerIn({
+      compositionId: currentOpenComposition()?.id ?? null,
+      tStartUs: focusedPlayheadUs(),
+    });
+    setPendingRevealLayerId(layerId);
+    await settle();
+  }, [settle]);
+
+  const handleAddAdjustmentLayer = useCallback(async () => {
+    if (switchingOrCreatingRef.current) return;
+    const layerId = await addAdjustmentLayerIn({
       compositionId: currentOpenComposition()?.id ?? null,
       tStartUs: focusedPlayheadUs(),
     });
@@ -1143,6 +1191,11 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
       labelKey: "help.about",
       run: () => setAboutOpen(true),
     },
+    {
+      id: "showTour",
+      labelKey: "onboarding.show",
+      run: openTour,
+    },
   ]);
 
   // Locked before the project snapshot arrives and for every non-terminal
@@ -1166,6 +1219,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
         shortcutHandlers,
         {
           addColorLayer: handleAddColorLayer,
+          addAdjustmentLayer: handleAddAdjustmentLayer,
           addTextLayer: handleAddTextLayer,
           openMotifPicker: () => setMotifPickerOpen(true),
           // Screening's Activity tab is the agent panel's home.
@@ -1402,7 +1456,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
               }}
             />
           )}
-          {exportState && !settingsOpen && (
+          {exportState && (
             <ExportPanel
               key={exportState.job?.job_id}
               state={exportState}
@@ -1426,38 +1480,6 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
             />
           )}
           <PickOverlayHost />
-          {settingsOpen && (
-            <SettingsPanel
-              readDecodeDevices={readDecodeDevices}
-              onClose={() => setSettingsOpen(false)}
-              initialCategory={settingsCategory}
-              keybindings={keybindings}
-              onKeybindingsChanged={setKeybindings}
-              composition={
-                rootComp
-                  ? {
-                      id: rootComp.id,
-                      durationUs: rootComp.duration_us,
-                      durationPinned: rootComp.duration_pinned,
-                      // The floor for a user-set duration: `max(layer.t_end_us)`
-                      // across every track/layer. Mirrors the
-                      // `applyDurationAutofit` overflow guard in
-                      // main/state/mutations/helpers.ts so the UI can pre-validate
-                      // before invoking `set_composition`.
-                      layersMaxEndUs: rootComp.tracks
-                        .flatMap((t) => t.layers.map((l) => l.t_end_us))
-                        .reduce((a, b) => Math.max(a, b), 0),
-                      fpsNum: rootComp.fps_num,
-                      fpsDen: rootComp.fps_den,
-                      width: rootComp.width,
-                      height: rootComp.height,
-                      fpsLocked: rootComp.fps_locked,
-                    }
-                  : null
-              }
-              onCompositionChanged={settle}
-            />
-          )}
           {motifPickerOpen && (
             <MotifPicker
               onClose={() => setMotifPickerOpen(false)}

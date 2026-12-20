@@ -193,6 +193,35 @@ describe("SearchPalette", () => {
     });
   });
 
+  it("parks the playhead on the matched word of a caption, not the cue's start", async () => {
+    useProjectStore.getState().apply(fixtureSummary());
+    render(<SearchPalette onClose={vi.fn()} />);
+    await userEvent.keyboard("一行");
+    const row = screen.getAllByRole("option").find((el) => el.textContent?.includes("字幕第一行"));
+    await userEvent.click(row!);
+    expect(revealLayerWithoutSeek).toHaveBeenCalledWith("lc");
+    // Five characters over 1–3 s, each lit alone: the match starts on the
+    // fourth, 1.2 s into the cue.
+    expect(jumpToTimeUs).toHaveBeenCalledWith(2_200_000);
+    expect(jumpToLayer).not.toHaveBeenCalled();
+  });
+
+  it("seeks to the word's transcript timing when the summary carries it, highlight or not", async () => {
+    const summary = fixtureSummary();
+    const cue = summary.compositions[summary.root_id]!.tracks.flatMap((t) => t.layers).find((l) => l.id === "lc")!;
+    // Only the first character is timed late; the rest share what is left.
+    (cue.params as { spoken_words?: unknown }).spoken_words = [
+      { from: 0, to: 1, start_us: 0, end_us: 100_000 }, { from: 1, to: 2, start_us: 100_000, end_us: 200_000 },
+      { from: 2, to: 3, start_us: 200_000, end_us: 300_000 }, { from: 3, to: 4, start_us: 1_500_000, end_us: 1_700_000 },
+      { from: 4, to: 5, start_us: 1_700_000, end_us: 2_000_000 },
+    ];
+    useProjectStore.getState().apply(summary);
+    render(<SearchPalette onClose={vi.fn()} />);
+    await userEvent.keyboard("一行");
+    await userEvent.click(screen.getAllByRole("option").find((el) => el.textContent?.includes("字幕第一行"))!);
+    expect(jumpToTimeUs).toHaveBeenCalledWith(2_500_000);
+  });
+
   it("finds a marker by a word written only in its note, and shows that word", async () => {
     render(<SearchPalette onClose={vi.fn()} />);
     await userEvent.keyboard("crooked");

@@ -12,7 +12,14 @@ import { BlurFilter, ColorMatrixFilter, type Filter } from "pixi.js";
 import type { AudioEffectRegion } from "../../../shared/audioEffects/catalog";
 import { ChromaKeyFilter, type ChromaParamName } from "./filters/ChromaKeyFilter";
 import { SharpenFilter } from "./filters/SharpenFilter";
+import { LutFilter } from "./filters/LutFilter";
+import { lutTexture } from "./filters/lutTextures";
 import { HighlightsFilter } from "./filters/HighlightsFilter";
+import { ShaderOpFilter } from "./filters/shaderOps/ShaderOpFilter";
+import { BloomFilter } from "./filters/BloomFilter";
+import { SHADER_OPS } from "./filters/shaderOps/shaderOpSources";
+import { builtinFilterEffect } from "./filters/builtinFilters";
+import { BUILTIN_FILTER_KINDS } from "../../../shared/filters/builtin";
 import {
   writeBrightness,
   writeContrast,
@@ -62,6 +69,11 @@ export interface EffectParamSpec extends UiEffectParamSpec {
 export interface UiEffectDescriptor {
   kind: string;
   nameI18nKey: string;
+  /// A name to show as is, in place of `nameI18nKey`: a project filter's own
+  /// name (`effectCatalog.ts`).
+  label?: string;
+  /// A description to show as is: a project filter's meta summary.
+  summary?: string;
   /// Where the picker's description line comes from. Absent ⇒ derived from
   /// `nameI18nKey` (see `effectI18nBase`).
   descI18nKey?: string;
@@ -70,14 +82,30 @@ export interface UiEffectDescriptor {
   /// RGB triplets of 0–1 scalar params that get an inspector eyedropper
   /// (docs/features.md#color-picker-eyedropper). Names must
   /// exist in `params`.
-  colorGroups?: Array<{ params: [string, string, string] }>;
+  /** `label` names a project filter's `color3` param; a built-in group is
+   *  the key colour. */
+  colorGroups?: Array<{ params: [string, string, string]; label?: string }>;
   /// Which two params carry a sample region. Present only on audio effects;
   /// the pair renders as one region row, never as two number fields.
   region?: AudioEffectRegion;
 }
 
+/// What a filter may need besides its params: the effect instance it renders
+/// and the layer-local time of the frame.
+export interface EffectFrameContext {
+  effectId: string;
+  tInLayerUs: number;
+  /// The effect's file (schema 6): the `lut` kind's table.
+  asset?: { media_id: string } | null;
+  /// The composition clock of the frame: its root time and frame rate.
+  clock?: { tUs: number; fpsNum: number; fpsDen: number };
+}
+
 export interface EffectDescriptor extends UiEffectDescriptor {
   create(): Filter;
+  /// Called once per frame after the params are applied, for kinds whose
+  /// output depends on time or on the instance (film grain).
+  frame?(filter: Filter, ctx: EffectFrameContext): void;
   params: Record<string, EffectParamSpec>;
   fidelity: "f16-verified" | "precision-reduced";
   colorspace: "display-gamma";
@@ -122,6 +150,58 @@ function colorMatrixEffect(
         apply: (f, v) => write((f as ColorMatrixFilter).matrix, v),
       },
     },
+    fidelity: "f16-verified",
+    colorspace: "display-gamma",
+  };
+}
+
+/// A stable whole-number seed in [0, 100000) from an effect id, so two instances of a timed
+/// kind draw different noise and one instance draws the same noise in
+/// preview and export.
+export function effectSeed(effectId: string): number {
+  // Ids are uuids; a hand-edited file may hold anything, so hash at most a
+  // bounded prefix of its string form.
+  const id = String(effectId).slice(0, 64);
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0) % 100000;
+}
+
+/// The single-pass built-in kinds share one filter class (filters/shaderOps):
+/// the kind selects the shader body and each param is a uniform of the same
+/// name.
+function shaderOpEffect(kind: string): EffectDescriptor {
+  const specs = VISUAL_EFFECT_PARAMS[kind]!;
+  const defaults = Object.fromEntries(Object.entries(specs).map(([k, s]) => [k, s.default]));
+  return {
+    kind,
+    nameI18nKey: `effects.${kind}.name`,
+    category: SHADER_OPS[kind]!.category,
+    create: () => new ShaderOpFilter(kind, defaults),
+    ...(SHADER_OPS[kind]!.timed
+      ? { frame: (f: Filter, ctx: EffectFrameContext) => (f as ShaderOpFilter).setFrame(effectSeed(ctx.effectId), ctx.tInLayerUs) }
+      : {}),
+    params: Object.fromEntries(SHADER_OPS[kind]!.params.map((name) => [name, {
+      ...specs[name]!,
+      apply: (f: Filter, v: number) => (f as ShaderOpFilter).applyParam(name, v),
+    }])),
+    fidelity: "f16-verified",
+    colorspace: "display-gamma",
+  };
+}
+
+/// Glow and halation: one multi-pass BloomFilter, white or red-orange.
+function bloomEffect(kind: "glow" | "halation", tint: readonly [number, number, number]): EffectDescriptor {
+  const specs = VISUAL_EFFECT_PARAMS[kind]!;
+  return {
+    kind,
+    nameI18nKey: `effects.${kind}.name`,
+    category: "stylize",
+    create: () => new BloomFilter(tint, { threshold: specs.threshold!.default, strength: specs.strength!.default, radius: specs.radius!.default }),
+    params: Object.fromEntries((["threshold", "strength", "radius"] as const).map((name) => [name, {
+      ...specs[name]!,
+      apply: (f: Filter, v: number) => (f as BloomFilter).applyParam(name, v),
+    }])),
     fidelity: "f16-verified",
     colorspace: "display-gamma",
   };
@@ -194,6 +274,26 @@ const REGISTRY: Record<string, EffectDescriptor> = {
     fidelity: "f16-verified",
     colorspace: "display-gamma",
   },
+  ...Object.fromEntries(Object.keys(SHADER_OPS).map((kind) => [kind, shaderOpEffect(kind)])),
+  lut: {
+    kind: "lut",
+    nameI18nKey: "effects.lut.name",
+    category: "color",
+    create: () => new LutFilter(),
+    params: {
+      intensity: {
+        ...VISUAL_EFFECT_PARAMS.lut!.intensity!,
+        apply: (f, v) => (f as LutFilter).setIntensity(v),
+      },
+    },
+    // The table by media id; until it lands the layer passes through.
+    frame: (f, ctx) => (f as LutFilter).setTable(ctx.asset ? lutTexture(ctx.asset.media_id) : null),
+    fidelity: "f16-verified",
+    colorspace: "display-gamma",
+  },
+  glow: bloomEffect("glow", [1, 1, 1]),
+  halation: bloomEffect("halation", [1, 0.3, 0.1]),
+  ...Object.fromEntries(BUILTIN_FILTER_KINDS.map((kind) => [kind, builtinFilterEffect(kind)])),
 };
 
 export function getDescriptor(kind: string): EffectDescriptor | null {

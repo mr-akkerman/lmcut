@@ -368,7 +368,8 @@ impl Backend {
     /// half of the `import_media` hybrid (body: `commands::media::probe_media_item`).
     /// NO actor write: the TS host applies the insert
     /// (`actor.dispatch('add_media_item', { media })`). A subtitle document is
-    /// pooled like any other file, as a `Subtitle` item.
+    /// pooled like any other file, as a `Subtitle` item; a font file as a
+    /// `Font` item, never probed (the host reads its faces).
     #[napi]
     #[cfg(feature = "jobs")]
     pub async fn probe_media(

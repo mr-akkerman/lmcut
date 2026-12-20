@@ -9,7 +9,7 @@ import { invokeCmd, launchApp, newProject, tmpDir } from './helpers/driver'
 
 const CANVAS = { width: 640, height: 360, fpsNum: 30, fpsDen: 1 }
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
-const TABS = ['Media Pool', 'Transitions', 'Caption', 'Markers', 'Role Mixer', 'Shots', 'Playhead', 'History']
+const TABS = ['Media Pool', 'Transitions', 'Filters', 'Caption', 'Markers', 'Role Mixer', 'Shots', 'Playhead', 'History']
 
 interface ShellDocument {
   mode: 'screening' | 'editing'

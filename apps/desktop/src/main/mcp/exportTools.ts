@@ -17,6 +17,8 @@ const HELP: Record<string, string> = {
   bitDepth: 'Output bit depth. Delivery-codec 10-bit needs explicit experimental opt-in.', container: 'Video container; audio-only uses m4a or mka.',
   audio: 'Audio settings overrides.', include: 'Include audio; must agree with include_audio if both are set.', bitrate: 'Audio bitrate in bits/second.',
   sampleRate: 'Audio sample rate in Hz; null follows composition.', channels: 'Audio channels, mono or stereo; null follows composition.',
+  burnCaptions: 'Draw caption tracks into the picture (default true).',
+  captionsFile: 'Also write the captions that play in the export (Groups included, range-shifted) as an srt or vtt file beside the video, named after it; job.captions_path reports it. Default none.',
 };
 function exportSettingsSchema(): Record<string, unknown> {
   const visit = (schema: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(schema).map(([k, v]) =>
@@ -24,6 +26,8 @@ function exportSettingsSchema(): Record<string, unknown> {
       [Object.keys(exportWire({ [name]: null }, true) as object)[0]!, { ...visit(rule), description: HELP[name] }])) : v]));
   return visit(EXPORT_SETTINGS_SCHEMA);
 }
+/** A normalised region of the frame, shared by render_frames and analyze_look. */
+const RECT = { type: 'object', additionalProperties: false, required: ['x', 'y', 'w', 'h'], description: 'Frame region, 0..1 from top left.', properties: Object.fromEntries(([['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']] as const).map(([k, d]) => [k, { type: 'number', minimum: 0, maximum: 1, description: d }])) };
 /** The longest `get_export_status { wait_s }` blocks, inside every client's
  *  request timeout. */
 export const EXPORT_STATUS_MAX_WAIT_S = 60;
@@ -35,7 +39,7 @@ const definition = (name: string, description: string, inputSchema: Record<strin
 function exportPresetSettingsSchema(): Record<string, unknown> {
   const settings = exportSettingsSchema();
   const properties = { ...settings.properties as Record<string, unknown> };
-  for (const key of ['encoder_engine', 'decode_engine', 'hw_accel']) delete properties[key];
+  for (const key of ['encoder_engine', 'decode_engine', 'hw_accel', 'burn_captions', 'captions_file']) delete properties[key];
   return { ...settings, properties };
 }
 const presetId = { type: 'string', minLength: 1, description: 'Exact preset ID from list_export_presets. Built-in IDs start with builtin:.' };
@@ -61,13 +65,34 @@ export const EXPORT_TOOL_DEFS = [
     range: { ...schema({ t_start_us: { type: 'integer', minimum: 0, description: 'Inclusive start, timeline µs.' }, t_end_us: { type: 'integer', minimum: 1, description: 'Exclusive end, timeline µs.' } }, ['t_start_us', 't_end_us']), description: 'Span inside the root composition, snapped to its frame grid. Omit for the whole composition.' },
     allow_experimental_10bit: { type: 'boolean', description: 'Explicit opt-in for experimental HEVC/AV1 10-bit export.' },
   }), false, false),
-  definition('render_frames', 'See the root composition as export renders it (footage, Motifs, text, captions and Groups composited) as JPEGs. Pass t_us, or layer_ids to judge beats over their whole span: each is sampled settled, in the middle, in its exit, and just after every cut or shot change under it. Returns one labelled contact sheet (default) or one image per frame, plus each time and why it was taken. Read-only; refused while an export runs, or (RendererCannotDraw) for frames with effects, crops or transitions the host cannot draw; without: ["effects"] skips effects. Seconds per frame.', schema({
+  definition('render_frames', 'See the root composition as export renders it (footage, Motifs, text, captions, Groups) as JPEGs; numbers instead: analyze_look. Pass t_us, or layer_ids to judge beats over their whole span: each is sampled settled, in the middle, in its exit, and just after every cut or shot change under it. Answers why each. compare: before/after a layer\'s effects; rect: zoom in (width: its long side). Refused while an export runs, or (RendererCannotDraw) for content the host cannot draw. Seconds per frame.', schema({
     t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: 24, description: 'Timeline times in µs.' },
     layer_ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 12, description: 'Root layers to sample over their spans (at most 24 frames in all).' },
     width: { type: 'integer', minimum: 160, maximum: 1920, description: 'Frame width in px; default 640.' },
     sheet: { type: 'boolean', description: 'One contact sheet (default true) or one image per frame.' },
     without: { type: 'array', items: { type: 'string', enum: ['effects'] }, minItems: 1, maxItems: 1, description: 'Skip clip effects; the answer lists them in omitted. Crops and transitions still refuse.' },
+    compare: { ...schema({ layer_id: { type: 'string', minLength: 1, description: 'Layer to compare.' }, without: { oneOf: [{ type: 'string', enum: ['effects'] }, { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 }], description: 'Off in "before": "effects" or effect ids.' } }, ['layer_id', 'without']), description: 'Before | after; alone samples a root layer; ≤ 12 times.' },
+    rect: RECT,
   }), true, true),
+  definition('analyze_look', 'Measure a look (luma, clipping, zone RGB, white_balance fix, saturation, contrast, palette, noise, sharpness) from one of: t_us or layer_ids (frames as render_frames draws them, refused as it refuses), or media_id (a source frame or still). Several add summary. Pictures: render_frames; cuts: analyze_clip.', schema({
+    t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: 24, description: 'Timeline times in µs.' },
+    layer_ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 12, description: 'Root layers to sample.' },
+    media_id: { type: 'string', minLength: 1, description: 'Pool item.' },
+    src_us: { type: 'integer', minimum: 0, description: 'Source µs; default 0.' },
+    rect: RECT,
+    without: { type: 'array', items: { type: 'string', enum: ['effects'] }, minItems: 1, maxItems: 1, description: 'Skip clip effects.' },
+  }), true, true),
+  definition('preview_filter', 'Draw a draft filter (as create_filter takes it) on a layer, as render_frames does, writing nothing; compile errors carry line and column. With filter_id it stands in for that filter, else it is appended. compare: without | with it.', schema({
+    source_wgsl: { type: 'string', minLength: 1, description: 'Defines shade.' },
+    params: { type: 'object', description: 'As create_filter.', additionalProperties: { type: 'object', description: 'One param.' } },
+    values: { type: 'object', description: 'Stored key → number (color3 k: k_r, k_g, k_b).', additionalProperties: { type: 'number', description: 'A value.' } },
+    layer_id: { type: 'string', minLength: 1, description: 'A visual layer.' },
+    filter_id: { type: 'string', minLength: 1, description: 'The filter it replaces.' },
+    t_us: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: 12, description: 'Root µs; default: sampled over the layer.' },
+    compare: { type: 'boolean', description: 'Default false.' },
+    width: { type: 'integer', minimum: 160, maximum: 1920, description: 'Default 640.' },
+    sheet: { type: 'boolean', description: 'Default true.' },
+  }, ['source_wgsl', 'layer_id']), true, true),
   definition('get_export_status', 'Read an export job as { job }. Omit job_id for the active job, else the most recent one; job is null only when none has run. wait_s blocks until its state changes. queued waits for resources; job.queued names the holders. Records survive MCP reconnects until the app exits.', schema({ job_id: id, wait_s: { type: 'integer', minimum: 0, maximum: EXPORT_STATUS_MAX_WAIT_S, description: 'Block up to this many seconds for a state change.' } }), true, true),
   definition('retry_export', 'Retry only finalization of an awaiting_retry job. Optional filename changes the basename in the same directory; keep its extension.', schema({ job_id: id, filename: { ...id, description: 'New basename including matching extension. Directory and encoded settings cannot change.' } }, ['job_id']), false, false),
   definition('cancel_export', 'Cancel or discard an export from either entry point. Cancellation drains active work before releasing the project edit lock; wait on get_export_status until terminal.', schema({ job_id: id }, ['job_id']), false, true, true),
@@ -86,6 +111,7 @@ const EXPORT_REFUSALS: Record<string, { code: McpErrorCode; error: string; next?
   output_conflict: { code: 'invalid_params', error: 'PathExists', next: "send another output_path, or on_conflict 'rename' to add a number" },
   output_parent_missing: { code: 'invalid_params', error: 'PathNotFound', next: 'create the folder first or choose another output_path' },
   request_id_conflict: { code: 'invalid_params', error: 'RequestIdConflict', next: 'reuse a request_id only with the same arguments; send a new one for a new export' },
+  project_changed: { code: 'invalid_request', error: 'ProjectChanged' },
   export_busy: { code: 'invalid_request', error: 'ExportBusy', next: 'get_export_status reports its progress; wait for it to finish, or cancel_export it' },
   export_active: { code: 'invalid_request', error: 'ExportBusy', next: 'get_export_status reports its progress; retry when it is terminal' },
   renderer_unavailable: { code: 'invalid_request', error: 'RendererUnavailable' },
@@ -96,8 +122,33 @@ const EXPORT_REFUSALS: Record<string, { code: McpErrorCode; error: string; next?
   render_timeout: { code: 'internal', error: 'RenderTimeout', next: 'retry with fewer t_us or a smaller width' },
   render_failed: { code: 'internal', error: 'RenderFailed' },
   renderer_cannot_draw: { code: 'invalid_request', error: 'RendererCannotDraw' },
+  source_missing: { code: 'invalid_request', error: 'SourceMissing' },
+  source_changed: { code: 'invalid_request', error: 'SourceChanged' },
   export_unavailable: { code: 'internal', error: 'ExportUnavailable' },
 }
+/** The tools that take `without: ["effects"]`, the way out of a refusal whose
+ *  only blocker is effects. */
+const TAKES_WITHOUT = new Set(['render_frames', 'analyze_look'])
+
+/** A `RendererCannotDraw` refusal as the tool that asked for the stills says
+ *  it: the renderer words it for `render_frames`, whose stills every
+ *  frame-drawing tool shares. The `without` way out stays only for a tool
+ *  that takes it, named as that tool. */
+export function cannotDrawAs(e: { code: string; message: string; data?: unknown }, tool: string): { code: string; message: string; data?: unknown } {
+  if (e.code !== 'renderer_cannot_draw' || tool === 'render_frames') return e
+  let message = e.message.replace(/^render_frames refused/, `${tool} refused`)
+  let data = e.data
+  if (TAKES_WITHOUT.has(tool)) {
+    if (data !== null && typeof data === 'object' && Array.isArray((data as { options?: unknown }).options)) {
+      data = { ...(data as object), options: ((data as { options: Array<Record<string, unknown>> }).options).map((o) => (o.tool === 'render_frames' ? { ...o, tool } : o)) }
+    }
+  } else {
+    message = message.replace(/ To look anyway, pass without: \["effects"\].*$/, '')
+    if (data !== null && typeof data === 'object') { const { options: _o, ...rest } = data as Record<string, unknown>; data = rest }
+  }
+  return { code: e.code, message, data }
+}
+
 export function exportRefusal(e: { code: string; message: string; data?: unknown }): McpToolErrorJson {
   const known = EXPORT_REFUSALS[e.code]
   // A typed refusal names its own variant in its data and is passed on whole.

@@ -149,6 +149,30 @@ it("shows the actual published filename and keeps finishing work indeterminate",
   expect(screen.queryByRole("progressbar")).toBeNull();
 });
 
+describe("ExportPanel subtitle file lines", () => {
+  const job = (over: object) => ({ ...COMPLETE, job: {
+    job_id: "done", state: "completed" as const, filename: "final.mp4", output_path: OUTPUT,
+    settings: DEFAULT_EXPORT_SETTINGS, range: { startUs: 0, endUs: 6_000_000 }, agent: false, ...over,
+  } });
+
+  it("names the subtitle file written beside the video", () => {
+    render(<ExportPanel state={job({ captions_path: "C:/Users/u/Videos/final.srt" })} onClose={vi.fn()} />);
+    expect(screen.getByText(/final\.srt/)).toBeTruthy();
+  });
+
+  it("says why none was written, naming a leftover file of that name", () => {
+    const { rerender } = render(<ExportPanel state={job({ captions_error: { code: "no_captions", message: "x" } })} onClose={vi.fn()} />);
+    expect(screen.getByRole("status").textContent).toBe("No subtitle file was written: no captions play in the exported range.");
+    rerender(<ExportPanel state={job({ captions_error: { code: "no_captions", message: "x", path: "C:/Users/u/Videos/final.srt" } })} onClose={vi.fn()} />);
+    expect(screen.getByRole("status").textContent).toContain("A file named final.srt is already next to the video");
+  });
+
+  it("passes any other subtitle failure through with its reason", () => {
+    render(<ExportPanel state={job({ captions_error: { code: "captions_conflict", message: "final.srt already exists" } })} onClose={vi.fn()} />);
+    expect(screen.getByRole("status").textContent).toContain("final.srt already exists");
+  });
+});
+
 it("shows cancellation while cleanup drains, with no retry or repeated cancel action", () => {
   const onClose = vi.fn();
   render(<ExportPanel state={{ kind: "error", detail: "Output is busy", onRetry: vi.fn(), onDiscard: vi.fn(),

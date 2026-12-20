@@ -215,6 +215,9 @@ export function TimelineVisualPreview({
       // to the plain fill, and the block's `Group` glyph is then what names the
       // clip — the same division every other kind uses when its resource is not
       // there yet.
+      // An Adjustment layer has no picture of its own: its theme's fill.
+      case "Adjustment":
+        return fallbackFill(layerTheme.surface);
       case "CompositionRef":
         return resourceEnabled && groupPosterSrc !== null ? (
           <img

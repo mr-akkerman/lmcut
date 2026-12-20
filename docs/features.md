@@ -159,7 +159,7 @@ selection without moving the playhead; an unselected one is selected first.
 - **Copy/paste** share one slot with the clip clipboard. A keyframe copy is a
   snapshot grouped by property, rebased so the earliest key is at zero. Paste
   puts it at the playhead on **every selected clip**, matching by property name;
-  properties the target lacks are skipped and named on the status bar. A Static
+  properties the target lacks are skipped and named in the action log. A Static
   target becomes Keyframed with **only** the pasted keys; a Keyframed target
   keeps its keys and pasted ones replace what they land on. Keys past the
   target's end are kept.
@@ -283,8 +283,8 @@ Edit menu and on Editing's selection bar.
 
 **Link override.** `Alt+Shift+G` (also a View menu toggle and a palette row) is a session switch standing in for a held `Alt`: every site that consults
 links treats them as absent — click selects one member, drag moves or
-duplicates one, blade and `Mod+B` split one, marquee takes what it touched. The
-status bar shows `Links off` and link accents dim to 40 %. Nothing is written:
+duplicates one, blade and `Mod+B` split one, marquee takes what it touched. A
+`Links off` row shows at the foot of the sidebar and link accents dim to 40 %. Nothing is written:
 memberships stay, no history entry, not persisted. MCP is unaffected (agents
 pass `escape_link`).
 
@@ -590,8 +590,9 @@ body that moves or stays.
 **Predicted, then enforced.** One pure planner (`renderer/ripple/plan.ts`)
 computes the plan or the refusal. The actor applies it; the renderer runs it on
 its mirror to grey the menu row, strip button and menu entry *with the reason*,
-using the same wording the status bar prints for a real refusal. The actor stays
-authoritative: an unpredicted refusal lands on the status bar. No toast, no
+using the same wording the action log prints for a real refusal. The actor stays
+authoritative: an unpredicted refusal lands in the action log and the
+sidebar's errors row (a feedback notice while the sidebar is collapsed). No
 dialog.
 
 **A selected gap** ([Timeline selection](#timeline-selection)) closes under
@@ -858,7 +859,7 @@ hybrid), so split, mark and discard land on identical frames. Each is one commit
 and one undo. A greyed verb gives the reason (no interior boundary; nothing
 unchecked; an apply running). Unchecking every shot is refused (that is a
 delete). Two boundaries snapping to one frame are refused for discard, with the
-remedy (raise the minimum shot length). No confirmation dialog; the status bar
+remedy (raise the minimum shot length). No confirmation dialog; the action log
 reports Started → Ok/Err under one `op_id`. After a split the Panel reviews the
 first segment (which keeps the clip's id); a discard that removes it selects the
 first surviving segment (not its link partners). After a mark the review stays.
@@ -1049,7 +1050,9 @@ presets in `shared/pause-presets.ts`.
 review). Commands execute; a Group opens its timeline; everything else navigates
 (select, seek, scroll). A description row is one segment on one placement:
 activating it selects the clip and seeks to the segment start; a source only in
-the pool contributes none. The index holds only cached data — opening the
+the pool contributes none. A caption row selects the cue and seeks to the word
+the query matched (§ Moment search), falling back to the cue's start when only
+a fuzzy match found it. The index holds only cached data — opening the
 palette never runs a model. Navigating never changes play state. Commands,
 Groups, tracks and clips also index their en-US label. Not indexed: effect parameters, keyframe values,
 project-settings values; no search history.
@@ -1070,6 +1073,25 @@ no-ops. Dependency: `fuzzysort` (`cmdk` binds Radix; the app is on Base UI).
 
 Code: `renderer/search/`; commands from `renderer/commands/registry.ts` +
 `appCommands.ts`; navigation in `renderer/state/navigation.ts`.
+
+## Moment search
+
+Finding where something is said or shown, for an agent and for the palette
+alike (`shared/momentSearch.ts`). Text layers are searched by content —
+caption tracks as `caption`, others as `text` — and land on the matched word:
+the caption's transcript word timing while it is current (the summary's
+`spoken_words`), else the cue's span shared by word length (the words a karaoke
+highlight lights). A match starts at a word, never inside one; unspaced CJK
+text has a word edge at every character. Cached clip and
+shot descriptions are searched by prose and tags and land on the described
+span as each placement plays it. Case, accents and runs of space are ignored;
+the exact phrase ranks above all its words in any order. Nothing is computed:
+an undescribed source is reported, not described.
+
+- Agents: MCP `search_moments` (docs/mcp.md § Moment search), served by the
+  host with the description caches; `main/search/` gathers the project.
+- The palette (§ Global search palette) keeps its fuzzy ranking and uses the
+  same word placement when a caption row is activated.
 
 ## Color picker (eyedropper)
 
@@ -1235,8 +1257,8 @@ Entry pauses playback and opens a native textarea over the transformed box at th
 rendered font size. Enter inserts a line break; Ctrl/⌘+Enter, Escape, blur or an
 outside click finish **and save** (no cancel key; undo reverts). IME composition
 owns Enter/Escape. The draft saves only `content` in one history entry; text undo
-stays inside the field while editing. A refused save is reported on the status
-bar and keeps the draft (any finish retries; Escape then leaves without saving).
+stays inside the field while editing. A refused save is reported in the action
+log and the sidebar's errors row and keeps the draft (any finish retries; Escape then leaves without saving).
 Locked or disabled layers/tracks cannot enter. The field uses theme colours,
 grows along auto box axes and scrolls in fixed boxes; colour, effects and
 shrink-to-fit apply on save. Changing project or unmounting discards an unsaved
@@ -1246,11 +1268,14 @@ draft.
 (`default_text_font`) sets the family for newly authored Text layers (Insert
 menu, Text tool, MCP creation); empty means the bundled `Liberation Sans, Noto
 Sans SC` chain. Existing, pasted and imported layers keep their fonts. The picker
-lists OS-installed families from one lazy main-process scan
+(searchable; the app default, the project's own fonts, the font library by
+category, then installed families, each row in its own face; docs/captions.md
+§ Fonts) lists OS-installed families from one lazy main-process scan
 (`main/fonts/resolveSystemFont.ts`; TTF/OTF and the first TTC face) exposed as
 `font.listFamilies()`; the renderer never receives font paths. Install fonts
-through the OS and restart to refresh. User-chosen fonts carry no cross-machine
-guarantee.
+through the OS and restart to refresh. Installed fonts carry no cross-machine
+guarantee; a library family works by name everywhere, and a `.ttf` / `.otf`
+imported into the pool (a project font) travels with the project.
 
 ## Rectangular video crop
 
@@ -1275,13 +1300,13 @@ Image and Group crops, animated crops, feathering and masks are not supported.
 
 ## Screening and Editing
 
-The window has two modes, switched in the header, from View, with `Mod+1`
+The window has two modes, switched in the sidebar, from View, with `Mod+1`
 (Screening) and `Mod+2` (Editing), or with the toggle `Mod+\` (ADR 0169).
 All three stand down in a text field, since a switch unmounts the mode's own
 fields with what was typed in them. Digit keys match by physical key, so
 `Mod+1` and `Mod+2` work on layouts such as AZERTY, where the digits are
 shifted.
-The header, the menu bar and the status bar are the same in both; only the
+The sidebar and the header are the same in both; only the
 active mode is mounted, so there is one player surface. The mode persists in
 `<userData>/shell.json`: a first run opens in Editing, since a new project
 has nothing to screen yet, and every later run in the mode last used. Nothing

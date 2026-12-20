@@ -44,6 +44,7 @@ import {
 import { PlayheadTimecode } from "../preview/PlayheadTimecode";
 import { DroppedFramesIndicator } from "../preview/DroppedFramesIndicator";
 import { RendererLimitIndicator } from "../preview/RendererLimitIndicator";
+import { BeforeAfterToggle } from "../preview/BeforeAfterToggle";
 import { MotifProposalIndicator } from "../motifs/MotifProposalIndicator";
 import { AudioPlaybackStatus } from "../preview/AudioPlaybackStatus";
 import { PlaybackResolutionControl } from "../preview/PlaybackResolutionControl";
@@ -210,6 +211,7 @@ export function PreviewSection({
               </>
             )}
           </span>
+          <BeforeAfterToggle />
           <PlaybackResolutionControl />
         </span>
         {tools}

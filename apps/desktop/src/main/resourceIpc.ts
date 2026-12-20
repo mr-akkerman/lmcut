@@ -100,7 +100,9 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     ownerFor(event.sender).playing = playing === true; publish();
   });
   const currentStatus = () => ({ ...status, waiting: status.waiting + [...owners.values()].reduce((sum, owner) => sum + owner.pending.size, 0) });
-  ipcMain.handle('resources:status', event => { ownerFor(event.sender); return currentStatus(); });
+  // A read does not make its window an owner: the Settings window reads the
+  // status but holds no caches, and counting it would halve the editor's share.
+  ipcMain.handle('resources:status', () => currentStatus());
   let sampling = false;
   let lastDiagnostic = 0;
   const publishMemory = (memory?: ResourceMemorySample) => {

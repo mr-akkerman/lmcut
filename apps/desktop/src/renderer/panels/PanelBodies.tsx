@@ -28,6 +28,7 @@ import { type MediaReadiness } from "./mediaReadiness";
 import { PlayheadPanel } from "./PlayheadPanel";
 import { RoleMixerPanel } from "./RoleMixerPanel";
 import { TransitionsPanel } from "./TransitionsPanel";
+import { FiltersPanel } from "./FiltersPanel";
 
 /** What App lends every panel host: the project, the preview, the session's
  *  media state and the editor operations only App can perform. */
@@ -157,6 +158,12 @@ export function HistoryPanelBody(_: PanelBodyProps) {
 /// own subject from the selection and reads the shot channels itself.
 export function ShotsPanelBody(_: PanelBodyProps) {
   return <ShotsPanel />;
+}
+
+/// The selected clip is what a click applies to; `visible` gates the reads
+/// of looks and the library from main.
+export function FiltersPanelBody({ contracts, visible }: PanelBodyProps) {
+  return <FiltersPanel selectedLayerId={contracts.selectedLayerId} visible={visible} />;
 }
 
 /// Reads its cut/playhead/selection inputs from the stores inside

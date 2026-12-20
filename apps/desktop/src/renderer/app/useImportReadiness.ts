@@ -358,6 +358,8 @@ export function useImportReadiness(deps: {
             "wav", "mp3", "flac", "aac", "m4a", "ogg", "opus",
             "png", "jpg", "jpeg", "gif", "webp", "bmp",
             "srt", "ass", "vtt",
+            "ttf", "otf",
+            "cube",
           ],
         },
       ],

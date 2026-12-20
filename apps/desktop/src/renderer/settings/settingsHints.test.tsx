@@ -189,7 +189,6 @@ async function renderLoadedSettings(locale: (typeof LOCALES)[number]) {
   });
   render(
     <SettingsPanel
-      onClose={vi.fn()}
       keybindings={{}}
       onKeybindingsChanged={vi.fn()}
       composition={COMP}

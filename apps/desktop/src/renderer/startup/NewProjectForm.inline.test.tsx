@@ -88,23 +88,12 @@ vi.mock("../app/UpdateButton", () => ({ UpdateButton: () => null }));
 vi.mock("../settings/decodeComponentStore", () => ({
   wireDecodeComponent: vi.fn(async () => {}),
 }));
-vi.mock("../settings/SettingsPanel", () => ({
-  SettingsPanel: ({ onClose }: { onClose: () => void }) => (
-    <div
-      role="dialog"
-      aria-label="Settings"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <button type="button" onClick={onClose}>
-        Close settings
-      </button>
-    </div>
-  ),
+// Settings open in a window of their own (ADR 0178).
+const settingsWindow = vi.hoisted(() => ({ open: vi.fn(async () => {}) }));
+vi.mock("../settings/settingsWindowHost", () => ({
+  openSettingsWindow: settingsWindow.open,
+  useKeybindingsFromSettingsWindow: () => {},
+  usePublishSettingsContext: () => {},
 }));
 vi.mock("../app/DiagnosticReport", () => ({
   DiagnosticReport: ({ onClose }: { onClose: () => void }) => (
@@ -267,7 +256,7 @@ describe("StartupScreen inline NewProjectForm integration", () => {
     expect(newRow.hasAttribute("aria-current")).toBe(false);
   });
 
-  it("keeps sidebar Open/Recents, folder drops and Settings modal working alongside the inline form", async () => {
+  it("keeps sidebar Open/Recents, folder drops and Settings working alongside the inline form", async () => {
     const user = userEvent.setup();
     const onReady = vi.fn();
     render(<StartupScreen onWorkspaceReady={onReady} />);
@@ -280,14 +269,9 @@ describe("StartupScreen inline NewProjectForm integration", () => {
     await screen.findByTestId("new-project-form");
     await user.type(screen.getByLabelText("Project name"), "Keep me");
 
-    // Opening Settings over the inline form does not close the form on Escape.
+    // Opening Settings (its own window) leaves the inline form as it was.
     await user.click(screen.getByTestId("startup-sidebar-settings"));
-    const settingsDialog = await screen.findByRole("dialog", { name: "Settings" });
-    await user.keyboard("{Escape}");
-    // Settings stays modal-owned; closing it via its Close button leaves the inline form intact.
-    if (screen.queryByRole("dialog", { name: "Settings" })) {
-      await user.click(within(settingsDialog).getByRole("button", { name: "Close settings" }));
-    }
+    expect(settingsWindow.open).toHaveBeenCalledWith("general");
     expect(screen.getByTestId("new-project-form")).toBeTruthy();
     expect((screen.getByLabelText("Project name") as HTMLInputElement).value).toBe("Keep me");
 

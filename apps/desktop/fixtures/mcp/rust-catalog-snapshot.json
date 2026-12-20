@@ -173,11 +173,11 @@
     },
     {
       "name": "import_media",
-      "description": "Import media files: every path is checked first (a directory, missing or unreadable file refuses the call, nothing imported), then each is hashed, probed and copied into the project's Media/ folder. Returns `{ media: [record] }` in path order, each the pooled record with `derivatives`; `path` / `path_rel` name the Media/ copy (`copying: true` while it lands). A pooled file answers `existing: true` (a repeat is harmless), a missing one now read from here `relinked: true`; `same_content_as` names copies of its bytes. .srt/.vtt/.ass pool for `apply_subtitles`; .svg rasterises to PNG. Unrecorded.",
+      "description": "Import media files: every path is checked first (a directory, missing or unreadable file refuses the call, nothing imported), then each is hashed, probed and copied into the project's Media/ folder. Returns `{ media: [record] }` in path order, each the pooled record with `derivatives`; `path` / `path_rel` name the Media/ copy (`copying: true` while it lands). A pooled file answers `existing: true` (a repeat is harmless), a missing one now read from here `relinked: true`; `same_content_as` names copies of its bytes. .srt/.vtt/.ass pool for `apply_subtitles`; a .ttf/.otf becomes a Font item whose `font.family` a Text layer names (list_fonts); .svg rasterises to PNG. Unrecorded.",
       "inputSchema": {
         "properties": {
           "paths": {
-            "description": "1–50 video / audio / image / subtitle files the host can read: absolute, or relative to the open project's folder.",
+            "description": "1–50 video / audio / image / subtitle / font (.ttf, .otf) files the host can read: absolute, or relative to the open project's folder.",
             "items": {
               "type": "string"
             },

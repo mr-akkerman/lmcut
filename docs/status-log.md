@@ -83,7 +83,7 @@ or per chunk — the ring is 1000 entries.
   `System` row with the resolved encoder plan (`Warn` when the ffmpeg shadow
   refused).
 - **Derivative jobs** (`Job`, `Error` only): one row per failed job
-  (`jobs::emit_job_error`); no Started/Ok rows — the pill owns liveness.
+  (`jobs::emit_job_error`); no Started/Ok rows — `SidebarBackgroundJobs` owns liveness.
 - **MCP tool calls** (`Mcp`): one `withLog` decorator (`main/mcp/withLog.ts`) on
   every request handler, so new tools log automatically. Level from
   `routeMcpTool`: mutations `Info`, quick reads `Debug`, failures `Error`; any op
@@ -205,7 +205,8 @@ it; `formatCommandError.ts` maps every variant to a tier through an exhaustive
   `FpsLockedByContent`, …): `errors.*` copy (en-US, ru-RU) with ids resolved to
   display names, never raw uuids.
 
-No toast layer: prevention plus the status bar is the NLE convention.
+No toast layer: prevention plus the action log and its feedback notices is the
+NLE convention.
 
 ### i18n
 
@@ -214,7 +215,7 @@ No toast layer: prevention plus the status bar is the NLE convention.
   refusals) also emit `i18n_key` + `i18n_args`. Mechanical lines (`MCP: <tool>`)
   and `tracing` rows have no key.
 - `renderer/logs/renderMessage.ts` prefers the key, falls back to `message`; used
-  by the bar, console rows and search. Untranslated rows render verbatim.
+  by the sidebar status rows, feedback notices, console rows and search. Untranslated rows render verbatim.
 
 ## Agent activity is a separate stream
 

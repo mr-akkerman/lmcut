@@ -1,4 +1,4 @@
-import { shiftKeyframes } from './animated'
+import { forEachEffectTrack, shiftKeyframes } from './animated'
 import { contentAt, sourceIn, sourceOut, writeSourceWindow, layerRateNumber, layerRate } from '../../../renderer/layerTiming'
 import { exactTime, approximateTime, addTime, multiplyTime } from '../../../renderer/timeMapping'
 // apps/desktop/src/main/state/mutations/trim.ts
@@ -158,7 +158,7 @@ export function applyTrimLayer(p: Project, id: Uuid, edge: LayerEdge, newTUs: nu
     if (edge === 'In') {
       m.t_start_us += delta
       shiftLayerKeyframes(params, -delta) // keyframes glued to content
-      for (const effect of m.effects) for (const track of Object.values(effect.params)) shiftKeyframes(track, -delta)
+      for (const effect of m.effects) forEachEffectTrack(effect, (track) => shiftKeyframes(track, -delta))
     } else {
       m.t_end_us += delta
     }

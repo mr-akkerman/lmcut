@@ -54,14 +54,19 @@ The renderer already turns an entity into a place for the Locate button
     last saw for them; a layer it never saw gives no place.
 - **From a read row**, only through one table of per-tool extractors, and only
   when the time is on a timeline:
-  - `render_frames`: root timeline `t_us[]` (the first one) or root
-    `layer_ids`;
-  - tools that name one `layer_id` (`describe_clip`, `analyze_clip`): that
-    clip, without a playhead time; their source times are not mapped;
+  - `render_frames` and `analyze_look`: root timeline `t_us[]` (the first
+    one) or root `layer_ids`; for `render_frames`, also the layer its
+    `compare` names;
+  - tools that name one `layer_id` (`describe_clip`, `analyze_clip`,
+    `preview_filter`): that clip, without a playhead time; the source times
+    of `describe_clip` and `analyze_clip` are not mapped;
   - tools that name only media or source times (`compare_frames` by
     `media_id`, `src_us` arguments): no place.
 
   A tool missing from the table gives no place, never a guess from its name.
+  A long operation still running that has recorded nothing yet places itself
+  only through the same kind of table, by the target its arguments name
+  (`match_look`: `target.layer_id`).
 - **Untrusted arguments.** Arguments are agent-written and already capped and
   possibly truncated by `activityDetails`. Extractors read them only through
   type guards; a time must be a finite integer inside the composition's

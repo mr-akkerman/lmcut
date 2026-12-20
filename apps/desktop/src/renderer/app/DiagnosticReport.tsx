@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { AppIcon } from '@/components/AppIcon'
 import { CheckIcon, ShieldCheckIcon } from 'lucide-react'
 import { ISSUES_URL } from './links'
+import { create } from 'zustand'
 
 export function diagnosticIssueUrl(summary: DiagnosticSummary): string {
   const previous = summary.previousSession
@@ -115,6 +116,10 @@ export function DiagnosticReport({ onClose, initialSummary }: {
   )
 }
 
+/** Whether the previous session's report is still to be settled: the
+ *  first-run tour (ADR 0179) waits for it rather than stacking over it. */
+export const usePreviousSessionReportState = create<{ state: 'checking' | 'open' | 'done' }>(() => ({ state: 'checking' }))
+
 /** Mounted once above the startup/editor route, after the splash. Merely
  * reading the notice does not acknowledge it (including React StrictMode). */
 export function PreviousSessionReport() {
@@ -122,9 +127,15 @@ export function PreviousSessionReport() {
   useEffect(() => {
     let active = true
     void window.api.diagnostics.summary().then(s => {
-      if (active && s.previousSession) setSummary(s)
-    }).catch(() => { /* A failed diagnostics IPC cannot block opening a project. */ })
+      if (!active) return
+      if (s.previousSession) { setSummary(s); usePreviousSessionReportState.setState({ state: 'open' }) }
+      else usePreviousSessionReportState.setState({ state: 'done' })
+    }).catch(() => {
+      // A failed diagnostics IPC cannot block opening a project.
+      if (active) usePreviousSessionReportState.setState({ state: 'done' })
+    })
     return () => { active = false }
   }, [])
-  return summary ? <DiagnosticReport initialSummary={summary} onClose={() => setSummary(null)} /> : null
+  const close = () => { setSummary(null); usePreviousSessionReportState.setState({ state: 'done' }) }
+  return summary ? <DiagnosticReport initialSummary={summary} onClose={close} /> : null
 }

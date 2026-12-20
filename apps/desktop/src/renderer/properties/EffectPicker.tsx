@@ -31,8 +31,8 @@ function useCatalogItems(catalog: UiEffectDescriptor[]): EffectPickItem[] {
     () =>
       catalog.map((d) => ({
         kind: d.kind,
-        label: t(d.nameI18nKey, { defaultValue: d.kind }),
-        desc: t(d.descI18nKey ?? `${effectI18nBase(d)}.desc`, { defaultValue: "" }),
+        label: d.label ?? t(d.nameI18nKey, { defaultValue: d.kind }),
+        desc: d.summary ?? t(d.descI18nKey ?? `${effectI18nBase(d)}.desc`, { defaultValue: "" }),
         category: d.category,
         categoryLabel: t(`effects.category.${d.category}`, {
           defaultValue: d.category,
@@ -59,10 +59,10 @@ export function EffectPickerList({
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  // Flat relevance order drives the keyboard cursor; the groups below are a
-  // presentation of that same list, so ↓ walks across group boundaries.
-  const flat = filterEffects(query, items);
-  const groups = groupEffects(flat);
+  // The keyboard cursor walks the rows in the order they are drawn: grouped by
+  // category, each group in relevance order, so ↓ moves to the row below.
+  const groups = groupEffects(filterEffects(query, items));
+  const flat = groups.flatMap((group) => group.items);
   // A shrinking result set must never leave the cursor past the end.
   const cursor = flat.length === 0 ? -1 : Math.min(active, flat.length - 1);
 

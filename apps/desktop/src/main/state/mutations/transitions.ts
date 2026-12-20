@@ -104,7 +104,8 @@ function checkTransitionTrackLock(c: Composition, trackIdx: number): void {
 /** Audio participants are rejected here (precise, pre-id-mint error); validate's
  *  TransitionUnsupportedLayerKind rule is the backstop no path can bypass. */
 function rejectAudioParticipant(layer: Layer): void {
-  if (layer.params.kind === 'Audio')
+  // Adjustment too: it has no picture of its own to cross (ADR 0176).
+  if (layer.params.kind === 'Audio' || layer.params.kind === 'Adjustment')
     throw new CommandFailure({ error: 'TransitionUnsupportedLayerKind', layer: layer.id, kind: layer.params.kind })
 }
 

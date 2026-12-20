@@ -53,7 +53,7 @@ pub use layer::{
 };
 pub use link::{index_links, Link};
 pub use marker::Marker;
-pub use media::{AudioStreamMeta, MediaItem, MediaKind, MediaMetadata, VideoStreamMeta};
+pub use media::{AudioStreamMeta, FontMeta, MediaItem, MediaKind, MediaMetadata, VideoStreamMeta};
 pub use project::{
     PauseReviewSettings, Project, ProjectMetadata, ProjectSettings, ProjectSettingsPatch,
     ShotReviewSettings, TrackFlagsPatch,
@@ -270,6 +270,8 @@ mod tests {
             media_pool: imbl::HashMap::unit(media_id, media),
             audio_roles: imbl::HashMap::new(),
             settings: ProjectSettings::default(),
+            filters: Default::default(),
+            looks: Default::default(),
         }
     }
 
@@ -322,7 +324,7 @@ mod tests {
     /// fields TS omits, and its timestamps drop the `.000` TS writes).
     #[test]
     fn ts_fixture_deserialises_and_round_trips() {
-        let text = include_str!("../../../fixtures/projects/v5.json");
+        let text = include_str!("../../../fixtures/projects/v6.json");
         let p: Project = serde_json::from_str(text).expect("fixture deserialises");
         assert_eq!(p.compositions.len(), 2, "root + one pre-composed Group");
         assert!(p.compositions.contains_key(&p.root_id));
@@ -341,6 +343,74 @@ mod tests {
         assert_eq!(
             a["compositions"], b["compositions"],
             "Rust must not drop or rename a composition field TS wrote"
+        );
+        assert_eq!(a["filters"], b["filters"]);
+        assert_eq!(a["looks"], b["looks"]);
+    }
+
+    /// The schema-6 shapes no fixture layer carries yet: an Adjustment layer,
+    /// an effect with an `asset` and a `mask`, a `Lut` media item, and filled
+    /// `filters` / `looks` maps. Rust keeps each one as TS wrote it.
+    #[test]
+    fn schema_6_shapes_round_trip() {
+        let mut wire: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/projects/v6.json")).unwrap();
+        let root = wire["root_id"].as_str().unwrap().to_string();
+        let k = |v: f64| serde_json::json!({ "mode": "Static", "value": v });
+        let tracks = wire["compositions"][&root]["tracks"]
+            .as_array_mut()
+            .unwrap();
+        let mut lane = tracks.last().unwrap().clone();
+        lane["id"] = "00000000-0000-0000-0000-0000000000a7".into();
+        lane["layers"] = serde_json::json!([{
+            "id": "00000000-0000-0000-0000-0000000000ad", "label": null,
+            "t_start_us": 0, "t_end_us": 1000000, "enabled": true, "locked": false, "metadata": {},
+            "params": { "kind": "Adjustment", "opacity": k(0.5) },
+            "effects": [{
+                "id": "00000000-0000-0000-0000-0000000000e1", "kind": "lut", "enabled": true,
+                "params": { "mix": k(80.0) },
+                "asset": { "media_id": "00000000-0000-0000-0000-0000000000cb" },
+                "mask": { "shape": "ellipse", "x": k(0.5), "y": k(0.5), "w": k(0.4), "h": k(0.3),
+                          "rotation": k(0.0), "feather": k(0.1), "invert": k(0.0) }
+            }, {
+                "id": "00000000-0000-0000-0000-0000000000e2", "kind": "vignette", "enabled": true, "params": {}
+            }]
+        }]);
+        tracks.push(lane);
+        let mut lut = wire["media_pool"]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()
+            .clone();
+        lut["id"] = "00000000-0000-0000-0000-0000000000cb".into();
+        lut["kind"] = "Lut".into();
+        wire["media_pool"]["00000000-0000-0000-0000-0000000000cb"] = lut;
+        wire["filters"] = serde_json::json!({ "warm": { "name": "Warm", "source_wgsl": "fn shade() {}", "revision": 1 } });
+        wire["looks"] = serde_json::json!({ "dusk": { "name": "Dusk", "effects": [] } });
+
+        let p: Project = serde_json::from_value(wire.clone()).expect("schema 6 deserialises");
+        let layer = p
+            .compositions
+            .values()
+            .flat_map(|c| c.layers())
+            .find(|l| matches!(l.params, LayerParams::Adjustment(_)))
+            .expect("the Adjustment layer survives");
+        assert!(layer.effects[0].asset.is_some() && layer.effects[0].mask.is_some());
+        assert!(layer.effects[1].asset.is_none() && layer.effects[1].mask.is_none());
+        let mut back = serde_json::to_value(&p).unwrap();
+        with_f64_numbers(&mut wire["compositions"]);
+        with_f64_numbers(&mut back["compositions"]);
+        assert_eq!(
+            wire["compositions"], back["compositions"],
+            "an absent asset or mask stays absent"
+        );
+        assert_eq!(wire["filters"], back["filters"]);
+        assert_eq!(wire["looks"], back["looks"]);
+        assert_eq!(
+            back["media_pool"]["00000000-0000-0000-0000-0000000000cb"]["kind"],
+            "Lut"
         );
     }
 }

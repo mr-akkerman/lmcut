@@ -11,17 +11,29 @@ import { Buffer, BufferUsage, GCSystem, type Filter, type UniformGroup } from "p
 import { describe, expect, it, vi } from "vitest";
 import { ChromaKeyFilter } from "./ChromaKeyFilter";
 import { HighlightsFilter } from "./HighlightsFilter";
+import { LutFilter } from "./LutFilter";
 import { SharpenFilter } from "./SharpenFilter";
+import { ShaderOpFilter } from "./shaderOps/ShaderOpFilter";
+import { BloomFilter } from "./BloomFilter";
 
-const FILTERS: Array<{ name: string; make: () => Filter; resource: string }> = [
+const FILTERS: Array<{ name: string; make: () => Filter; resource: string; group?: (f: Filter) => UniformGroup }> = [
   { name: "ChromaKeyFilter", make: () => new ChromaKeyFilter(), resource: "chromaUniforms" },
   { name: "CropFilter", make: () => new CropFilter({} as Sprite), resource: "cropUniforms" },
   { name: "HighlightsFilter", make: () => new HighlightsFilter(), resource: "highlightsUniforms" },
+  { name: "LutFilter", make: () => new LutFilter(), resource: "lutUniforms" },
   { name: "SharpenFilter", make: () => new SharpenFilter(), resource: "sharpenUniforms" },
+  { name: "ShaderOpFilter", make: () => new ShaderOpFilter("curves", {}), resource: "shaderOpUniforms" },
+  // A multi-pass filter: its groups live on its passes. At strength 0 only the
+  // composite runs, so its group is the one a first frame materialises.
+  {
+    name: "BloomFilter", make: () => new BloomFilter([1, 1, 1], { threshold: 0.6, strength: 0, radius: 20 }), resource: "compositeUniforms",
+    group: (f) => (f as unknown as { compositeUniforms: UniformGroup }).compositeUniforms,
+  },
 ];
 
+const groupOf = (f: Filter, resource: string): UniformGroup => (f.resources as Record<string, UniformGroup>)[resource]!;
 function group(f: Filter, resource: string): UniformGroup {
-  return (f.resources as Record<string, UniformGroup>)[resource]!;
+  return FILTERS.find((e) => e.resource === resource)?.group?.(f) ?? groupOf(f, resource);
 }
 
 /// One `apply` with a filter manager that materialises the uniform buffer the
@@ -38,7 +50,8 @@ function applyWithMaterializedUniformBuffer(f: Filter, resource: string): Buffer
       group(f, resource).buffer = buffer;
     },
   };
-  f.apply(filterManager as never, null as never, null as never, false);
+  // A stand-in input: a multi-pass filter binds the input's source itself.
+  f.apply(filterManager as never, { source: { style: {} } } as never, null as never, false);
   return buffer!;
 }
 

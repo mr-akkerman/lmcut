@@ -22,6 +22,23 @@ const keyed = (t_us: number, value: number): AnimTrack<number> => ({
 });
 
 describe("KeyframeField (no stopwatch / timeline mode)", () => {
+  it("a switch shows a 0/1 value as off/on and commits the other one", async () => {
+    const onCommitTrack = vi.fn();
+    render(
+      <KeyframeField
+        layerId="L1" paramKey="invert" label="invert" track={{ mode: "Static", value: 0 }} fallback={0}
+        tInLayerUs={0} playheadInSpan onCommitTrack={onCommitTrack}
+        widgets={["switch"]} min={0} max={1} step={1} showStopwatch={false}
+      />,
+    );
+    const sw = screen.getByRole("switch", { name: "invert" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(sw);
+    expect(onCommitTrack).toHaveBeenCalledTimes(1);
+    const [, next] = onCommitTrack.mock.calls[0]!;
+    expect(next).toEqual({ mode: "Static", value: 1 });
+  });
+
   it("commits an upserted key at tInLayerUs on blur", async () => {
     const onCommitTrack = vi.fn();
     render(

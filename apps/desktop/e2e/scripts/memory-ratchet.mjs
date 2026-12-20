@@ -352,7 +352,7 @@ const app = await _electron.launch({
   args: [shell],
   env: {
     ...process.env,
-    LMCUT_SUPPRESS_ELEVATION_NOTICE: '1',
+    LMCUT_SUPPRESS_ELEVATION_NOTICE: '1', LMCUT_SUPPRESS_TOUR: '1',
     ELECTRON_RENDERER_URL: 'http://localhost:1420',
   },
 });

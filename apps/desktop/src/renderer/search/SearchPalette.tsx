@@ -18,7 +18,8 @@ import {
   revealLayerWithoutSeek,
 } from "../state/navigation";
 import { focusedRootUs } from "../state/playheadProjection";
-import { useOpenComposition } from "../state/projectStore";
+import { useOpenComposition, useProjectStore } from "../state/projectStore";
+import { textMomentAt } from "../../shared/momentSearch";
 import { openComposition, focusedCompositionId } from "../state/compositionAnchorStore";
 import { GROUP_ORDER, rankEntries, type RankedResult } from "./matcher";
 import { useSearchEntries } from "./searchIndexStore";
@@ -150,10 +151,23 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         onClose();
         return;
       case "clip":
-      case "caption":
         if (!jumpToLayer(p.layerId)) logStaleTarget();
         onClose();
         return;
+      case "caption": {
+        // The spoken word the query matched rather than the cue's start, the
+        // instant `search_moments` gives an agent for the same words.
+        const word = captionWordAt(p.layerId, query);
+        if (!word) {
+          if (!jumpToLayer(p.layerId)) logStaleTarget();
+        } else if (!revealLayerWithoutSeek(p.layerId)) {
+          logStaleTarget();
+        } else {
+          jumpToTimeUs(focusedRootUs(word));
+        }
+        onClose();
+        return;
+      }
       case "marker":
         // The marker's timeline first — a seek means nothing on another one.
         if (
@@ -469,4 +483,19 @@ function SubActionRow({
       <span className="search-row-label">{label}</span>
     </div>
   );
+}
+
+/// Where `query` lands in a Text layer's content, on its composition's clock:
+/// the matched word's start, from the transcript's word timing while it is
+/// current or else estimated by word length, as `search_moments` answers.
+/// Null when the live layer is gone or no longer matches (the index may be
+/// older than the text).
+function captionWordAt(layerId: string, query: string): number | null {
+  const layer = useProjectStore.getState().layerById.get(layerId);
+  if (!layer || layer.params.kind !== "Text") return null;
+  return textMomentAt({
+    kind: "caption", composition_id: "", layer_id: layer.id,
+    t_start_us: layer.t_start_us, t_end_us: layer.t_end_us,
+    content: layer.params.content, timing: null, words: layer.params.spoken_words ?? null,
+  }, query)?.t_us ?? null;
 }

@@ -5,7 +5,16 @@ import {
   SHELL_SIDEBAR_ZONE,
   shellDocumentDefaults,
   sidebarCollapsedArgument,
+  readSuppressTourArgument,
+  suppressTourArgument,
 } from './shell';
+
+describe('suppress-tour switch (ADR 0179)', () => {
+  it('reaches the renderer only when asked for', () => {
+    expect(readSuppressTourArgument(['electron', ...suppressTourArgument(true)])).toBe(true);
+    expect(readSuppressTourArgument(['electron', ...suppressTourArgument(false)])).toBe(false);
+  });
+});
 
 describe('sidebar collapsed shell helpers', () => {
   it('reads expanded by default and collapsed only when shell.sidebar.collapsed is true', () => {

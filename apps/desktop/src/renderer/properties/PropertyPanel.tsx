@@ -105,6 +105,7 @@ import { EditControls, LayerReadOnly } from "./LayerEditing";
 import { layerEditLock } from "../../shared/layerLocks";
 import { layerIsReadOnly } from "../state/layerEditability";
 import { AppIcon } from "@/components/AppIcon";
+import { KARAOKE_DEFAULT_COLOR, KARAOKE_MODES, type KaraokeMode } from "../../shared/karaoke";
 
 export interface AttributePanelProps {
   tracks: TrackSummary[];
@@ -469,7 +470,7 @@ function LayerPanel({
         return (
           <>
             {multiPrimaryNote}
-            {layer.params.kind !== "Audio" && layer.params.kind !== "Color" ? (
+            {layer.params.kind !== "Audio" && layer.params.kind !== "Color" && layer.params.kind !== "Adjustment" ? (
               <TransformFields
                 layer={layer}
                 scaleLinked={layer.params.scale_linked}
@@ -674,7 +675,7 @@ function LayerPanel({
         {track?.locked ? <p className="prop-hint">{t("property_panel.track_locked_hint")}</p> : null}
       </div>
       {multiPrimaryNote}
-      {layer.params.kind !== "Audio" && layer.params.kind !== "Color" ? (
+      {layer.params.kind !== "Audio" && layer.params.kind !== "Color" && layer.params.kind !== "Adjustment" ? (
         <TransformFields layer={layer} scaleLinked={layer.params.scale_linked} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />
       ) : null}
       <PropSection layerKind={layer.kind} sectionId="timing" title={t("property_panel.time")}>
@@ -952,7 +953,41 @@ function KindFields({
       return <MotifFields layer={layer} v={layer.params} commit={commit} onMutated={onMutated} framed={framed} />;
     case "CompositionRef":
       return <GroupFields layer={layer} v={layer.params} onMutated={onMutated} fpsNum={fpsNum} fpsDen={fpsDen} framed={framed} />;
+    case "Adjustment":
+      return <AdjustmentFields layer={layer} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} framed={framed} />;
   }
+}
+
+/// An Adjustment layer (ADR 0176) has no transform: its opacity, how strongly
+/// its chain grades what lies beneath, is its one field (fades included, as a
+/// transition on it is refused).
+function AdjustmentFields({
+  layer,
+  tInLayerUs,
+  playheadInSpan,
+  onMutated,
+  framed = false,
+}: {
+  layer: LayerSummary;
+  tInLayerUs: number;
+  playheadInSpan: boolean;
+  onMutated: () => Promise<void>;
+  framed?: boolean;
+}) {
+  const { t } = useTranslation();
+  const field = <InspectorAnimField layer={layer} desc={OPACITY} tInLayerUs={tInLayerUs} playheadInSpan={playheadInSpan} onMutated={onMutated} />;
+  if (framed) {
+    return (
+      <CardGroup density="compact" className="inspector-card" ariaLabel={t("property_panel.frame")} data-testid="inspector-card-adjustment">
+        <EditControls className="inspector-card-rows">{field}</EditControls>
+      </CardGroup>
+    );
+  }
+  return (
+    <PropSection layerKind={layer.kind} sectionId="transform" title={t("property_panel.frame")}>
+      {field}
+    </PropSection>
+  );
 }
 
 /// The inspector's Effects section: a clip's fades and its effect chain in
@@ -1397,6 +1432,11 @@ function TextFields({
   // rule for its colour swatch).
   const outlineColorDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (outlineColorDebounce.current) clearTimeout(outlineColorDebounce.current); }, []);
+  const karaoke = v.karaoke ?? null;
+  const [karaokeColor, setKaraokeColor] = useState<Rgba>(karaoke?.color ?? KARAOKE_DEFAULT_COLOR);
+  useEffect(() => { setKaraokeColor(karaoke?.color ?? KARAOKE_DEFAULT_COLOR); }, [layer.id, karaoke]);
+  const karaokeColorDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (karaokeColorDebounce.current) clearTimeout(karaokeColorDebounce.current); }, []);
   // While a number in this section is being edited, suppress the prop→local
   // resync so a mid-typing debounced commit's round-trip can't clobber the
   // in-progress edit.
@@ -1587,6 +1627,39 @@ function TextFields({
     </PropSection>
   );
 
+  const karaokeSection = (
+    <PropSection layerKind={layer.kind} sectionId="text_karaoke" title={t("property_panel.karaoke")} defaultCollapsed={karaoke === null}>
+      <Field label={t("property_panel.karaoke_mode")} hint={t("property_panel.karaoke_hint")}>
+        <AppSelect
+          value={karaoke?.mode ?? "off"}
+          ariaLabel={t("property_panel.karaoke_mode")}
+          onValueChange={(next) => {
+            // A pending colour commit carries the old mode; the mode change owns the colour now.
+            if (karaokeColorDebounce.current) clearTimeout(karaokeColorDebounce.current);
+            commit({ kind: "Text", karaoke: next === "off" ? null : { mode: next as KaraokeMode, color: karaokeColor } });
+          }}
+          options={["off", ...KARAOKE_MODES].map((o) => ({ value: o, label: t(`property_panel.karaoke_${o.toLowerCase()}`) }))}
+        />
+      </Field>
+      {karaoke !== null && (
+        <Field label={t("property_panel.karaoke_color")}>
+          <AppColorField
+            value={rgbaToHex(karaokeColor)}
+            ariaLabel={t("property_panel.karaoke_color")}
+            onValueChange={(hex) => {
+              const next = hexToRgba(hex, karaokeColor.a);
+              setKaraokeColor(next);
+              if (karaokeColorDebounce.current) clearTimeout(karaokeColorDebounce.current);
+              karaokeColorDebounce.current = setTimeout(() => {
+                void commit({ kind: "Text", karaoke: { mode: karaoke.mode, color: next } });
+              }, 250);
+            }}
+          />
+        </Field>
+      )}
+    </PropSection>
+  );
+
   if (framed) {
     return (
       <>
@@ -1602,6 +1675,7 @@ function TextFields({
         </CardGroup>
         {layoutSection}
         {outlineSection}
+        {karaokeSection}
       </>
     );
   }
@@ -1611,6 +1685,7 @@ function TextFields({
       {primaryFields}
       {layoutSection}
       {outlineSection}
+      {karaokeSection}
     </PropSection>
   );
 }

@@ -63,6 +63,15 @@ The built-in "lower-third" Motif bundles the Inter typeface
 **SIL Open Font License 1.1** — see
 `apps/desktop/src/shared/motifs/builtin/lower-third/assets/LICENSE`.
 
+## Font library
+
+The font library (`apps/desktop/assets/fonts/library/`) bundles typefaces
+from the [Google Fonts](https://github.com/google/fonts) collection, each
+under the **SIL Open Font License 1.1** with its copyright notice; every
+family's license ships beside the fonts in `licenses/` and in the packaged
+app at `fonts/licenses/`. The families are listed in
+`apps/desktop/src/shared/fontLibrary.ts`.
+
 ## npm and Rust dependencies
 
 Bundled JavaScript/TypeScript dependencies (npm) and statically linked Rust

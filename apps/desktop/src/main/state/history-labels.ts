@@ -82,6 +82,14 @@ export const HISTORY_SUMMARY = {
   effectReorder: { key: 'history.effect.reorder', text: 'Reordered effect' },
   effectRemove: { key: 'history.effect.remove', text: 'Removed effect' },
 
+  filterCreate: { key: 'history.filter.create', text: 'Added filter' },
+  filterUpdate: { key: 'history.filter.update', text: 'Updated filter' },
+  filterDelete: { key: 'history.filter.delete', text: 'Removed filter' },
+  lookSave: { key: 'history.look.save', text: 'Saved look' },
+  lookApply: { key: 'history.look.apply', text: 'Applied look' },
+  lookDelete: { key: 'history.look.delete', text: 'Removed look' },
+  libraryUse: { key: 'history.look.libraryUse', text: 'Added from library' },
+
   transitionAdd: { key: 'history.transition.add', text: 'Added transition' },
   transitionUpdate: { key: 'history.transition.update', text: 'Updated transition' },
   transitionRemove: { key: 'history.transition.remove', text: 'Removed transition' },
@@ -219,7 +227,7 @@ function derivedTrackKey(role: string | null, index: number): { label_key: strin
  *  check they all resolve — an unresolvable one renders as a raw key in the
  *  panel. */
 export const ENTITY_LABEL_KEYS: readonly string[] = [
-  ...['VideoClip', 'ImageOverlay', 'Audio', 'Text', 'Color', 'Motif', 'Marker'].map((k) => kindKey(k).label_key),
+  ...['VideoClip', 'ImageOverlay', 'Audio', 'Text', 'Color', 'Motif', 'Adjustment', 'Marker'].map((k) => kindKey(k).label_key),
   ...[...Object.keys(TRACK_ROLE_WIRE), null].map((role) => derivedTrackKey(role, 0).label_key),
 ]
 

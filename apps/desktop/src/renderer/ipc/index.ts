@@ -1,6 +1,8 @@
 import { parseManifestIsland } from '../../shared/motifs/catalog';
 import type { TimingFields } from '../../shared/timeMapping'
 import type { CropRect } from '../../shared/crop';
+import type { KaraokeStyle, KaraokeWord } from '../../shared/karaoke';
+import type { MediaFontMetadata } from '../../shared/pooledFont';
 // Renderer-side IPC surface: typed `invoke` wrappers plus the wire shapes the
 // renderer reads back. It owns no state and no persistence.
 //
@@ -297,6 +299,9 @@ export interface MediaSummary {
   changed?: boolean;
   /// Where preview/export decode from + proxy readiness. See decodeRoute.ts.
   decode_route: DecodeRoute;
+  /// A `Font` item's faces (family, weights, italic), when well formed; the
+  /// preview and export register its pooled file under that family.
+  font?: MediaFontMetadata | null;
   /// Source video codec ("h264"/"hevc"/"prores"/…), null for audio/image.
   codec: string | null;
   /// Source pixel format ("yuv420p"/"yuv420p10le"/…), null for audio/image.
@@ -333,6 +338,16 @@ export interface EffectView {
   kind: string;
   enabled: boolean;
   params: Record<string, AnimTrack<number>>;
+  /// Schema 6: the file the effect reads (`lut`), and where it applies.
+  asset?: { media_id: string } | null;
+  mask?: EffectMaskView | null;
+}
+
+/// An effect mask (schema 6, ADR 0176) as the summary carries it.
+export interface EffectMaskView {
+  shape: "rect" | "ellipse";
+  x: AnimTrack<number>; y: AnimTrack<number>; w: AnimTrack<number>; h: AnimTrack<number>;
+  rotation: AnimTrack<number>; feather: AnimTrack<number>; invert: AnimTrack<number>;
 }
 
 /// Partial update for an effect — mirrors main's `EffectPatch`. Ordinary param
@@ -343,6 +358,11 @@ export interface EffectView {
 export interface EffectPatch {
   enabled?: boolean;
   params?: Record<string, AnimTrack<number> | null>;
+  /// The `lut` kind's table (schema 6, ADR 0175).
+  asset?: { media_id: string };
+  /// Where the effect applies (ADR 0176): fields sent merge, `null` removes
+  /// it; starting one needs `shape`.
+  mask?: ({ shape?: "rect" | "ellipse" } & Partial<Record<"x" | "y" | "w" | "h" | "rotation" | "feather" | "invert", AnimTrack<number>>>) | null;
 }
 
 export interface LayerSummary {
@@ -380,7 +400,14 @@ export type LayerParamsView =
   | ({ kind: "Color" } & ColorView)
   | ({ kind: "Audio" } & AudioView)
   | ({ kind: "Motif" } & MotifView)
-  | ({ kind: "CompositionRef" } & CompositionRefView);
+  | ({ kind: "CompositionRef" } & CompositionRefView)
+  | ({ kind: "Adjustment" } & AdjustmentView);
+
+/// An Adjustment layer (schema 6, ADR 0176): its effect chain grades what is
+/// below it; `opacity` mixes the graded result over the ungraded one.
+export interface AdjustmentView {
+  opacity: AnimTrack<number>;
+}
 
 /// A Group layer: its source is another composition (ADR 0052 §4) — the entry
 /// `ProjectSummary.compositions[composition_id]`. Drawn by one `CompositionNode`
@@ -533,6 +560,13 @@ export interface TextView {
   /// What the layer is for (`shared/graphicRole.ts`); null = untagged. Main
   /// always sends it; optional here because no renderer code reads it yet.
   graphic_role?: string | null;
+  /// Word-by-word highlight and its timed words (`shared/karaoke.ts`); main
+  /// sends the words only while the highlight is on.
+  karaoke?: KaraokeStyle | null;
+  karaoke_words?: KaraokeWord[] | null;
+  /// The transcript's word timing while it is current, highlight or not:
+  /// where the search palette seeks a matched word, as `search_moments` does.
+  spoken_words?: KaraokeWord[] | null;
 }
 
 export interface ColorView {
@@ -617,6 +651,8 @@ export interface ProjectSummary {
   /// `docs/audio.md`. Always exactly 4 entries in canonical role order
   /// (dialogue, music, sfx, voiceover) — the project-level role mixer.
   audio_roles: RoleMixView[];
+  /// The project's own filters by id (ADR 0174); absent in older fixtures.
+  filters?: Record<string, import("../../shared/filters/contract").FilterView>;
 }
 
 export interface LinkSummary {
@@ -748,6 +784,8 @@ export interface TextPatch {
   /// same patch or the mutation refuses.
   outline_width?: number;
   outline_color?: Rgba;
+  /// Word-by-word highlight; null turns it off.
+  karaoke?: KaraokeStyle | null;
 }
 
 export interface VideoClipPatch {
@@ -1524,6 +1562,34 @@ export async function updateLayerParams(
   patch: LayerParamsPatch,
 ): Promise<void> {
   return invoke<void>("update_layer_params", { layerId, patch });
+}
+
+/// A look or library tool the Filters panel runs (`filters_ui`, recorded as
+/// the user): the tool's record, or a rejection whose message is the refusal.
+export async function filtersUi<T = Record<string, unknown>>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
+  return invoke<T>("filters_ui", { tool, args });
+}
+
+/// A look as `list_looks` answers it (the fields the panel reads).
+export interface LookRecord {
+  look_id: string;
+  name: string;
+  written_by: "project" | "app";
+  meta: { summary: string; use_for: string[]; avoid_for?: string[]; tags?: string[]; mood?: string[] };
+  effects: Array<{ kind: string }>;
+}
+
+/// A library entry as `list_library` answers it.
+export interface LibraryRecord {
+  entry_id: string;
+  type: "filter" | "look";
+  name: string;
+  meta: { summary: string; use_for: string[]; avoid_for?: string[]; tags?: string[]; mood?: string[]; strength_hint?: string };
+  saved_at: string;
+  filters: Array<{ name: string; category: string }>;
+  effects: string[];
+  luts: string[];
+  thumbnail?: boolean;
 }
 
 /// Append a catalog effect (`kind`) to a layer's chain; returns the new effect id.
@@ -3563,6 +3629,8 @@ export interface CaptionStylePatch {
   font_size_px?: number;
   color?: Rgba;
   outline_width?: number;
+  /// Null turns the word highlight off; absent leaves it.
+  karaoke?: KaraokeStyle | null;
 }
 
 /// Project-wide caption restyle: patch every caption-role Track's Text layers

@@ -115,13 +115,20 @@ describe("the shipped catalog", () => {
     const groups = groupEffects(rowsIn(en));
     const color = groups.find((g) => g.category === "color")!;
     expect(color.label).toBe("Color");
-    expect(color.items.map((i) => i.kind)).toEqual(["brightness", "contrast", "highlights", "saturation"]);
+    expect(color.items.map((i) => i.kind)).toEqual([
+      "brightness", "contrast", "highlights", "saturation",
+      "exposure", "white_balance", "lift_gamma_gain", "curves", "hsl", "vibrance", "fade", "split_toning", "black_white", "lut",
+      "duotone",
+    ]);
   });
 
-  it("groups sharpen under Stylize", () => {
+  it("groups sharpen and the stylise kinds under Stylize", () => {
     const groups = groupEffects(rowsIn(en));
     const stylize = groups.find((g) => g.category === "stylize")!;
     expect(stylize.label).toBe("Stylize");
-    expect(stylize.items.map((i) => i.kind)).toEqual(["sharpen"]);
+    expect(stylize.items.map((i) => i.kind)).toEqual([
+      "sharpen", "vignette", "film_grain", "chromatic_aberration", "pixelate", "posterize", "dither", "glow", "halation",
+      "vhs", "film_8mm", "film_16mm", "crt", "glitch", "halftone", "night_vision", "thermal", "comic", "watercolor",
+    ]);
   });
 });

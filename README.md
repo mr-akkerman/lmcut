@@ -48,6 +48,9 @@ project you have open. You watch every edit land on the timeline while the film 
 - **Local-first.** Projects are folders on your disk. No account, no model weights in the installer, and
   nothing leaves your machine unless you pick a cloud provider. Transcription runs locally once you
   download an engine.
+- **Looks on demand.** Ask for a grade by name, from a reference image or to match another shot. The
+  agent combines built-in filters, builds a LUT or writes a new shader filter, and you tune it like any
+  other effect.
 - **Code as video.** Motifs are animated graphics written as web pages and rendered frame by frame, so an
   agent can write a brand-new title card instead of picking one from a catalog.
 
@@ -94,8 +97,8 @@ before you edit."*
 
 ![Editing mode: media pool, preview with an animated title and a caption, and the timeline with caption, graphics and footage tracks](docs/assets/editing.jpg)
 
-**Workspace.** Open any **Library** panel from the sidebar (Media Pool, Transitions, Caption, Markers,
-Role Mixer, Shots, Playhead, History) beside the preview, and edit any selected clip in the collapsible
+**Workspace.** Open any **Library** panel from the sidebar (Media Pool, Transitions, Filters, Caption,
+Markers, Role Mixer, Shots, Playhead, History) beside the preview, and edit any selected clip in the collapsible
 right-hand **Inspector** (*Frame*, *Time*, *Audio*, *Effects*).
 
 **Timeline.** Filmstrips and waveforms, frame-accurate SMPTE editing, ripple delete, linked audio and
@@ -114,7 +117,29 @@ speech to breathe.
 comparison, and descriptions of what a clip contains, so an agent can cut on content rather than timecode.
 
 **Find anything.** One `Cmd+K` palette over commands, media, groups, tracks, clips, captions, markers and
-descriptions.
+descriptions, down to the word that is spoken and the thing that is shown.
+
+**Fonts.** A built-in library of 32 open-licence families with Cyrillic, grouped by style with a live
+sample of each, plus your own `.ttf` and `.otf` files, which travel with the project.
+
+## Filters, looks and masks
+
+![The Filters panel with built-in looks, a warm film look on the glacier shot, and its effect chain in the inspector](docs/assets/filters.jpg)
+
+Open **Filters** from the sidebar's Library and drag a filter or a look onto a clip, or onto an empty spot
+of the timeline to make an **adjustment layer** that grades everything beneath it. Each effect sits in
+*Inspector → Effects* with its own fields, keyframes and an optional rectangle or ellipse **mask** with
+feathering and on-canvas handles.
+
+- **Built in:** exposure, white balance, lift/gamma/gain, curves, HSL, split toning, black and white,
+  vignette, film grain, glow, halation, chromatic aberration, lens and tilt-shift blur, and a shader
+  library (VHS, film, CRT, duotone, glitch, halftone and more).
+- **Looks:** ready-made chains such as *Cinema: teal and orange*, *Bleach bypass*, *Noir* and *Warm film*.
+  Save any clip's chain as a look for this project, or to your library for every project.
+- **Made by the agent:** it reads frame statistics, matches one shot to another through a LUT, imports
+  `.cube` LUTs, and writes new filters as WGSL shaders that are checked and sandboxed before they run.
+
+Try: *"Give the glacier shots a cold thriller look, but keep the skin in the interview warm."*
 
 ## Captions and speech
 
@@ -122,8 +147,9 @@ descriptions.
 
 Transcribe a clip and get editable caption layers on your caption track, or import SRT, VTT and ASS files
 and drop them where they start. Transcription runs through a cloud provider or entirely on your machine with
-a local engine (whisper.cpp, FunASR) that the app downloads when you ask. Text-to-speech covers scratch
-voiceover, and an agent can pull a clip's raw audio to run its own model.
+a local engine (whisper.cpp, FunASR) that the app downloads when you ask. Captions can light up word by
+word as they are spoken (karaoke), and export writes them as an `.srt` or `.vtt` file beside the video.
+Text-to-speech covers scratch voiceover, and an agent can pull a clip's raw audio to run its own model.
 
 ## Motifs: animated graphics as code
 
@@ -173,9 +199,27 @@ keyframe controls, export ranges and reusable presets. Agents export through the
 
 Windows and Linux installers come from the same build pipeline and will be published in an upcoming release.
 
+### Learn as you go
+
+![The first-run tour over the start screen: "You direct. The agent cuts."](docs/assets/tour.jpg)
+
+On first launch a six-card tour explains the idea: you direct, the agent cuts; a project is a folder; the
+two modes; briefs and review; connecting an agent; where help lives. Skip it or replay it any time from
+**Help → Show the Tour**, or from the Guide.
+
+![The Guide: the main scenarios on the left, short steps for working with an agent on the right](docs/assets/guide.jpg)
+
+The **Guide** (`F1`, **Help → Guide**, or *Guide* on the start screen) walks through the main tasks in a
+few plain steps each: starting a project, cutting by hand, working with an agent, directing with briefs,
+reviewing the agent's work, captions, filters, Motifs, export and search. Shortcuts in it follow your own
+key bindings.
+
 ### Connect your agent
 
-Open **Settings → Agent** (or click the agent pill in the header). The app generates a ready-to-paste config
+![Settings in their own window, on the Agent page: MCP status, connected clients, the work session and setup](docs/assets/settings-window.jpg)
+
+Open **Settings → Agent** (or click the agent pill in the header). Settings open in their own window, so
+the film stays in view while you change them. The app generates a ready-to-paste config
 for your client: Claude Code, Codex, Cursor, or the plain connection facts for anything else that speaks
 MCP. Each comes with a one-line `mcp add` command where the client has one, and with a prompt that lets the
 agent set itself up.
@@ -233,6 +277,8 @@ and **[Motif authoring](docs/motif-authoring.md)** cover the graphics engine and
 - **[Data model](docs/data-model.md)**: project state, history, persistence, validation.
 - **[Render](docs/render.md)** and **[Preview](docs/preview.md)**: the renderer and the interactive preview.
 - **[Export](docs/export.md)**: pipeline, settings, ranges, audio, jobs and presets.
+- **[Filter authoring](docs/filter-authoring.md)**: the WGSL contract, limits and recipes for
+  agent-written filters.
 - **[Captions](docs/captions.md)** and **[Audio](docs/audio.md)**: caption ingestion and the audio engine.
 - **[Conformance](docs/conformance.md)**: end-to-end gates that export real media and check frame
   alignment, audio sync and colour.

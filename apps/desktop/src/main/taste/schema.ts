@@ -47,7 +47,11 @@ export interface TextTokens {
   outro?: OutroToken | null
 }
 
+export interface KaraokeToken { mode: 'Word' | 'Fill'; color: ColorToken }
+
 export interface CaptionTokens extends Omit<TextTokens, 'intro' | 'outro' | 'align'> {
+  /** Word-by-word highlight; null turns it off. */
+  karaoke?: KaraokeToken | null
   max_chars_per_line?: number
   max_lines?: number
   min_cue_s?: number
@@ -125,6 +129,15 @@ function outline(o: Out, path: string, v: unknown): OutlineToken | null | undefi
   return c === undefined || w === undefined ? undefined : { color: c, width: w }
 }
 
+function karaoke(o: Out, path: string, v: unknown): KaraokeToken | null | undefined {
+  if (v === null) return null
+  if (!isObj(v)) { bad(o, path, 'expected { mode, color } or null'); return undefined }
+  unknownKeys(o, path, v, ['mode', 'color'])
+  const mode = v.mode === 'Word' || v.mode === 'Fill' ? v.mode : (bad(o, `${path}.mode`, 'expected Word or Fill'), undefined)
+  const c = color(o, `${path}.color`, v.color)
+  return mode === undefined || c === undefined ? undefined : { mode, color: c }
+}
+
 function shadow(o: Out, path: string, v: unknown): ShadowToken | null | undefined {
   if (v === null) return null
   if (!isObj(v)) { bad(o, path, 'expected { color, offset_x, offset_y, blur } or null'); return undefined }
@@ -140,7 +153,7 @@ function unknownKeys(o: Out, path: string, v: Record<string, unknown>, known: re
 }
 
 const TEXT_KEYS = ['family', 'size_px', 'weight', 'italic', 'color', 'align', 'position', 'anchor', 'box_w', 'outline', 'shadow', 'intro', 'outro'] as const
-const CAPTION_KEYS = ['family', 'size_px', 'weight', 'italic', 'color', 'position', 'anchor', 'box_w', 'outline', 'shadow',
+const CAPTION_KEYS = ['family', 'size_px', 'weight', 'italic', 'color', 'position', 'anchor', 'box_w', 'outline', 'shadow', 'karaoke',
   'max_chars_per_line', 'max_lines', 'min_cue_s', 'max_cue_s'] as const
 
 /** The fields TextTokens and CaptionTokens share, read one key at a time so a
@@ -161,6 +174,7 @@ function textField(o: Out, path: string, key: string, v: unknown): unknown {
     case 'box_w': return v === null ? null : num(o, at, v, 0.01, 1)
     case 'outline': return outline(o, at, v)
     case 'shadow': return shadow(o, at, v)
+    case 'karaoke': return karaoke(o, at, v)
     case 'intro': return oneOf(o, at, v, INTROS, true)
     case 'outro': return oneOf(o, at, v, OUTROS, true)
     case 'max_chars_per_line': return typeof v === 'number' && Number.isInteger(v) && v >= 8 && v <= 200 ? v : (bad(o, at, 'expected a whole number from 8 to 200'), undefined)

@@ -144,7 +144,7 @@ test('the menu bar is File, Edit, View, Insert, Help, with each action in one me
       const helpLabels = (await readNativeSubmenu(app, 'Help'))
         .filter((r) => r.type !== 'separator')
         .map((r) => r.label)
-      expect(helpLabels).toEqual(['Check for Updates…', 'Report an Issue…', 'About LMCut'])
+      expect(helpLabels).toEqual(['Guide', 'Show the Tour', 'Check for Updates…', 'Report an Issue…', 'About LMCut'])
 
       // Choosing an Edit item from the native menu runs the same command as its
       // shortcut: a marker lands at the playhead.

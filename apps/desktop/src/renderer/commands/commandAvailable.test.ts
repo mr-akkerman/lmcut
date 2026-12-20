@@ -12,7 +12,7 @@ function catalogue(): Map<string, CommandDef> {
   const handlers = { undo: noop, redo: noop, save: noop, splitAtPlayhead: noop, markIn: noop, goToScreening: noop, goToEditing: noop };
   const menu = {
     addColorLayer: noop,
-    addTextLayer: noop,
+    addTextLayer: noop, addAdjustmentLayer: noop,
     openMotifPicker: noop,
     openAgentPanel: noop,
     createCheckpoint: noop,

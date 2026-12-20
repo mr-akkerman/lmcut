@@ -90,7 +90,8 @@ export function hasVisibleContent(
 ): boolean {
   let visible = false;
   forEachLayerInTime(summary, summary.root_id, startUs, endUs, 0, ({ layer }) => {
-    if (layer.params.kind !== "Audio") visible = true;
+    // An Adjustment layer draws nothing of its own (ADR 0176).
+    if (layer.params.kind !== "Audio" && layer.params.kind !== "Adjustment") visible = true;
   });
   return visible;
 }

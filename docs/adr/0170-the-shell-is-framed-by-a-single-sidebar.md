@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # The shell is framed by a single floating sidebar

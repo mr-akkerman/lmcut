@@ -1,9 +1,12 @@
-import type { Animated, Effect, Project, Uuid } from '../model'
+import type { Animated, Effect, EffectMask, Layer, Project, Uuid } from '../model'
+import { MASK_DEFAULTS, MASK_FIELDS, MASK_SHAPES, maskValueProblem, type MaskField, type MaskShape } from '../../../shared/effects/mask'
 import { checkLayerEditable } from './helpers'
+import { numberTrackProblem } from '../schema6Shapes'
 import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
 import { quantizeEffectTrack } from '../quantize'
 import { isAudioKind } from '../../../shared/audioEffects/catalog'
+import { HEAVY_EFFECT_KINDS, HEAVY_EFFECTS_PER_LAYER } from '../../../shared/effects/params'
 
 /** Diverges from Rust's `EffectPatch` (`native/src/state/effect.rs`): a `null`
  *  param value removes the key, which the Rust shape cannot express. An
@@ -19,7 +22,19 @@ import { isAudioKind } from '../../../shared/audioEffects/catalog'
 export interface EffectPatch {
   enabled?: boolean | null
   params?: Record<string, Animated<number> | null> | null
+  /** The file the effect reads (schema 6, ADR 0175); null clears it. Only
+   *  the `lut` kind takes one, and only a `Lut` pool item. */
+  asset?: { media_id: Uuid } | null
+  /** Where the effect applies (schema 6, ADR 0176); null removes it. The
+   *  fields sent merge into the mask; starting one needs `shape`, and a field
+   *  it leaves out starts at `MASK_DEFAULTS`. */
+  mask?: EffectMaskPatch | null
 }
+
+export type EffectMaskPatch = { shape?: MaskShape } & { [F in MaskField]?: Animated<number> }
+
+/** The kinds that read an `asset`, and the pool kind each needs. */
+const ASSET_KINDS: Readonly<Record<string, string>> = { lut: 'Lut' }
 
 /** Locate the layer's effect chain or throw LayerNotFound. */
 function effectsOrThrow(p: Project, layerId: Uuid): Effect[] {
@@ -58,9 +73,32 @@ export function applyAddEffect(p: Project, idGen: IdGen, layerId: Uuid, kind: st
   if (isAudioKind(kind) !== (layerKind === 'Audio')) {
     throw new CommandFailure({ error: 'EffectKindNotApplicable', kind, layer_kind: layerKind })
   }
+  checkHeavyRoom(layer, [kind])
   const effect: Effect = { id, kind, enabled: true, params: {} }
   layer.effects.push(effect)
   return id
+}
+
+/** Refuses adding `kinds` to `layer` when it would then hold more heavy
+ *  effects than `HEAVY_EFFECTS_PER_LAYER`. A chain already over the cap (an
+ *  older project) only refuses adding more heavy ones. */
+export function checkHeavyRoom(layer: Layer, kinds: readonly string[]): void {
+  checkHeavyChain(kinds)
+  const adding = kinds.filter((k) => HEAVY_EFFECT_KINDS.has(k)).length
+  if (adding === 0) return
+  const held = layer.effects.filter((e) => HEAVY_EFFECT_KINDS.has(e.kind)).length
+  if (held + adding > HEAVY_EFFECTS_PER_LAYER) {
+    throw new CommandFailure({ error: 'InvalidArgument', field: 'kind', detail: `layer ${layer.id} would hold ${held + adding} heavy effects (${[...HEAVY_EFFECT_KINDS].join(', ')}); a layer holds at most ${HEAVY_EFFECTS_PER_LAYER}: remove one first` })
+  }
+}
+
+/** Refuses `kinds` that alone hold more heavy effects than a layer may: no
+ *  layer, a new one included, could take them. */
+export function checkHeavyChain(kinds: readonly string[]): void {
+  const adding = kinds.filter((k) => HEAVY_EFFECT_KINDS.has(k)).length
+  if (adding > HEAVY_EFFECTS_PER_LAYER) {
+    throw new CommandFailure({ error: 'InvalidArgument', field: 'kind', detail: `these effects hold ${adding} heavy effects (${[...HEAVY_EFFECT_KINDS].join(', ')}); a layer holds at most ${HEAVY_EFFECTS_PER_LAYER}` })
+  }
 }
 
 /** Replace `enabled` when present; merge `params` key-by-key when present, a
@@ -78,7 +116,19 @@ export function applyUpdateEffect(p: Project, layerId: Uuid, effectId: Uuid, pat
       if (v !== null) checkAudioEffectParamStatic(e, k, v)
     }
   }
+  if (patch.asset !== undefined) {
+    const need = ASSET_KINDS[e.kind]
+    if (patch.asset !== null) {
+      if (!need) throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect kind ${e.kind} reads no file; only ${Object.keys(ASSET_KINDS).join(', ')} takes an asset` })
+      const item = Object.hasOwn(p.media_pool, patch.asset.media_id) ? p.media_pool[patch.asset.media_id] : undefined
+      if (!item) throw new CommandFailure({ error: 'MediaNotFound', media: patch.asset.media_id })
+      if (item.kind !== need) throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `media ${item.id} is a ${item.kind} item; a ${e.kind} effect reads a ${need} item` })
+    }
+  }
+  const mask = patch.mask === undefined ? undefined : patch.mask === null ? null : mergedMask(e, patch.mask)
   if (typeof patch.enabled === 'boolean') e.enabled = patch.enabled
+  if (mask !== undefined) e.mask = mask
+  if (patch.asset !== undefined) e.asset = patch.asset === null ? null : { media_id: patch.asset.media_id }
   if (patch.params && typeof patch.params === 'object') {
     // The SECOND effect-param write entry, alongside applyUpdateLayerParamTrack's
     // `effects[..].params[..]` path — so quantization has to happen at both or the
@@ -115,4 +165,36 @@ export function applyRemoveEffect(p: Project, layerId: Uuid, effectId: Uuid): vo
   const at = effects.findIndex((e) => e.id === effectId)
   if (at < 0) throw new CommandFailure({ error: 'EffectNotFound', effect: effectId })
   effects.splice(at, 1)
+}
+
+/** The mask `patch` makes of `e`'s, checked whole before anything is written:
+ *  an audio effect takes none, a new mask names its shape, and every value of
+ *  every field sits in its range. */
+export function mergedMask(e: Pick<Effect, "kind" | "mask">, patch: EffectMaskPatch): EffectMask {
+  if (e.kind.startsWith('audio.')) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: 'an audio effect takes no mask' })
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: 'mask must be an object' })
+  // A patch sets values; keys go through the `effects[<id>].mask.<field>`
+  // track path, which normalizes them. Both edges send only static tracks.
+  for (const f of MASK_FIELDS) {
+    const t = patch[f]
+    if (t !== undefined && (numberTrackProblem(t) !== null || t.mode !== 'Static')) throw new CommandFailure({ error: 'InvalidArgument', field: `mask.${f}`, detail: `mask.${f} takes a static number value` })
+  }
+  const shape = patch.shape ?? e.mask?.shape
+  if (shape === undefined) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `starting a mask needs shape (${MASK_SHAPES.join(' or ')})` })
+  if (!(MASK_SHAPES as readonly string[]).includes(shape)) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask.shape', detail: `mask shape must be ${MASK_SHAPES.join(' or ')}` })
+  const out = { shape } as EffectMask
+  for (const f of MASK_FIELDS) {
+    const sent = patch[f]
+    // A sent value is rebuilt from its number alone, so nothing else it
+    // carried reaches the project.
+    const track: Animated<number> = sent && sent.mode === 'Static' ? { mode: 'Static', value: sent.value }
+      : e.mask ? JSON.parse(JSON.stringify(e.mask[f])) as Animated<number> : { mode: 'Static', value: MASK_DEFAULTS[f] }
+    if (sent && track.mode === 'Static') {
+      const problem = maskValueProblem(f, track.value)
+      if (problem) throw new CommandFailure({ error: 'InvalidArgument', field: `mask.${f}`, detail: problem })
+      quantizeEffectTrack(track)
+    }
+    out[f] = track
+  }
+  return out
 }

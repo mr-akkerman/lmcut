@@ -1,8 +1,10 @@
 name: electron-ci
 
+# CI runs on pull requests into main and by hand, nothing else: no run per
+# push to main and no nightly sweep, to keep Actions minutes down. The push
+# conditions below (release-plan, release) stay for the day CI publishes again
+# (docs/releases.md) and are inert until a push trigger returns.
 on:
-  push:
-    branches: [main]
   # Drafts run nothing: the three entry jobs (release-plan, checks, rust-test)
   # skip them and the rest follow through `needs`. ready_for_review starts the
   # suite. converted_to_draft is here to cancel a run in flight: its own run takes
@@ -10,11 +12,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-  # Nightly full sweep: runs the @matrix tier that the per-PR e2e run drops
-  # (what earns the tag: apps/desktop/e2e/README.md §Tiers). Same job, no
-  # duplicated setup: only LMCUT_E2E_FULL differs (see the e2e step).
-  schedule:
-    - cron: '0 4 * * *' # 04:00 UTC daily
+  # The @matrix tier the per-PR e2e run drops (apps/desktop/e2e/README.md
+  # §Tiers) runs by hand: workflow_dispatch with `full`.
   # Partial runs for CI iteration: pick one OS, scope the e2e suite (spec
   # files, -g filters, --full), skip packaging. Defaults reproduce a push run.
   workflow_dispatch:
@@ -39,7 +38,7 @@ on:
       # The one switch `e2e_args` cannot reach: the decode gates are selected by
       # an environment variable, not by an argument (see the e2e step's env).
       decode_e2e:
-        description: 'Run the native-decode gates (also enabled on Linux nightly)'
+        description: 'Run the native-decode gates'
         type: boolean
         default: false
 
@@ -463,9 +462,10 @@ jobs:
       - name: E2E tests (includes determinism capture)
         shell: bash
         env:
-          # The @matrix tier (see playwright.config.ts) runs only on the nightly
-          # sweep — per-PR it would blow the job budget. A dispatch opts in by
-          # passing --full in e2e_args instead of getting it implicitly.
+          # The @matrix tier (see playwright.config.ts) runs only by hand —
+          # per-PR it would blow the job budget. A dispatch opts in with `full`
+          # or --full in e2e_args. The schedule clause is inert without a
+          # schedule trigger.
           LMCUT_E2E_FULL: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)) && '1' || '' }}
           # Dispatch runs are the scoped-diagnosis tool — tap the renderer
           # console so a wedge reports its last milestone in the job log.

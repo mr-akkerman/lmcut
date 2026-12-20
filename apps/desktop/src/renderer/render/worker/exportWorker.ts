@@ -19,6 +19,7 @@
 //     awaits each output frame and returns credits after consuming its pixels.
 //     VideoClip / ImageOverlay / Color / Text render fine.
 
+import { ensureCustomFilters, setCustomFilterLoader } from "../effects/filters/customFilters";
 import { Application, Container, DOMAdapter, RenderTexture, TexturePool, WebWorkerAdapter } from "pixi.js";
 import type { WebGLRenderer } from "pixi.js";
 
@@ -72,6 +73,7 @@ function postChunk(data: Uint8Array): Promise<void> {
 
 const resourceWaiters = new Map<string, { resolve(): void; reject(error: Error): void }>();
 import { installWorkerResourceClient } from '../resourceClient';
+import { ensureLutTextures, setLutLoader } from "../effects/filters/lutTextures";
 installWorkerResourceClient(async (memoryMiB, threads) => {
   const id = crypto.randomUUID();
   await new Promise<void>((resolve, reject) => {
@@ -137,6 +139,20 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
     (self as unknown as { fonts: FontFaceSet }).fonts,
     req.fonts,
   );
+  // The LUT tables the main thread read for this export (no IPC here);
+  // every one is a texture before the first frame.
+  const luts = req.luts ?? {};
+  setLutLoader(async (id) => luts[id] ?? null);
+  const missingLuts = await ensureLutTextures(Object.keys(luts));
+  if (missingLuts.length > 0) throw new Error(`LUT ${missingLuts.join(", ")} could not be prepared for export`);
+  // The same for the project filters the main thread compiled.
+  {
+    const compiled = req.customFilters ?? {};
+    setCustomFilterLoader(async (id) => compiled[id] ?? null);
+    const filters = (req.project.summary as ProjectSummary).filters ?? {};
+    const missing = await ensureCustomFilters(filters, Object.keys(compiled));
+    if (missing.length > 0) throw new Error(`filter ${missing.map((m) => `${filters[m.id]?.name ?? m.id} (${m.reason})`).join(", ")} could not be prepared for export`);
+  }
   // 1. PixiJS Application against the transferred OffscreenCanvas.
   // Any native-sink export (8-bit or 10-bit) needs WebGL2 — the pack shaders
   // (PackYuv420p10 / PackYuvPlanar) need a GL renderer, and 10-bit additionally
@@ -157,6 +173,18 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
     preference: needsGl ? "webgl" : "webgpu",
   });
 
+  // A device or context lost mid-export fails it (checked per frame).
+  let deviceLost: string | null = null;
+  webgpuDeviceOf(app.renderer)?.lost.then((info) => { if (info.reason !== "destroyed") deviceLost = info.message || "device lost"; }, () => { });
+  (req.canvas as unknown as OffscreenCanvas).addEventListener?.("webglcontextlost", () => { deviceLost = "WebGL context lost"; });
+  // A lost device draws nothing: fail rather than write frames without what
+  // it held (ADR 0174). WebGL2 knows at once (`isContextLost`); its event and
+  // WebGPU's promise come later, so a frame is checked after it is drawn too.
+  const gl = (app.renderer as unknown as { gl?: WebGL2RenderingContext }).gl;
+  const assertDeviceAlive = () => {
+    if (deviceLost === null && gl?.isContextLost()) deviceLost = "WebGL context lost";
+    if (deviceLost !== null) throw new Error(`export failed: the GPU device was lost (${deviceLost}); no frames were drawn after it`);
+  };
   // `preference` is a PREFERENCE, not a requirement: PixiJS silently falls back
   // to another renderer when the worker context cannot create a WebGL2 context,
   // and every GL-dependent pass then reads `renderer.gl` as undefined — which
@@ -528,6 +556,7 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
         waitMs += performance.now() - motifWaitT0;
         const compT0 = performance.now();
         try {
+          assertDeviceAlive();
           compositor.setAnchorTime(tUs);
           compositor.compositeFrame(tUs);
 
@@ -547,6 +576,7 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
             pack!.submit(compositeRT!);
             const bytes = pack!.pending > 1 ? await pack!.retrieve() : null;
             captureMs += performance.now() - capT0;
+            assertDeviceAlive();
 
             if (bytes) {
               const encT0 = performance.now();
@@ -575,6 +605,8 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
             stillCtx!.drawImage(req.canvas as unknown as CanvasImageSource, 0, 0, stillWidth, stillHeight);
             const blob = await stillCanvas!.convertToBlob({ type: "image/jpeg", quality: stills.quality });
             const jpeg = await blob.arrayBuffer();
+            await webgpuDeviceOf(app.renderer)?.queue.onSubmittedWorkDone().catch(() => {});
+            assertDeviceAlive();
             post({ type: "still", index: i, tUs, width: stillWidth, height: stillHeight, jpeg }, [jpeg]);
             captureMs += performance.now() - capT0;
           } else {
@@ -600,6 +632,7 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
               duration: frameDurUs,
             });
             captureMs += performance.now() - capT0;
+            try { assertDeviceAlive(); } catch (e) { captured.close(); throw e; }
 
             const isKey = i % gop === 0;
             const encT0 = performance.now();
@@ -691,6 +724,7 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
     // `done`, so an unsent/unacked final frame would race the sink's finish.
     while (pack && pack.pending > 0) {
       const bytes = await pack.retrieve();
+      assertDeviceAlive();
       if (inflightAck) await inflightAck;
       inflightAck = postChunk(bytes);
     }
@@ -726,9 +760,14 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
     // main thread calls exportVideoSinkFinish after receiving `done`.
     // WebCodecs: flush the encoder and finalize the mediabunny mux (flushes
     // trailing fMP4 fragments through the same onChunk path).
+    // WebGPU reports a loss asynchronously: let the queue drain first, and
+    // look again after the encoder flushed.
+    await webgpuDeviceOf(app.renderer)?.queue.onSubmittedWorkDone().catch(() => {});
+    assertDeviceAlive();
     if (encoder) {
       await encoder.finalize();
     }
+    assertDeviceAlive();
     post({ type: "progress", framesEncoded: totalFrames, totalFrames });
 
     // Perf counters for the E2E harness (decode efficiency / re-seek redundancy;

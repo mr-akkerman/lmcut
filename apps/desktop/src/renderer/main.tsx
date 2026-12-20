@@ -23,6 +23,8 @@ import { PerformanceMonitorWindow } from "./render/PerfHUD";
 import { PointerLinkHost } from "./pointerLinks/PointerLinkHost";
 import { wireAppSettingsStream } from './settings/appSettingsStore';
 import { applyLayoutTheme } from './settings/layoutTheme';
+import { isSettingsCategory, SettingsWindow } from './settings/SettingsWindow';
+import { SETTINGS_WINDOW_QUERY } from '../shared/settingsWindow';
 import { loadShell, seedSidebarCollapsed, useShell } from "./shell/shellStore";
 import { SplashScreen } from "./startup/SplashScreen";
 import { StartupScreen } from "./startup/StartupScreen";
@@ -35,8 +37,13 @@ type StartupProgress,
 // over Tailwind's layered output wherever both match (see app.css header).
 import "./app.css";
 import "./styles.css";
+import { HelpOverlays } from "./help/HelpOverlays";
 
-const isPerfHudWindow = new URLSearchParams(window.location.search).get("perfHud") === "1";
+const launchParams = new URLSearchParams(window.location.search);
+const isPerfHudWindow = launchParams.get("perfHud") === "1";
+// The Settings window (ADR 0178): `?settings=<section>`.
+const settingsWindowSection = launchParams.get(SETTINGS_WINDOW_QUERY);
+const isSettingsWindow = settingsWindowSection !== null;
 if (!isPerfHudWindow) {
   window.addEventListener('error', event => {
     window.api.diagnostics.recordError(event.error instanceof Error ? event.error.stack ?? event.message : event.message);
@@ -285,6 +292,7 @@ function Root() {
         installDecodeBenchHooks();
       },
     );
+    void import("./testhook/filterProbe").then(({ installFilterTestHooks }) => installFilterTestHooks());
   }, []);
 
   // Flash-free startup: the Electron main window is created hidden (the main
@@ -372,6 +380,8 @@ function Root() {
         />
       )}
       {launchReady && !splashVisible && <PreviousSessionReport />}
+      {/* The tour and the guide (ADR 0179), over the startup screen or the editor. */}
+      <HelpOverlays ready={launchReady && !splashVisible} stage={stage} />
       {/* After the launch route is settled: a link handled while a reopen on
           launch is still opening would ask to open a project already coming. */}
       {stage !== "boot" && <PointerLinkHost />}
@@ -423,19 +433,22 @@ function mount() {
   ReactDOM.createRoot(root!).render(
     <React.StrictMode>
       <AppPreferences>
-        {isPerfHudWindow ? <PerformanceMonitorWindow /> : <Root />}
+        {isPerfHudWindow ? <PerformanceMonitorWindow />
+          : isSettingsWindow ? <SettingsWindow initialCategory={isSettingsCategory(settingsWindowSection) ? settingsWindowSection : "general"} />
+          : <Root />}
       </AppPreferences>
     </React.StrictMode>,
   );
 }
 
 // Main-window initialization begins before React mounts, then settles behind
-// the splash. The Performance Monitor keeps a lightweight route and does not
-// initialize main-window-only Motif systems.
-const rendererInitialization = isPerfHudWindow
+// the splash. The Performance Monitor and the Settings window keep a
+// lightweight route and do not initialize main-window-only Motif systems; both
+// still evaluate expressions (Settings' Project section reads the canvas).
+const rendererInitialization = isPerfHudWindow || isSettingsWindow
   ? null
   : startRendererInitialization();
-const perfHudInitialization = isPerfHudWindow
+const lightInitialization = isPerfHudWindow || isSettingsWindow
   ? initEval().catch((err) =>
       console.error(
         "eval wasm init failed; eval calls will throw until reload",
@@ -444,8 +457,8 @@ const perfHudInitialization = isPerfHudWindow
     )
   : null;
 
-if (isPerfHudWindow) {
-  void perfHudInitialization!.finally(mount);
+if (lightInitialization) {
+  void lightInitialization.finally(mount);
 } else {
   mount();
 }

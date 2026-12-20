@@ -1,3 +1,4 @@
+import { forEachEffectTrack } from './mutations/animated'
 import type { ServerResult } from '@modelcontextprotocol/sdk/types.js'
 import { pauseDbFromAmp } from '../../shared/pauseLevel'
 import type { ActorHandle } from './actor'
@@ -5,7 +6,7 @@ import type { Animated, Composition, Layer, MediaItem, Project } from './model'
 import { stitchIdOf } from './mutations/stitch'
 import { linkRecord, markerRecord, mediaRecord, transitionRecord } from './mcp-results'
 import { derivativeStates } from './derivative-jobs'
-import { referencingLayers } from './mutations/media'
+import { assetReferences, referencingLayers } from './mutations/media'
 import { eachLayer, rootComposition } from './model'
 import { serializeProject } from './serialize'
 
@@ -71,7 +72,7 @@ export function keyframedParams(layer: Layer): string[] {
     note('scale_x', t.scale_x); note('scale_y', t.scale_y); note('rotation_deg', t.rotation_deg); note('anchor_x', t.anchor_x); note('anchor_y', t.anchor_y)
   }
   note('opacity', p.opacity); note('color', p.color); note('gain_db', p.gain_db); note('pan', p.pan)
-  for (const e of layer.effects) for (const [k, track] of Object.entries(e.params)) note(`effects[${e.id}].params[${k}]`, track)
+  for (const e of layer.effects) forEachEffectTrack(e, (track, key) => note(`effects[${e.id}].${key}`, track))
   return out
 }
 
@@ -113,7 +114,10 @@ export function layerEnvelope(layer: Layer, c: Composition): Record<string, unkn
     enabled: layer.enabled, locked: layer.locked,
     link_id: c.links.find((g) => g.members.includes(layer.id))?.id ?? null,
     stitch_id: stitchIdOf(c, layer.id),
-    effects: layer.effects.map((e) => ({ effect_id: e.id, kind: e.kind })),
+    // `asset` and `mask` (schema 6) only when set, so the common envelope
+    // stays two keys per effect; the mask shows its shape only, its tracks
+    // are the layer read's (`project://layers/{id}`).
+    effects: layer.effects.map((e) => ({ effect_id: e.id, kind: e.kind, ...(e.asset ? { asset: { media_id: e.asset.media_id } } : {}), ...(e.mask ? { mask: { shape: e.mask.shape } } : {}) })),
     keyframed: keyframedParams(layer),
   }
 }
@@ -210,6 +214,8 @@ const MEDIA_SUBRESOURCES: Record<MediaItem['kind'], readonly string[]> = {
   Audio: ['waveform'],
   Image: ['thumbnail'],
   Subtitle: [],
+  Font: [],
+  Lut: [],
 }
 
 /** One pool item as `media://{id}` answers it: what it is, where it lies,
@@ -220,7 +226,7 @@ export function mediaCard(p: Project, id: string): Record<string, unknown> | nul
   const record = mediaRecord(p, id)
   if (!record) return null
   const item = p.media_pool[id]!
-  return { ...record, path_rel: item.path_rel, used_by: referencingLayers(p, id), derivatives: derivativeStates(item),
+  return { ...record, path_rel: item.path_rel, used_by: [...new Set([...referencingLayers(p, id), ...assetReferences(p, id).effects.map((r) => r.layer)])], derivatives: derivativeStates(item),
     resources: MEDIA_SUBRESOURCES[item.kind].map((r) => `${PREFIX_MEDIA}${id}/${r}`) }
 }
 

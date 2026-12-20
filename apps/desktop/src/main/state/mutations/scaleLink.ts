@@ -4,10 +4,11 @@ import { cloneExtrapolation, cloneKeyframeShape, extrapolationEq, keyframeShapeE
 import { CommandFailure } from '../errors'
 import { checkLayerEditable, locateLayer } from './helpers'
 
-/** The transform of a layer whose kind carries one, else null (Color/Audio). */
+/** The transform of a layer whose kind carries one, else null (Color, Audio,
+ *  Adjustment). */
 export function transformOf(layer: Layer): Transform | null {
   const p = layer.params
-  return p.kind === 'Color' || p.kind === 'Audio' ? null : p.transform
+  return p.kind === 'Color' || p.kind === 'Audio' || p.kind === 'Adjustment' ? null : p.transform
 }
 
 /** Structural twin test for the two scale tracks. Keyframe `id`s are per-track

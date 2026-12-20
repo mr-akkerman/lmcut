@@ -370,6 +370,152 @@ void main(){ float v = vUV.x < 0.5 ? 0.4 : 0.6; finalColor=vec4(v,v,v,1.0); }`;
             };
           });
 
+          // Single-pass shader ops (render/effects/filters/shaderOps): each
+          // kind's GLSL on a hue-and-tone image whose lower half is half
+          // transparent, compared pixel for pixel with the CPU reference applied
+          // to the image as read back, so the probe measures the shader alone.
+          // Film grain's integer hash is exact on both, so it is compared
+          // pixel for pixel like the rest.
+          const CO = require("./shaderOps.cjs");
+          const IW = 256, IH = 64;
+          const IMAGE_FRAG = `#version 300 es
+precision highp float; in vec2 vUV; out vec4 finalColor;
+void main(){ float x = vUV.x;
+vec3 hue = clamp(abs(fract(vec3(x) + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+vec3 c = mix(vec3(0.5), hue, fract(x * 3.0 + vUV.y)) * (0.15 + 0.8 * fract(x * 7.0 + vUV.y * 2.0));
+float a = vUV.y < 0.5 ? 1.0 : 0.5;
+finalColor = vec4(c * a, a); }`;
+          const imageRT = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+          renderer.render({
+            container: new Mesh({
+              geometry: new MeshGeometry({
+                positions: new Float32Array([0, 0, IW, 0, IW, IH, 0, IH]),
+                uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+                indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+              }),
+              shader: Shader.from({ gl: { vertex: VERT, fragment: IMAGE_FRAG }, resources: {} }),
+            }),
+            target: imageRT,
+          });
+          // RGBA/FLOAT is the read EXT_color_buffer_float guarantees on a float
+          // target; a driver that refuses it anyway is read as half floats, the
+          // format the target holds, rather than failing the gate on a read.
+          function readImage(rt) {
+            renderer.renderTarget.bind(rt, false);
+            // An error left by the render before it is the phase's to report,
+            // never taken for a refused read nor cleared.
+            const before = gl.getError();
+            if (before !== gl.NO_ERROR) throw new Error(`GL error ${before} before readImage`);
+            const buf = new Float32Array(IW * IH * 4);
+            gl.readPixels(0, 0, IW, IH, gl.RGBA, gl.FLOAT, buf);
+            if (gl.getError() === gl.NO_ERROR) return { width: IW, height: IH, data: Array.from(buf) };
+            const half = new Uint16Array(IW * IH * 4);
+            gl.readPixels(0, 0, IW, IH, gl.RGBA, gl.HALF_FLOAT, half);
+            return { width: IW, height: IH, data: Array.from(half, halfToFloat) };
+          }
+          const sourceImage = readImage(imageRT);
+          // A driver that refuses RGBA/FLOAT on a float target, faked: the read
+          // records an INVALID_OPERATION and writes nothing, as such a driver
+          // does. readImage must fall back to half floats and see the same image.
+          phase("readImage:halfFallback", () => {
+            const realRead = gl.readPixels.bind(gl), realError = gl.getError.bind(gl);
+            let refused = 0, pending = false;
+            gl.readPixels = (x, y, w, h, format, type, buf) => {
+              if (type === gl.FLOAT) { refused++; pending = true; return; }
+              realRead(x, y, w, h, format, type, buf);
+            };
+            gl.getError = () => { if (pending) { pending = false; return gl.INVALID_OPERATION; } return realError(); };
+            let viaHalf;
+            try { viaHalf = readImage(imageRT); } finally { gl.readPixels = realRead; gl.getError = realError; }
+            let maxDiff = 0;
+            for (let i = 0; i < viaHalf.data.length; i++) maxDiff = Math.max(maxDiff, Math.abs(viaHalf.data[i] - sourceImage.data[i]));
+            return { refused, maxDiff, length: viaHalf.data.length, sameLength: viaHalf.data.length === sourceImage.data.length, glError: gl.getError() };
+          });
+          function through(kind, params) {
+            const target = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+            const stage = new Container();
+            const sprite = new Sprite(imageRT);
+            sprite.filters = [new Filter({
+              glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.shaderOpFragGl(kind), name: `shader-op-gate-${kind}` }),
+              resources: { shaderOpUniforms: new UniformGroup(CO.uniformsFor(kind, params)) },
+            })];
+            stage.addChild(sprite);
+            renderer.render({ container: stage, target });
+            return readImage(target);
+          }
+          function compare(kind, params, got) {
+            let maxDiff = 0, moved = 0, worst = null, off = 0, gotSum = 0, wantSum = 0, gotSq = 0, wantSq = 0;
+            for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) {
+              const want = CO.reference.shaderOpReferenceAt(kind, params, sourceImage, x, y, CO.GATE_TIME);
+              const i = (y * IW + x) * 4;
+              let pxDiff = 0;
+              for (let c = 0; c < 4; c++) {
+                const d = Math.abs(got.data[i + c] - want[c]);
+                pxDiff = Math.max(pxDiff, d);
+                if (d > maxDiff) { maxDiff = d; worst = [x, y, c]; }
+                moved = Math.max(moved, Math.abs(want[c] - sourceImage.data[i + c]));
+              }
+              if (pxDiff > 0.02) off++;
+              gotSum += got.data[i]; wantSum += want[0]; gotSq += got.data[i] ** 2; wantSq += want[0] ** 2;
+            }
+            const n = IW * IH;
+            const sd = (sum, sq) => Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2));
+            return { maxDiff, moved, worst, offFraction: off / n, meanDiff: Math.abs(gotSum - wantSum) / n, sdGot: sd(gotSum, gotSq), sdWant: sd(wantSum, wantSq) };
+          }
+          for (const kind of CO.KINDS) {
+            phase(`shaderOp:${kind}`, () => {
+              const params = CO.gateParams(kind);
+              const result = compare(kind, params, through(kind, params));
+              const neutral = through(kind, CO.neutralParams(kind));
+              let identityMaxDiff = 0;
+              for (let i = 0; i < neutral.data.length; i++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(neutral.data[i] - sourceImage.data[i]));
+              return { ...result, identity: CO.sources.SHADER_OPS[kind].neutral !== null,
+                identityMaxDiff, glError: gl.getError() };
+            });
+          }
+
+          // Glow (render/effects/filters/BloomFilter): the bright pass, Pixi's
+          // blur and the composite, wired as the filter wires them. Strength 0
+          // passes the image through; a strength adds light (never removes it)
+          // and keeps the output premultiplied.
+          phase("bloom", () => {
+            const B = CO.bloom;
+            const run = (strength) => {
+              const target = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+              const brights = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+              const blurred = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+              const pass = (fragment, resources, input, output) => {
+                const stage = new Container();
+                const sprite = new Sprite(input);
+                sprite.filters = [new Filter({ glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment, name: `bloom-gate-${resources.bloomBrightUniforms ? "b" : "c"}` }), resources })];
+                stage.addChild(sprite);
+                renderer.render({ container: stage, target: output });
+              };
+              pass(B.BLOOM_BRIGHT_GL, { bloomBrightUniforms: new UniformGroup({ uThreshold: { value: 0.5, type: "f32" } }) }, imageRT, brights);
+              const blurStage = new Container();
+              const blurSprite = new Sprite(brights);
+              blurSprite.filters = [new BlurFilter({ strength: 8, quality: 4 })];
+              blurStage.addChild(blurSprite);
+              renderer.render({ container: blurStage, target: blurred });
+              pass(B.BLOOM_COMPOSITE_GL, {
+                bloomCompositeUniforms: new UniformGroup({ uStrength: { value: strength, type: "f32" }, uTint: { value: new Float32Array([1, 0.3, 0.1]), type: "vec3<f32>" } }),
+                uBloomTexture: blurred.source, uBloomSampler: blurred.source.style,
+              }, imageRT, target);
+              return readImage(target);
+            };
+            const zero = run(0), lit = run(150);
+            let identityMaxDiff = 0, darkened = 0, overAlpha = 0, gain = 0;
+            for (let i = 0; i < zero.data.length; i += 4) {
+              for (let c = 0; c < 4; c++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(zero.data[i + c] - sourceImage.data[i + c]));
+              for (let c = 0; c < 3; c++) {
+                darkened = Math.max(darkened, sourceImage.data[i + c] - lit.data[i + c]);
+                overAlpha = Math.max(overAlpha, lit.data[i + c] - lit.data[i + 3]);
+                gain += lit.data[i + c] - sourceImage.data[i + c];
+              }
+            }
+            return { identityMaxDiff, darkened, overAlpha, meanGain: gain / (IW * IH * 3), glError: gl.getError() };
+          });
+
           ipcRenderer.send("gate-result", out);
         } catch (err) {
           out.fatal = String((err && err.stack) || err);

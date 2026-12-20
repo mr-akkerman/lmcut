@@ -124,7 +124,15 @@ export interface ExportSettings {
   container: Container;
   /// Audio track settings. Persisted; null/missing back-fills to defaults.
   audio: AudioSettings;
+  /// Draw caption-role tracks into the picture. Off leaves the picture clean,
+  /// usually alongside `captionsFile` (docs/export.md § Captions).
+  burnCaptions: boolean;
+  /// Subtitle file written beside the published video, named after it.
+  captionsFile: CaptionsFileFormat;
 }
+
+export type CaptionsFileFormat = "none" | "srt" | "vtt";
+export const CAPTIONS_FILE_FORMATS: readonly CaptionsFileFormat[] = ["none", "srt", "vtt"];
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   includeVideo: true,
@@ -148,6 +156,8 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   bitDepth: 8,
   container: "mp4",
   audio: DEFAULT_AUDIO_SETTINGS,
+  burnCaptions: true,
+  captionsFile: "none",
 };
 
 /// Keyframe-interval presets offered in the dialog (seconds).
@@ -415,6 +425,10 @@ export function mergeSettings(
   if (!EXPORT_DECODE_ENGINES.includes(merged.decodeEngine)) {
     merged.decodeEngine = "auto";
   }
+  // The caption outputs, repaired the same way: a hand-edited value outside
+  // the schema must not refuse every export.
+  if (!CAPTIONS_FILE_FORMATS.includes(merged.captionsFile)) merged.captionsFile = "none";
+  if (typeof merged.burnCaptions !== "boolean") merged.burnCaptions = true;
   // Rate-control numbers: a non-positive or non-finite peak/buffer is not a
   // weaker constraint, it is an ffmpeg launch failure (`-maxrate 0`), so an
   // old or hand-edited blob snaps back to "unset" rather than reaching the

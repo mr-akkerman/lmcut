@@ -6,13 +6,18 @@ import type { CropRect } from '../../shared/crop'
 import { positionView, type PositionAnimation } from '../../shared/position'
 import { mediaPictureKey, parseMediaRef } from '../../shared/motifs/mediaProp'
 // apps/desktop/src/main/state/summary.ts
-import type { Animated, Composition, Effect, Link, Layer, LayerParams, Marker, MarkerAnchor, MediaItem, Outline, Project, Rational, Rgba, RoleMixSettings, Shadow, TextAlign, TextAnimPreset, Track, TransitionKind, Uuid, VAlign } from './model'
+import type { Animated, Composition, Effect, Karaoke, Link, Layer, LayerParams, Marker, MarkerAnchor, MediaItem, Outline, Project, Rational, Rgba, RoleMixSettings, Shadow, TextAlign, TextAnimPreset, Track, TransitionKind, Uuid, VAlign } from './model'
 import { videoDisplaySize } from './model'
+import { filterVersionKey, type FilterView } from '../../shared/filters/contract'
 import type { HistoryStatus } from './history'
 import type { MediaFiles } from './poolFiles'
-import { hasSourceWindow } from './mutations/helpers'
+import { hasSourceWindow, locateLayer } from './mutations/helpers'
 import { snapFrameRound } from './snap'
+import { karaokeWords, recordedWords, type KaraokeWord } from '../../shared/karaoke'
+import { CAPTION_TIMING_KEY, readCaptionTiming } from '../../shared/captionTiming'
+import { sourceSignature } from './mutations/textCorrection'
 import type { DecodeRoute } from '../../shared/decode-route'
+import { readFontMeta, type MediaFontMetadata } from '../../shared/pooledFont'
 
 // ── per-kind view structs — the layer-params projection the renderer reads
 //    (renderer/ipc/index.ts declares the same shapes; keep the two in step) ──
@@ -43,8 +48,18 @@ export interface TextView {
   /** Entrance and exit presets, played by the renderer from the layer's own
    *  start and end (`shared/textAnimation.ts`). */
   intro: TextAnimPreset | null; outro: TextAnimPreset | null
+  /** Word-by-word highlight, and its timed words when it is on (null when
+   *  off): the words come from the layer's metadata and length, which a
+   *  params view alone does not see (`withKaraokeWords`). */
+  karaoke: Karaoke | null; karaoke_words: KaraokeWord[] | null
+  /** The transcript's word timing while it is current (`freshTiming`), with
+   *  or without a highlight: where the search palette seeks a matched word.
+   *  Null for text nobody transcribed or that changed since. */
+  spoken_words: KaraokeWord[] | null
 }
 export interface ColorView { kind: 'Color'; color: Animated<Rgba>; width: number; height: number }
+/** An Adjustment layer (schema 6): its chain is its content. */
+export interface AdjustmentView { kind: 'Adjustment'; opacity: Animated<number> }
 export interface AudioView extends TimingFields {
   kind: 'Audio'; media_id: string; media_label: string; src_in_us: number; src_out_us: number
   gain_db: Animated<number>; pan: Animated<number>; fade_in_us: number; fade_out_us: number; mute: boolean; role: string
@@ -69,7 +84,7 @@ export interface CompositionRefView extends TimingFields {
   position?: PositionAnimation; path_progress?: Animated<number>; x: Animated<number>; y: Animated<number>; scale_x: Animated<number>; scale_y: Animated<number>; scale_linked: boolean; rotation_deg: Animated<number>; opacity: Animated<number>
   anchor_x: Animated<number>; anchor_y: Animated<number>
 }
-export type LayerParamsView = VideoClipView | ImageOverlayView | TextView | ColorView | AudioView | MotifView | CompositionRefView
+export type LayerParamsView = VideoClipView | ImageOverlayView | TextView | ColorView | AudioView | MotifView | CompositionRefView | AdjustmentView
 
 export function layerKind(params: LayerParams): string { return params.kind }
 
@@ -299,10 +314,12 @@ export function layerParamsView(params: LayerParams, pool: Record<Uuid, MediaIte
         shadow: params.shadow, outline: params.outline,
         box_w: params.box_w, box_h: params.box_h, valign: params.valign,
         line_height: params.line_height, letter_spacing: params.letter_spacing, graphic_role: params.graphic_role,
-        intro: params.intro, outro: params.outro }
+        intro: params.intro, outro: params.outro, karaoke: params.karaoke ?? null, karaoke_words: null, spoken_words: null }
     }
     case 'Color':
       return { kind: 'Color', color: params.color, width: params.width, height: params.height }
+    case 'Adjustment':
+      return { kind: 'Adjustment', opacity: params.opacity }
     case 'Audio':
       return { ...timingView(params), kind: 'Audio', media_id: params.media, media_label: mediaLabelFor(params.media, pool),
         src_in_us: params.src_in_us, src_out_us: params.src_out_us, gain_db: params.gain_db, pan: params.pan,
@@ -404,6 +421,9 @@ export interface MediaSummary {
   /// hasn't been probed yet. The waveform generator always downmixes to
   /// stereo for storage, so this is the only reliable mono/stereo signal.
   audio_channels: number | null
+  /** A `Font` item's faces, when its record is well formed; the renderer
+   *  registers the pooled file under this family. */
+  font?: MediaFontMetadata | null
 }
 export interface LayerSummary {
   id: string; label: string | null; t_start_us: number; t_end_us: number; kind: string; color_hint: string
@@ -423,6 +443,8 @@ export interface ProjectSummary {
   track_count: number; layer_count: number
   history: HistoryView
   media: MediaSummary[]; audio_roles: RoleMixView[]
+  /** The project's own filters (ADR 0174), without their sources. */
+  filters: Record<string, FilterView>
 }
 
 // The kebab wire form of TrackRole — what renderer/ipc/index.ts declares. The
@@ -476,6 +498,7 @@ export function buildProjectSummary(
     const shown = videoDisplaySize(m.metadata.video)
     return {
       id: m.id, label: mediaLabel(m), path: m.path_abs, kind: m.kind, duration_us: m.metadata.duration_us,
+      ...(m.kind === 'Font' ? { font: readFontMeta(m.metadata.font) } : {}),
       start_pts_us: m.metadata.start_pts_us ?? null,
       container_duration_us: m.metadata.container_duration_us ?? null,
       width: shown?.width ?? null, height: shown?.height ?? null, rotation: (video?.rotation as number | undefined) ?? 0,
@@ -520,7 +543,7 @@ export function buildProjectSummary(
         layers: t.layers.map((l: Layer): LayerSummary => ({
           id: l.id, label: l.label, t_start_us: l.t_start_us, t_end_us: l.t_end_us, kind: layerKind(l.params),
           color_hint: layerColorHint(l), enabled: l.enabled, locked: l.locked,
-          params: layerParamsView(l.params, p.media_pool, p.compositions), effects: l.effects,
+          params: withKaraokeWords(p, l, layerParamsView(l.params, p.media_pool, p.compositions)), effects: l.effects,
         })),
       })),
       markers,
@@ -543,9 +566,44 @@ export function buildProjectSummary(
     track_count, layer_count,
     history: { cursor: history.cursor, len: history.len, can_undo: history.can_undo, can_redo: history.can_redo },
     media, audio_roles,
+    filters: Object.fromEntries(Object.entries(p.filters ?? {}).map(([id, f]) => [id, { name: f.name, revision: f.revision, key: filterVersionKey(f.source_wgsl, f.params), params: f.params, category: f.category, summary: f.meta.summary }])),
   }
   if (history.lock_reason !== undefined) view.history.lock_reason = history.lock_reason
   return view
+}
+
+/** A Text view with karaoke on gets its timed words (`shared/karaoke.ts`). */
+function withKaraokeWords(p: Project, l: Layer, view: LayerParamsView): LayerParamsView {
+  if (view.kind !== 'Text') return view
+  const timing = freshTiming(p, l)
+  const durationUs = l.t_end_us - l.t_start_us
+  const spoken = timing === undefined || timing === null ? null : recordedWords(view.content, durationUs, timing)
+  return { ...view, spoken_words: spoken, karaoke_words: view.karaoke ? karaokeWords(view.content, durationUs, timing) : null }
+}
+
+/** The caption's word timing while the clip it was transcribed from still
+ *  plays the same source the same way; text correction applies the same rule.
+ *  Text and duration are `karaokeWords`' to check. docs/captions.md § Text correction. */
+export function freshTiming(p: Project, l: Layer): unknown {
+  const raw = l.metadata?.[CAPTION_TIMING_KEY]
+  const source = readCaptionTiming(raw)?.source
+  if (!source) return raw
+  return signatureOf(p, source.id) === source.signature ? raw : null
+}
+
+/** Source clips' signatures by layer id, once per project value: every
+ *  transcribed caption of a summary build asks, and a project is immutable. */
+const SIGNATURES = new WeakMap<Project, Map<string, string | null>>()
+function signatureOf(p: Project, layerId: string): string | null {
+  let byId = SIGNATURES.get(p)
+  if (!byId) SIGNATURES.set(p, byId = new Map())
+  let sig = byId.get(layerId)
+  if (sig === undefined) {
+    const clip = locateLayer(p, layerId)?.layer
+    sig = clip ? sourceSignature(clip) : null
+    byId.set(layerId, sig)
+  }
+  return sig
 }
 
 function timingView(p: TimingFields): TimingFields {

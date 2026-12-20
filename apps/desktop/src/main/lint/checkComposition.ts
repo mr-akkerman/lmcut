@@ -11,9 +11,10 @@
 // depend on them say so in their message and err toward silence: a finding
 // that is wrong costs the agent a round, a missed one costs nothing new.
 
+import { customFilterId } from '../../shared/filters/contract'
 import { createHash } from 'node:crypto'
 import { captionLimits, craftRule, ruleThreshold, type CraftSeverity } from '../../shared/craft'
-import type { Animated, Composition, CompositionRefParams, Layer, MotifParams, Project, Rgba, TextParams } from '../state/model'
+import type { Animated, Composition, CompositionRefParams, Layer, MediaItem, MotifParams, Project, Rgba, TextParams } from '../state/model'
 import { canonicalString } from '../state/canonical'
 import type { MotifLookup, TasteView } from '../taste/view'
 import { BUILTIN_GRAPHIC_ROLES } from '../../shared/graphicRole'
@@ -63,9 +64,11 @@ function union(spans: Array<[number, number]>): Array<[number, number]> {
 }
 const roleOf = (l: Layer): string | null => ((l.params as { graphic_role?: string | null }).graphic_role ?? null)
 
-/** Hashes the composition, every composition its Groups reach, and the taste
- *  revision: an edit inside a Group makes the audit stale too. */
-export function compositionRevision(project: Project, compositionId: string, taste: TasteView | null): string {
+/** Hashes the composition, every composition its Groups reach, the taste
+ *  revision and what fonts can be drawn (`fontRevision`, listFonts.ts): an
+ *  edit inside a Group, or a project font's file going missing, makes the
+ *  audit stale too. */
+export function compositionRevision(project: Project, compositionId: string, taste: TasteView | null, fonts = ''): string {
   const h = createHash('sha256')
   const seen = new Set<string>()
   const visit = (id: string) => {
@@ -76,6 +79,7 @@ export function compositionRevision(project: Project, compositionId: string, tas
     for (const t of c.tracks) for (const l of t.layers) if (l.params.kind === 'CompositionRef') visit(l.params.composition)
   }
   visit(compositionId)
+  h.update(fonts).update('\0')
   return h.update(taste?.revision ?? '').digest('hex')
 }
 
@@ -210,6 +214,18 @@ export interface CheckOptions {
    *  size for the bounds and its role, for what hides the captions. Without
    *  it neither is checked. */
   motif?: MotifLookup
+  /** Whether a `font.family` chain can be drawn (`fonts/listFonts.ts`
+   *  `fontAvailability`). Without it fonts are not checked. */
+  fontAvailable?: (family: string) => boolean
+  /** What `fontAvailable` answers from, hashed into the revision. */
+  fontRevision?: string
+  /** Whether a pool item's file is there; a `lut` effect whose table is gone
+   *  is `lut-unavailable`. Without it only a missing or wrong item is. */
+  filePresent?: (item: MediaItem) => boolean
+  /** Why a project filter does not compile, null when it does, undefined
+   *  when not known yet (ADR 0174). Without it only a missing filter is
+   *  `filter-invalid`. */
+  filterProblem?: (filterId: string) => string | null | undefined
 }
 
 export function checkComposition(project: Project, compositionId: string, taste: TasteView | null, range?: [number, number], opts: CheckOptions = {}): CheckResult {
@@ -240,6 +256,14 @@ export function checkComposition(project: Project, compositionId: string, taste:
   }
 
   const visited = new Set<string>()
+  // Families no source can draw, with the layers that name them: one finding
+  // per family, however many captions share it.
+  const unavailable = new Map<string, At[]>()
+  // LUT pool items no enabled `lut` effect can read, with the layers using them.
+  const lutsGone = new Map<string, At[]>()
+  // Project filters an enabled effect names that are missing or do not
+  // compile, with why and the layers using them.
+  const filtersBad = new Map<string, { why: string; xs: At[] }>()
   const walk = (c: Composition, cid: string, at: Place, window: [number, number] | null) => {
     if (visited.has(cid)) return
     visited.add(cid)
@@ -250,6 +274,23 @@ export function checkComposition(project: Project, compositionId: string, taste:
         // Inside a Group, only what its window shows.
         if (window && (l.t_end_us <= window[0] || l.t_start_us >= window[1])) continue
         const x: At = { l, at }
+        for (const e of l.effects ?? []) {
+          const fid = e.enabled ? customFilterId(e.kind) : null
+          if (fid !== null) {
+            const why = Object.hasOwn(project.filters, fid) ? opts.filterProblem?.(fid) ?? null : 'the project holds no such filter'
+            if (why !== null) {
+              const bad = filtersBad.get(fid) ?? { why, xs: [] }
+              if (!bad.xs.some((u) => u.l.id === l.id)) bad.xs.push(x)
+              filtersBad.set(fid, bad)
+            }
+          }
+          if (!e.enabled || e.kind !== 'lut' || !e.asset) continue
+          const item = project.media_pool[e.asset.media_id]
+          const users = lutsGone.get(e.asset.media_id) ?? []
+          if ((!item || item.kind !== 'Lut' || (opts.filePresent && !opts.filePresent(item))) && !users.some((u) => u.l.id === l.id)) lutsGone.set(e.asset.media_id, [...users, x])
+        }
+        if (l.params.kind === 'Adjustment' && !(l.effects ?? []).some((e) => e.enabled))
+          add('adjustment-empty', x, 'adjustment layer has no enabled effect, so it changes nothing', 'add_effect on it (or enable one), or delete the layer')
         const dur = (l.t_end_us - l.t_start_us) / 1e6
         const role = roleOf(l)
         if (role !== null && !known.has(role))
@@ -283,6 +324,7 @@ export function checkComposition(project: Project, compositionId: string, taste:
         }
         if (l.params.kind !== 'Text') continue
         const p = l.params
+        if (opts.fontAvailable && !opts.fontAvailable(p.font.family)) unavailable.set(p.font.family, [...(unavailable.get(p.font.family) ?? []), x])
         const local = textBox(p)
         const box = local && at.map ? boxOf([[local.left, local.top], [local.right, local.top], [local.right, local.bottom], [local.left, local.bottom]], at.map) : null
         if (box) {
@@ -325,6 +367,22 @@ export function checkComposition(project: Project, compositionId: string, taste:
   }
   walk(comp, compositionId, ROOT_PLACE, null)
 
+  for (const [id, xs] of lutsGone) {
+    const label = project.media_pool[id]?.label ?? project.media_pool[id]?.path_abs.split(/[\\/]/).pop() ?? id
+    add('lut-unavailable', xs, `LUT "${label}" cannot be read: its file is missing or the item is gone, so export refuses`,
+      'relink the LUT in the media pool (or import it again and update_effect the asset), or delete the lut effect')
+  }
+
+  for (const [id, bad] of filtersBad) {
+    const name = Object.hasOwn(project.filters, id) ? project.filters[id]!.name : id
+    add('filter-invalid', bad.xs, `filter "${name}" cannot be drawn: ${bad.why}, so export refuses`,
+      Object.hasOwn(project.filters, id) ? `fix its source with update_filter (preview_filter shows the errors), or delete its effect` : 'delete the effect, or create_filter again and point a new effect at it')
+  }
+
+  for (const [family, xs] of unavailable)
+    add('font-unavailable', xs, `font "${family}" is not a core, project, library or installed font, so ${xs.length === 1 ? 'this layer renders' : `these ${xs.length} layers render`} in the fallback font`,
+      'import its .ttf/.otf with import_media, or pick a family list_fonts lists')
+
   // Captions hidden by something opaque on a track above them.
   comp.tracks.forEach((ct, ci) => {
     if (ct.role !== 'Caption') return
@@ -354,7 +412,7 @@ export function checkComposition(project: Project, compositionId: string, taste:
   inRange.sort((a, b) => order[a.severity] - order[b.severity] || a.range[0] - b.range[0] || a.rule.localeCompare(b.rule))
   const counts = { hard: 0, warning: 0, review: 0 }
   for (const f of inRange) counts[f.severity]++
-  return { composition_id: compositionId, revision: compositionRevision(project, compositionId, taste), findings: inRange, counts }
+  return { composition_id: compositionId, revision: compositionRevision(project, compositionId, taste, opts.fontRevision), findings: inRange, counts }
 }
 
 /** Token-backed props a role's Motif departs from. Fonts are left out: what

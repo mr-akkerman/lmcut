@@ -24,8 +24,9 @@
 // The license text + manifest always land in resources/native-decode/
 // (extraResources) — the platform-uniform path this hook reads via
 // getResourcesDir().
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { assertLgplBanner } from './fetch-ffmpeg-lgpl.mjs'
 import { assertSidecarBanner } from './fetch-ffmpeg.mjs'
 
@@ -115,10 +116,26 @@ function checkSidecarGpl(context, resourcesDir) {
   )
 }
 
+/** Font library: every family's SIL Open Font License must travel with the
+ *  fonts (OFL §2). The fonts ride in the renderer bundle and the licenses in
+ *  extraResources, so a dropped entry would ship fonts without their texts. */
+export function checkFontLicenses(resourcesDir, sourceDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fonts', 'library', 'licenses')) {
+  const wanted = readdirSync(sourceDir).filter((f) => f.endsWith('.txt'))
+  const missing = wanted.filter((f) => !existsSync(join(resourcesDir, 'fonts', 'licenses', f)))
+  if (wanted.length === 0 || missing.length > 0) {
+    throw new Error(
+      `afterPack(licensing): font licenses not carried into resources/fonts/licenses/ ` +
+        `(${wanted.length === 0 ? 'no source licenses' : missing.join(', ')}) — extraResources regression.`,
+    )
+  }
+  console.log(`  • afterPack(licensing): ${wanted.length} font library licenses shipped.`)
+}
+
 export default function afterPack(context) {
   // extraResources land under <resources>/ on every OS; getResourcesDir handles
   // the per-OS layout (macOS nests it under <App>.app/Contents/Resources).
   const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
   checkNativeDecodeLgpl(context, resourcesDir)
   checkSidecarGpl(context, resourcesDir)
+  checkFontLicenses(resourcesDir)
 }

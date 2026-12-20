@@ -6,9 +6,8 @@ name: mutation
 # actually KILLS the mutants. Runs weekly and on manual dispatch only. A drop
 # below the break threshold (stryker.config.mjs `thresholds.break`) fails the
 # run, surfacing a real coverage regression.
+# By hand only, to keep Actions minutes down.
 on:
-  schedule:
-    - cron: '0 6 * * 1' # Mondays 06:00 UTC
   workflow_dispatch:
 
 # Read-only: this workflow builds + runs tests, never writes repo contents.

@@ -3,7 +3,7 @@ import {
   bitrateConstraintIssue, computeBitrate, exportOutputExtension,
   isAudioCodecContainerValid, isBitDepthValid, isCodecContainerValid,
   isIntermediateCodec, mergeSettings, resolveOutputDims,
-  type ExportSettings,
+  CAPTIONS_FILE_FORMATS, type ExportSettings,
 } from "./exportSettings";
 
 export class ExportValidationError extends Error {
@@ -42,6 +42,8 @@ const properties = {
   decodeEngine: enumSchema(["auto", "ffmpeg", "webcodecs"]),
   bitDepth: enumSchema([8, 10]), container: enumSchema(["mp4", "mov", "mkv"]),
   audio: { type: "object", additionalProperties: false, properties: audioProperties },
+  burnCaptions: { type: "boolean" },
+  captionsFile: enumSchema(CAPTIONS_FILE_FORMATS),
 };
 
 /** Partial overrides; defaults come from the project's persisted settings. */

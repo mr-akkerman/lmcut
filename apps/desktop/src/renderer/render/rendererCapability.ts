@@ -14,6 +14,7 @@
 // on a renderer that cannot draw them. The worker re-asks with the renderer it
 // actually got (`capabilityOf`), so a context lost between the probe and the
 // run refuses too instead of drawing the frame wrong.
+import { customFilterId } from "../../shared/filters/contract";
 import { isWebGLSupported, isWebGPUSupported } from "pixi.js";
 
 import { VISUAL_EFFECT_PARAMS } from "../../shared/effects/params";
@@ -110,7 +111,7 @@ export function drawNeeds(
   };
   const visit = (p: PlacedLayer) => {
     const { layer } = p;
-    if (effects && layer.effects.some((e) => e.enabled && Object.hasOwn(VISUAL_EFFECT_PARAMS, e.kind))) note("effects", layer.id);
+    if (effects && layer.effects.some((e) => e.enabled && (Object.hasOwn(VISUAL_EFFECT_PARAMS, e.kind) || customFilterId(e.kind) !== null))) note("effects", layer.id);
     if (layer.params.kind === "VideoClip" && layer.params.crop) note("crop", layer.id);
     const comp = summary.compositions[p.compositionId];
     for (const tr of comp?.transitions ?? []) {

@@ -1,4 +1,7 @@
-import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, unknownExportArguments } from "./exportTools";
+import { EXPORT_TOOL_DEFS, EXPORT_TOOLS, EXPORT_PRESET_TOOLS, EXPORT_STATUS_MAX_WAIT_S, exportRefusal, cannotDrawAs, unknownExportArguments } from "./exportTools";
+import { matchLook, MatchLookRefusal, type MatchLookArgs } from '../luts/matchLook'
+import { jpegOrientation, orientRgba, stillDimensions } from './stillHeader'
+import { analyzeLook, isNormRect, summarizeLooks, type LookStats, type NormRect, type RgbaImage } from '../../shared/look/analyze'
 import { describeFault } from "./faultText";
 import { beatSamples } from "./frameSamples";
 import { runExportPresetTool } from './exportPresetTools';
@@ -30,12 +33,16 @@ import {
 import type { CaptureArgs } from '../motif/captureQueue.js'
 import { MotifError } from '../../shared/motifs/errors.js'
 import type { MotifFramePriority } from '../../shared/motifs/frameTransport.js'
-import { APP_SCOPE_RESOURCES, HYBRID_TOOLS, routeMcpTool, servesWithoutProject } from './mutationTools.js'
+import { APP_SCOPE_RESOURCES, HYBRID_TOOLS, LIBRARY_TOOLS, routeMcpTool, servesWithoutProject } from './mutationTools.js'
+import { lutFileStem } from '../luts/createLut.js'
 import { canonicalizeProps, MotifPropError, type Manifest } from '../../shared/motifs/catalog.js'
 import { mediaPropProblem } from '../../shared/motifs/mediaProp.js'
 import { agentMotifRow, shapeMotifMcpResult } from './motifResult.js'
 import { composeMotifSheet } from './motifSheet.js'
 import { runHybrid } from '../state/hybrids.js'
+import { captureImportSession } from '../state/mediaImport.js'
+import { libraryListing, runLibraryTool, type LibraryToolHost } from './libraryTools.js'
+import { readPooledLutText } from '../luts/lutFile.js'
 import { CLIP_SLICE_TOOLS, HEARD_SLICE_TOOLS, resolveClipSliceArgs, resolveHeardSliceArgs, resolvePauseComputeArgs, TWO_SLICE_TOOLS, resolveTwoSliceArgs } from '../state/clip-slice-forward.js'
 import { resolvePauseSubject } from '../state/pauseSubject.js'
 import { sourceSignature } from '../state/mutations/textCorrection.js'
@@ -44,9 +51,16 @@ import { withDerivativeState } from '../state/derivative-jobs.js'
 import type { TsActorHost } from '../state/ts-actor-host.js'
 import type { MediaItem } from '../state/model.js'
 import type { ActorHandle, ChangeEvent } from '../state/actor.js'
+import type { Actor } from '../state/history.js'
 import { mergeMcpCatalog, mergeMcpResources } from './mcpCatalog.js'
 import { MCP_TOOL_DEFS, MCP_TOOLS, McpArgError, mcpDef, type McpErrorCode, type McpToolErrorJson, type ToolAnnotations } from '../state/mcp-commands.js'
 import { NO_PROJECT_OPEN_MESSAGE, noProjectOpenResult, toolErrorResult, thrownToToolError, UnknownToolError } from './toolResult.js'
+import { sharedFilterCompiler, type FilterCompileResult } from '../filters/compileFilter.js'
+import { FILTERS_MAX } from '../state/schema6Shapes.js'
+import { parseFilterParams, parseFilterSource } from '../filters/filterDefinition.js'
+import { filterParamDecls, filterStoredSpecs, filterVersionKey, type FilterParamDecl } from '../../shared/filters/contract.js'
+import type { FilterParamDef } from '../state/model.js'
+import { locateLayer } from '../state/mutations/helpers.js'
 import { toolRecord } from '../state/mcp-results.js'
 import { mcpActor } from '../state/mcp-actor.js'
 import { argProblemMessage } from './argCheck.js'
@@ -62,6 +76,7 @@ import { withLog, NO_MCP_LOG, type McpCommitWindow, type McpLogDeps, type McpRow
 import { TACK_TOOLS, isTacksUri, readTacksResource, readTacksView, runTackTool } from './tackTools.js'
 import { briefChangesId, isBriefsUri, parseBriefsQuery, readBriefChangesResource, readBriefsResource, readBriefsView, runUpdateBrief } from './briefTools.js'
 import { runResolvePointer } from './pointerTools.js'
+import { runSearchMoments } from './momentTools.js'
 import { heldForAudit } from '../lint/audits.js'
 import { ComputeCancelledError, type ComputeCaller } from '../compute/jobs.js'
 import { clipJobSpec } from '../compute/clipJob.js'
@@ -430,7 +445,7 @@ export async function handleCallTool(
     return await dispatchTool(backend, getTsHost, route, name, args, getSpeech, getVlm, peaksPathFor, client, compute, captureMotifPng)
   } catch (e) {
     if (e instanceof ComputeCancelledError) return cancelledToolResult(e)
-    if (e instanceof ExportValidationError || e instanceof ExportJobError) return toolErrorResult(exportRefusal(e))
+    if (e instanceof ExportValidationError || e instanceof ExportJobError) return toolErrorResult(exportRefusal(cannotDrawAs(e, name)))
     if (e instanceof UnknownToolError) throw e
     // The motif store's failures are the caller's — an unknown draft, an id
     // already installed — so a plain message there is `invalid_params`. A
@@ -479,6 +494,8 @@ async function dispatchTool(
     const jobs = tsHost?.exportJobs;
     if (!jobs) throw new ExportJobError('export_unavailable', 'Export jobs are unavailable');
     if (name === 'render_frames') return await renderFrames(backend, getTsHost, tsHost!, jobs, args);
+    if (name === 'preview_filter') return await previewFilter(backend, getTsHost, tsHost!, jobs, args);
+    if (name === 'analyze_look') { const record = await analyzeLookTool(backend, getTsHost, tsHost!, jobs, args); return { content: [{ type: 'text', text: JSON.stringify(record) }], structuredContent: record } as ServerResult; }
     for (const field of ['job_id','filename']) if (args[field] !== undefined && (typeof args[field] !== 'string' || !args[field])) throw new ExportJobError('invalid_params',`${field} must be a nonempty string`);
     if (['cancel_export','retry_export'].includes(name) && typeof args.job_id !== 'string') throw new ExportJobError('invalid_params','job_id is required');
     const result = name === 'get_export_options' ? await jobs.options(args.preset_id) as Record<string,unknown>
@@ -504,7 +521,7 @@ async function dispatchTool(
     // attended mode (spec H1-D6, Q10).
     if (name === 'start_export' && tsHost?.audits) {
       const snap = tsHost.actor.snapshot(), taste = tsHost.taste?.() ?? null
-      if (tsHost.audits.summary(snap, snap.root_id, taste).state !== 'fresh') tsHost.audits.run(snap, snap.root_id, taste)
+      if (tsHost.audits.summary(snap, snap.root_id, taste).state !== 'fresh') { await tsHost.audits.prepare(snap); tsHost.audits.run(snap, snap.root_id, taste) }
       ;(record as Record<string, unknown>).audit = tsHost.audits.summary(snap, snap.root_id, taste)
     }
     const answer = exportRecordForAgent(record as Record<string, unknown>)
@@ -547,6 +564,7 @@ async function dispatchTool(
         if (active !== null && tsHost.audits && tsHost.agent.currentCall()?.connection_id === active.connection_id) {
           const snap = tsHost.actor.snapshot(), taste = tsHost.taste?.() ?? null
           if (tsHost.audits.summary(snap, snap.root_id, taste).state !== 'fresh') {
+            await tsHost.audits.prepare(snap)
             const check = tsHost.audits.run(snap, snap.root_id, taste)
             if (check.counts.hard + check.counts.warning > 0) return toolRecord(heldForAudit(check)) as ServerResult
           }
@@ -592,12 +610,22 @@ async function dispatchTool(
       readDescription: (mediaId) => readMediaDescription(backend, getTsHost, mediaId, getVlm),
     }, args)
   }
+  // Moment search reads the cached descriptions beside the project text, so
+  // the host answers it; a bare actor searches the text alone.
+  if (tsHost && name === 'search_moments') {
+    // One view of the describe settings for the whole search: reading the keys
+    // once, and no answer mixing two views if a setting changes mid-search.
+    let view: ReturnType<VlmProvider> | undefined
+    const fixed: VlmProvider = () => (view ??= getVlm())
+    return runSearchMoments(tsHost.actor.snapshot(), (mediaId, purpose) => readMediaDescription(backend, getTsHost, mediaId, fixed, purpose), args)
+  }
   if (tsHost?.audits && name === 'check_composition') {
     try {
       const p = mcpDef('check_composition').parseDedicated!(args)
       const snap = tsHost.actor.snapshot()
       const compositionId = (p.composition_id as string | null) ?? snap.root_id
       if (!snap.compositions[compositionId]) return toolErrorResult({ code: 'invalid_params', message: `no composition ${compositionId} — project://compositions lists them` })
+      await tsHost.audits.prepare(snap)
       return toolRecord(tsHost.audits.run(snap, compositionId, tsHost.taste?.() ?? null, (p.range as [number, number] | null) ?? undefined) as unknown as Record<string, unknown>) as ServerResult
     } catch (e) {
       if (e instanceof McpArgError) return toolErrorResult(e.toJson())
@@ -631,7 +659,7 @@ async function dispatchTool(
     // The effects vocabulary is a catalog, not project state, so it is answered
     // here — the same record `effects://catalog` serves.
     if (name === 'read_project' && args.view === 'effects') {
-      return toolRecord(effectsCatalogView()) as unknown as ServerResult
+      return toolRecord(effectsCatalogView(noProjectOpen(tsHost) ? undefined : tsHost.actor.snapshot().filters)) as unknown as ServerResult
     }
     // The two picture views for a client without resources: served by the same
     // Rust reader `media://{id}/thumbnail` and `media://{id}/frame/{src_us}` use,
@@ -665,6 +693,12 @@ async function dispatchTool(
       }
       return r.result as unknown as ServerResult
     }
+    // The app filter library (ADR 0177): a folder beside the app; only the
+    // writes into it or into the project wait out an export.
+    if (LIBRARY_TOOLS.has(name)) {
+      if (name === 'save_to_library' || name === 'use_from_library') tsHost.exportJobs?.assertWritable()
+      return runLibraryTool(name, args, libraryHost(tsHost, mcpActor(client)))
+    }
     if (route === 'hybrid') {
       tsHost.exportJobs?.assertWritable()
       const refused = await refuseBadArgs(backend, name, args)
@@ -684,6 +718,73 @@ async function dispatchTool(
         const media: Array<Record<string, unknown>> = []
         for (const p of paths) media.push(importRecord(await tsHost.mediaImporter.ensureImported(p, { by }), tsHost.actor.snapshot()))
         return toolRecord({ media }) as unknown as ServerResult
+      }
+      // A LUT from text (ADR 0175): checked by parseDedicated above, staged
+      // under a safe name, then imported like any file.
+      if (name === 'create_lut') {
+        const a = mcpDef(name).parseDedicated!(args) as { cube_text: string; name: string }
+        const outcome = await tsHost.mediaImporter.importGenerated(`${a.name}.cube`, a.cube_text, { by })
+        return toolRecord(importRecord(outcome, tsHost.actor.snapshot())) as unknown as ServerResult
+      }
+      // A project filter (ADR 0174): its source compiles before the actor
+      // writes it, so a filter that does not compile is never stored by MCP.
+      if (name === 'create_filter' || name === 'update_filter') {
+        const a = mcpDef(name).parseDedicated!(args) as { filter_id?: string; source_wgsl?: string; params?: Record<string, FilterParamDef> }
+        // The project's filter cap, before the compile is spent (the actor
+        // checks it again on write).
+        if (name === 'create_filter' && Object.keys(tsHost.actor.snapshot().filters).length >= FILTERS_MAX) throw new McpArgError(`a project holds at most ${FILTERS_MAX} filters — delete_filter one it no longer uses`, 'source_wgsl')
+        if (a.source_wgsl !== undefined || a.params !== undefined) {
+          const filters = tsHost.actor.snapshot().filters
+          const stored = a.filter_id !== undefined && Object.hasOwn(filters, a.filter_id) ? filters[a.filter_id] : undefined
+          if (a.filter_id !== undefined && !stored) throw new McpArgError(`unknown filter '${a.filter_id}' — effects://catalog lists the project's filters`, 'filter_id')
+          // What the compile is checked against: this project, and for an
+          // update the stored half of the pair. A write after the compile
+          // lands only if both are still as they were.
+          const stillCurrent = captureImportSession(tsHost.hybridDeps)
+          const version = stored ? filterVersionKey(stored.source_wgsl, stored.params) : null
+          const refused = await filterCompileRefusal(a.source_wgsl ?? stored!.source_wgsl, a.params ?? stored!.params)
+          if (refused) return refused
+          const changed = () => new ExportJobError('project_changed', `${name}: the project was closed or replaced while the source compiled; nothing was written`)
+          try { stillCurrent() } catch { throw changed() }
+          if (tsHost.openedProject?.() === null || tsHost.projectOperationPending?.()) throw changed()
+          tsHost.exportJobs?.assertWritable()
+          if (a.filter_id !== undefined) {
+            const now = tsHost.actor.snapshot().filters
+            const cur = Object.hasOwn(now, a.filter_id) ? now[a.filter_id]! : null
+            if (!cur || filterVersionKey(cur.source_wgsl, cur.params) !== version) throw new McpArgError(`filter '${a.filter_id}' changed while this revision compiled — read effects://catalog and send it again`, 'filter_id')
+          }
+        }
+        const r = tsHost.actor.mcpCall(name, JSON.stringify(args), client)
+        if (!r.ok) return toolErrorResult(historyLockedRefusal(r.error, tsHost))
+        return r.result as unknown as ServerResult
+      }
+      // A colour transfer from a reference, baked to a LUT and applied
+      // (ADR 0175): pictures through the export-path renderer.
+      if (name === 'match_look') {
+        const jobs = tsHost.exportJobs
+        if (!jobs) throw new ExportJobError('export_unavailable', 'Frame rendering is unavailable')
+        const a = mcpDef(name).parseDedicated!(args) as unknown as MatchLookArgs
+        // The project this call began on: a write after the pictures lands
+        // only if it is still the open one and no export has started since.
+        const stillCurrent = captureImportSession(tsHost.hybridDeps)
+        let record
+        try { record = await matchLook(a, {
+          snapshot: () => tsHost.actor.snapshot(),
+          sourceImage: (media, src) => sourceFrameImage(backend, getTsHost, tsHost, media, src, decodeJpeg, 'match_look'),
+          timelineImages: async (times, width, off) => {
+            const r = await jobs.renderStills({ times_us: times, width, sheet: false, ...(off ? { disabled_effect_ids: off } : {}) })
+            return Promise.all(r.frames.map(async (f) => ({ t_us: f.t_us, image: await decodeJpeg(f.jpeg!) })))
+          },
+          assertCurrent: () => {
+            const changed = () => new ExportJobError('project_changed', 'match_look: the project was closed or replaced while its frames rendered; nothing more was written')
+            try { stillCurrent() } catch { throw changed() }
+            if (tsHost.openedProject?.() === null || tsHost.projectOperationPending?.()) throw changed()
+            jobs.assertWritable()
+          },
+          importGenerated: (file, text) => tsHost.mediaImporter.importGenerated(file, text, { by }),
+          mcpCall: (tool, json) => tsHost.actor.mcpCall(tool, json, client),
+        }) } catch (e) { if (e instanceof MatchLookRefusal) return toolErrorResult(e.json); throw e }
+        return toolRecord(record) as unknown as ServerResult
       }
       // Native-compute → TS-write.
       const hybridActor = tsHost.hybridDeps.actor
@@ -889,7 +990,12 @@ export async function handleReadResource(
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(tsHost.taste(), null, 2) }] } as unknown as ServerResult
     }
     if (uri === 'effects://catalog') {
-      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(effectsCatalogView(), null, 2) }] } as unknown as ServerResult
+      // With a project open, its own filters are kinds too (ADR 0174).
+      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(effectsCatalogView(noProjectOpen(tsHost) ? undefined : tsHost.actor.snapshot().filters), null, 2) }] } as unknown as ServerResult
+    }
+    if (uri === 'filters://library') {
+      const listing = tsHost.filterLibrary ? await libraryListing(tsHost.filterLibrary) : { entries: [] }
+      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(listing, null, 2) }] } as unknown as ServerResult
     }
     if (uri === 'motifs://current') {
       const raw = tsHost.motifTool('list_motifs', {}) as Array<Record<string, unknown>>
@@ -981,18 +1087,9 @@ function openCommitWindow(actor: ActorHandle): McpCommitWindow {
  *  `t_us` is truncated because the resource path parses an integer; a
  *  fractional microsecond would be refused as a malformed URI rather than
  *  rounded. */
-/** `render_frames`: export-path stills of the root, at given times or sampled
- *  over beats' spans (`frameSamples.ts`), as images plus what each shows. */
-async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']>, args: Record<string, unknown>): Promise<ServerResult> {
-  const times = args.t_us, ids = args.layer_ids
-  if ((times === undefined) === (ids === undefined)) throw new ExportJobError('invalid_params', 'Pass exactly one of t_us or layer_ids')
-  const width = args.width === undefined ? 640 : args.width
-  if (!Number.isInteger(width) || (width as number) < 160 || (width as number) > 1920) throw new ExportJobError('invalid_params', 'width must be an integer from 160 to 1920')
-  const sheet = args.sheet === undefined ? true : args.sheet
-  if (typeof sheet !== 'boolean') throw new ExportJobError('invalid_params', 'sheet must be a boolean')
-  const without = args.without
-  if (without !== undefined && (!Array.isArray(without) || without.length !== 1 || without[0] !== 'effects')) throw new ExportJobError('invalid_params', 'without must be ["effects"]: effects are the one thing render_frames can skip')
-  let samples: Array<{ t_us: number; layer_id?: string; why?: string }>
+/** Where `render_frames` and `analyze_look` look on the timeline: given
+ *  times, or beats sampled over their spans (`frameSamples.ts`). */
+async function timelineSamples(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, times: unknown, ids: unknown, maxTimes: number): Promise<Array<{ t_us: number; layer_id?: string; why?: string }>> {
   if (ids !== undefined) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 12 || ids.some((x) => typeof x !== 'string' || !x)) throw new ExportJobError('invalid_params', 'layer_ids must be 1 to 12 layer ids')
     const snap = tsHost.actor.snapshot()
@@ -1004,21 +1101,432 @@ async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | nul
       const text = (res as { contents?: Array<{ text?: string }> } | null)?.contents?.[0]?.text
       try { shots.set(m, text ? (JSON.parse(text) as { shots?: Array<{ src_start_us: number }> }).shots?.map((s) => s.src_start_us) ?? null : null) } catch { shots.set(m, null) }
     }
+    let samples: Array<{ t_us: number; layer_id?: string; why?: string }>
     try { samples = beatSamples(snap, ids as string[], (m) => shots.get(m) ?? null) } catch (e) { throw new ExportJobError('invalid_params', (e as Error).message) }
-  } else {
-    if (!Array.isArray(times) || !times.length || times.length > 24 || times.some((t) => !Number.isInteger(t) || (t as number) < 0)) throw new ExportJobError('invalid_params', 't_us must be 1 to 24 non-negative integers')
-    samples = (times as number[]).map((t_us) => ({ t_us }))
+    return samples.slice(0, maxTimes)
   }
-  const r = await jobs.renderStills({ times_us: samples.map((s) => s.t_us), width: width as number, sheet, ...(without ? { without: ['effects'] as ['effects'] } : {}) })
+  if (!Array.isArray(times) || !times.length || times.length > maxTimes || times.some((t) => !Number.isInteger(t) || (t as number) < 0)) throw new ExportJobError('invalid_params', `t_us must be 1 to ${maxTimes} non-negative integers`)
+  return (times as number[]).map((t_us) => ({ t_us }))
+}
+
+function parseWithout(without: unknown, tool: string): ['effects'] | undefined {
+  if (without !== undefined && (!Array.isArray(without) || without.length !== 1 || without[0] !== 'effects')) throw new ExportJobError('invalid_params', `without must be ["effects"]: effects are the one thing ${tool} can skip`)
+  return without === undefined ? undefined : ['effects']
+}
+
+function parseRect(rect: unknown): NormRect | undefined {
+  if (rect === undefined) return undefined
+  if (rect !== null && typeof rect === 'object' && Object.keys(rect).some((k) => !['x', 'y', 'w', 'h'].includes(k))) throw new ExportJobError('invalid_params', 'rect takes only x, y, w and h')
+  if (!isNormRect(rect)) throw new ExportJobError('invalid_params', 'rect must be { x, y, w, h } in 0..1 with w, h > 0, inside the frame (x + w <= 1, y + h <= 1)')
+  const { x, y, w, h } = rect
+  return { x, y, w, h }
+}
+
+/** `render_frames { compare }`: the effect ids the "before" side switches
+ *  off: every enabled effect on the layer, or the listed ones (which must be
+ *  the layer's own). */
+function compareEffectIds(tsHost: TsActorHost, compare: unknown): { layer_id: string; effect_ids: string[] } {
+  const c = compare as { layer_id?: unknown; without?: unknown } | null
+  if (!c || typeof c !== 'object' || typeof c.layer_id !== 'string' || !c.layer_id || Object.keys(c).some((k) => k !== 'layer_id' && k !== 'without')) throw new ExportJobError('invalid_params', 'compare must be { layer_id, without: "effects" | [effect ids] }')
+  const snap = tsHost.actor.snapshot()
+  const layer = Object.values(snap.compositions).flatMap((comp) => comp.tracks.flatMap((t) => t.layers)).find((l) => l.id === c.layer_id)
+  if (!layer) throw new ExportJobError('invalid_params', `compare.layer_id ${c.layer_id} is not a layer of this project; read project://tracks for ids`)
+  if (c.without === 'effects') {
+    const ids = layer.effects.filter((e) => e.enabled).map((e) => e.id)
+    if (!ids.length) throw new ExportJobError('invalid_params', `layer ${layer.id} has no enabled effects to compare`)
+    return { layer_id: layer.id, effect_ids: ids }
+  }
+  if (!Array.isArray(c.without) || !c.without.length || c.without.some((x) => typeof x !== 'string')) throw new ExportJobError('invalid_params', 'compare.without must be "effects" or a nonempty list of effect ids')
+  const own = new Set(layer.effects.map((e) => e.id))
+  const foreign = (c.without as string[]).filter((id) => !own.has(id))
+  if (foreign.length) throw new ExportJobError('invalid_params', `compare.without names effects that are not on layer ${layer.id}: ${foreign.join(', ')}`)
+  return { layer_id: layer.id, effect_ids: [...new Set(c.without as string[])] }
+}
+
+/** What the library tools need of the host (`libraryTools.ts`). */
+function libraryHost(tsHost: TsActorHost, by: Actor): LibraryToolHost {
+  return {
+    library: tsHost.filterLibrary ?? null,
+    snapshot: () => (noProjectOpen(tsHost) ? null : tsHost.actor.snapshot()),
+    compile: (source, params) => filterCompileRefusal(source, params),
+    lutText: (id) => readPooledLutText(tsHost.actor.snapshot(), id, (item) => tsHost.poolFiles.settle(item)),
+    importLut: async (file, text) => (await tsHost.mediaImporter.importGenerated(`${lutFileStem(file.replace(/\.cube$/i, ''))}.cube`, text, { by })).mediaId,
+    stillCurrent: () => {
+      const session = captureImportSession(tsHost.hybridDeps)
+      return () => {
+        const changed = () => new ExportJobError('project_changed', 'the project was closed or replaced while the library call ran; nothing more was written')
+        try { session() } catch { throw changed() }
+        if (tsHost.openedProject?.() === null || tsHost.projectOperationPending?.()) throw changed()
+        tsHost.exportJobs?.assertWritable()
+      }
+    },
+    importEntry: (entry, luts) => tsHost.actor.importLibraryEntry(entry, luts, by),
+    refusal: (e) => historyLockedRefusal(e, tsHost),
+  }
+}
+
+/** The tools the Filters panel runs (`filters_ui`): the look and library
+ *  tools and `add_effect` (a LUT with its table in one step), recorded as the
+ *  user, and a filter's source for the read-only view. */
+const FILTERS_UI_TOOLS = new Set(['add_effect', 'list_looks', 'save_look', 'apply_look', 'delete_look', 'list_library', 'save_to_library', 'use_from_library', 'delete_from_library', 'filter_source', 'library_thumbnail'])
+const FILTERS_UI_WRITES = new Set(['add_effect', 'save_look', 'apply_look', 'delete_look', 'use_from_library'])
+
+/** The Filters panel's `filters_ui { tool, args }`: the tool's record, or a
+ *  throw whose message is the refusal's own sentence. */
+export async function runFiltersUiTool(tsHost: TsActorHost, input: { tool?: unknown; args?: unknown }): Promise<unknown> {
+  const tool = typeof input.tool === 'string' ? input.tool : ''
+  if (!FILTERS_UI_TOOLS.has(tool)) throw new Error(`filters_ui: unknown tool '${tool}'`)
+  let args = (typeof input.args === 'object' && input.args !== null && !Array.isArray(input.args) ? input.args : {}) as Record<string, unknown>
+  const libraryOnly = tool === 'list_library' || tool === 'delete_from_library' || tool === 'library_thumbnail'
+  if (!libraryOnly && noProjectOpen(tsHost)) throw new Error(NO_PROJECT_OPEN_MESSAGE)
+  // A project being opened, switched or closed still answers openedProject()
+  // with the old one: a write now would land in the project on its way out.
+  if (!libraryOnly && tsHost.projectOperationPending?.()) throw new Error('Project is changing; retry after it finishes')
+  if (FILTERS_UI_WRITES.has(tool) || tool === 'save_to_library') tsHost.exportJobs?.assertWritable()
+  if (tool === 'filter_source') {
+    const id = typeof args.filter_id === 'string' ? args.filter_id : ''
+    const f = Object.hasOwn(tsHost.actor.snapshot().filters, id) ? tsHost.actor.snapshot().filters[id]! : null
+    if (!f) throw new Error(`unknown filter '${id}'`)
+    return { filter_id: id, name: f.name, source_wgsl: f.source_wgsl }
+  }
+  if (tool === 'library_thumbnail') {
+    const jpeg = tsHost.filterLibrary ? await tsHost.filterLibrary.readThumbnail(typeof args.entry_id === 'string' ? args.entry_id : '').catch(() => null) : null
+    // The library folder is untrusted: a small file can declare a frame that
+    // decodes to gigabytes, so only a thumbnail-sized header is shown.
+    return { data_url: jpeg && thumbnailSized(jpeg) ? `data:image/jpeg;base64,${jpeg.toString('base64')}` : null }
+  }
+  // The panel's own `thumbnail_at`, not a tool argument: where the entry's
+  // thumbnail is drawn once it is saved.
+  const thumbAt = tool === 'save_to_library' ? args.thumbnail_at : undefined
+  if (tool === 'save_to_library') { const { thumbnail_at: _at, ...rest } = args; args = rest }
+  const user: Actor = { kind: 'User' }
+  // Taken before the save awaits, so a thumbnail never draws a project opened
+  // meanwhile into this entry.
+  const stillCurrent = thumbAt !== undefined ? libraryHost(tsHost, user).stillCurrent() : null
+  // The filter as saved: a thumbnail drawn after an edit to it would not show
+  // the entry.
+  const savedFilter = thumbAt !== undefined && typeof args.filter_id === 'string' && Object.hasOwn(tsHost.actor.snapshot().filters, args.filter_id) ? tsHost.actor.snapshot().filters[args.filter_id]! : null
+  const out = LIBRARY_TOOLS.has(tool)
+    ? await runLibraryTool(tool, args, libraryHost(tsHost, user))
+    : (() => { const r = tsHost.actor.mcpCallAsUser(tool, JSON.stringify(args)); return r.ok ? r.result : toolErrorResult(r.error) })()
+  const res = out as { isError?: boolean; structuredContent?: unknown; content?: Array<{ type: string; text?: string }> }
+  if (res.isError) throw new Error(res.content?.find((c) => c.type === 'text')?.text ?? `${tool} was refused`)
+  const record = res.structuredContent as { entry_id?: unknown; thumbnail?: boolean } | undefined
+  if (thumbAt !== undefined && record && typeof record.entry_id === 'string') {
+    const filterId = typeof args.filter_id === 'string' ? args.filter_id : null
+    if (await writeLibraryThumbnail(tsHost, record.entry_id, thumbAt, filterId, savedFilter, stillCurrent!)) record.thumbnail = true
+  }
+  return res.structuredContent ?? null
+}
+
+const LIBRARY_THUMB_WIDTH = 320
+
+/** A JPEG whose header declares a frame no larger than a thumbnail needs. */
+function thumbnailSized(jpeg: Uint8Array): boolean {
+  const d = stillDimensions(jpeg)
+  return d !== null && d.width > 0 && d.height > 0 && d.width <= 1920 && d.height <= 1920
+}
+
+/** A library entry's `thumb.jpg` (ADR 0177): the frame at `at.t_us` as export
+ *  draws it. With a filter and a visual `at.layer_id`, the filter is drawn on
+ *  that layer the way `preview_filter` draws a draft, so the thumbnail shows
+ *  what it does even where the clip does not use it yet. A thumbnail is extra:
+ *  any failure leaves the entry without one and answers false. */
+async function writeLibraryThumbnail(tsHost: TsActorHost, entryId: string, at: unknown, filterId: string | null, saved: { source_wgsl: string; params: unknown } | null, stillCurrent: () => void): Promise<boolean> {
+  const jobs = tsHost.exportJobs
+  const library = tsHost.filterLibrary
+  if (!jobs || !library || typeof at !== 'object' || at === null) return false
+  const { t_us: t, layer_id: layerId } = at as { t_us?: unknown; layer_id?: unknown }
+  if (typeof t !== 'number' || !Number.isFinite(t) || t < 0) return false
+  try {
+    stillCurrent()
+    const snap = tsHost.actor.snapshot()
+    let draft: import('../../renderer/render/exportFilters').DraftFilter | undefined
+    const f = filterId !== null && Object.hasOwn(snap.filters, filterId) ? snap.filters[filterId]! : null
+    // The filter changed or went while the entry was written: no thumbnail.
+    if (filterId !== null && (!f || !saved || f.source_wgsl !== saved.source_wgsl || JSON.stringify(f.params) !== JSON.stringify(saved.params))) return false
+    const hit = f && typeof layerId === 'string' ? locateLayer(snap, layerId) : null
+    if (f && hit && hit.layer.params.kind !== 'Audio') {
+      const compiled = await sharedFilterCompiler().compile(f.source_wgsl, filterParamDecls(f.params))
+      if (!compiled.ok) return false
+      const own = hit.layer.effects.filter((e) => e.kind === `custom.${filterId}`)
+      draft = {
+        filter_id: filterId!, name: f.name, params: f.params,
+        compiled: { key: filterVersionKey(f.source_wgsl, f.params), wgsl: compiled.wgsl, glsl: compiled.glsl },
+        layer_id: hit.layer.id, effect_id: (own.find((e) => e.enabled) ?? own[0])?.id ?? DRAFT_EFFECT_ID,
+      }
+    }
+    stillCurrent()
+    const r = await jobs.renderStills({ times_us: [t], width: LIBRARY_THUMB_WIDTH, sheet: false, ...(draft ? { draft_filter: draft } : {}) })
+    const jpeg = r.frames[0]?.jpeg
+    if (!jpeg || !thumbnailSized(jpeg)) return false
+    stillCurrent()
+    await library.writeThumbnail(entryId, jpeg)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The refusal for a filter source that does not compile, with each error's
+ *  line and column; null when it compiles. */
+async function filterCompileRefusal(source: string, params: Record<string, { kind: FilterParamDecl['kind'] }>): Promise<ServerResult | null> {
+  const r = await sharedFilterCompiler().compile(source, filterParamDecls(params))
+  return r.ok ? null : compileRefusal(r)
+}
+
+/** The tool error for a compile that failed. */
+function compileRefusal(r: Extract<FilterCompileResult, { ok: false }>): ServerResult {
+  const where = (e: { line: number; column: number }) => (e.line > 0 ? `line ${e.line}:${e.column}: ` : '')
+  const message = `source_wgsl does not compile: ${r.errors.slice(0, 5).map((e) => where(e) + e.message).join('; ')}${r.retry ? ' (the compiler was busy: try again)' : ''}`
+  return toolErrorResult({ code: 'invalid_params', message, data: { error: r.retry ? 'FilterCompilerBusy' : 'FilterCompileError', errors: r.errors } })
+}
+
+/** The draft's own effect id when it is appended to a layer: fixed, so its
+ *  noise seed is the same on every try. */
+const DRAFT_EFFECT_ID = 'preview-filter-draft'
+const DRAFT_FILTER_ID = 'preview-filter-draft'
+
+/** `preview_filter`: a draft filter drawn on a layer through the export-path
+ *  stills, nothing written (ADR 0174). */
+async function previewFilter(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']>, args: Record<string, unknown>): Promise<ServerResult> {
+  let source: string, params: Record<string, FilterParamDef>
+  try {
+    source = parseFilterSource(args.source_wgsl)
+    params = parseFilterParams(args.params)
+  } catch (e) {
+    if (e instanceof McpArgError) throw new ExportJobError('invalid_params', e.message)
+    throw e
+  }
+  const snap = tsHost.actor.snapshot()
+  if (typeof args.layer_id !== 'string') throw new ExportJobError('invalid_params', 'layer_id must be a layer id')
+  const hit = locateLayer(snap, args.layer_id)
+  if (!hit) throw new ExportJobError('invalid_params', `layer_id ${args.layer_id} is not a layer of this project; read project://tracks for ids`)
+  if (hit.layer.params.kind === 'Audio') throw new ExportJobError('invalid_params', `layer ${args.layer_id} is an Audio layer; a filter draws on a visual layer`)
+  const filterId = args.filter_id === undefined ? null : args.filter_id
+  if (filterId !== null && (typeof filterId !== 'string' || !Object.hasOwn(snap.filters, filterId))) throw new ExportJobError('invalid_params', `filter_id ${String(filterId)} is not a filter of this project; effects://catalog lists them`)
+  const specs = filterStoredSpecs(params)
+  const values: Record<string, number> = {}
+  if (args.values !== undefined) {
+    if (args.values === null || typeof args.values !== 'object' || Array.isArray(args.values)) throw new ExportJobError('invalid_params', 'values must be { "<stored key>": <number> }')
+    for (const [k, v] of Object.entries(args.values as Record<string, unknown>)) {
+      const s = Object.hasOwn(specs, k) ? specs[k]! : null
+      if (!s) throw new ExportJobError('invalid_params', `values.${k} is not a param of the draft — its stored keys are ${Object.keys(specs).join(', ') || 'none'}`)
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < s.range[0] || v > s.range[1]) throw new ExportJobError('invalid_params', `values.${k} must be a number in [${s.range[0]}, ${s.range[1]}]`)
+      values[k] = v
+    }
+  }
+  const compare = args.compare === undefined ? false : args.compare
+  if (typeof compare !== 'boolean') throw new ExportJobError('invalid_params', 'compare must be a boolean')
+  const width = args.width === undefined ? 640 : args.width
+  if (!Number.isInteger(width) || (width as number) < 160 || (width as number) > 1920) throw new ExportJobError('invalid_params', 'width must be an integer from 160 to 1920')
+  const sheet = args.sheet === undefined ? true : args.sheet
+  if (typeof sheet !== 'boolean') throw new ExportJobError('invalid_params', 'sheet must be a boolean')
+  // Sampled over the layer's span when no times are given: a root layer only.
+  if (args.t_us === undefined && hit.comp.id !== snap.root_id) throw new ExportJobError('invalid_params', `layer ${hit.layer.id} is inside a Group: pass t_us (root timeline times)`)
+  const decls = filterParamDecls(params)
+  const compiled = await sharedFilterCompiler().compile(source, decls)
+  if (!compiled.ok) return compileRefusal(compiled)
+  // With filter_id the draft stands in for that filter, drawn as the layer's
+  // own effect of it when there is one; else it is appended to the chain.
+  const kind = filterId !== null ? `custom.${filterId}` : null
+  // The layer's own effect of that filter, an enabled one first: the draft
+  // draws as it (switched on for the try), with `values` over its own.
+  const owned = kind !== null ? hit.layer.effects.filter((e) => e.kind === kind) : []
+  const own = owned.find((e) => e.enabled) ?? owned[0]
+  const effectId = own?.id ?? DRAFT_EFFECT_ID
+  const samples = await timelineSamples(backend, getTsHost, tsHost, args.t_us, args.t_us === undefined ? [hit.layer.id] : undefined, 12)
+  const r = await jobs.renderStills({
+    times_us: samples.map((s) => s.t_us), width: width as number, sheet,
+    ...(compare ? { compare_effect_ids: [effectId] } : {}),
+    draft_filter: {
+      filter_id: filterId ?? DRAFT_FILTER_ID, name: filterId !== null ? snap.filters[filterId]!.name : 'draft', params,
+      compiled: { key: filterVersionKey(source, params), wgsl: compiled.wgsl, glsl: compiled.glsl },
+      layer_id: hit.layer.id, effect_id: effectId, values,
+    },
+  })
   const near = (t: number) => samples.reduce((best, s) => (Math.abs(s.t_us - t) < Math.abs(best.t_us - t) ? s : best), samples[0]!)
-  const frames = r.frames.map((f) => { const s = near(f.t_us); return { t_us: f.t_us, ...(s.layer_id ? { layer_id: s.layer_id, why: s.why } : {}) } })
+  const frames = r.frames.map((f) => { const s = near(f.t_us); return { t_us: f.t_us, ...(f.variant ? { variant: f.variant } : {}), ...(s.why ? { why: s.why } : {}) } })
+  const b64 = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.byteLength).toString('base64')
+  const images = r.sheet ? [{ type: 'image', data: b64(r.sheet.jpeg), mimeType: 'image/jpeg' }] : r.frames.map((f) => ({ type: 'image', data: b64(f.jpeg!), mimeType: 'image/jpeg' }))
+  const record = {
+    compiled: true, layer_id: hit.layer.id, ...(filterId !== null ? { filter_id: filterId } : {}),
+    values, ...(own ? { effect_id: own.id } : {}), frames,
+    ...(r.sheet ? { sheet: { width: r.sheet.width, height: r.sheet.height, columns: Math.min(compare ? 2 : 4, frames.length) } } : {}),
+  }
+  return { content: [...images, { type: 'text', text: JSON.stringify(record) }] } as unknown as ServerResult
+}
+
+/** `render_frames`: export-path stills of the root, at given times or sampled
+ *  over beats' spans (`frameSamples.ts`), as images plus what each shows. */
+async function renderFrames(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']>, args: Record<string, unknown>): Promise<ServerResult> {
+  const compare = args.compare === undefined ? undefined : compareEffectIds(tsHost, args.compare)
+  // A compare with no times samples its own layer's span, which only a root
+  // layer has on the timeline.
+  const times = args.t_us, ids = args.layer_ids === undefined && times === undefined && compare ? [compare.layer_id] : args.layer_ids
+  if (compare && ids && args.layer_ids === undefined) {
+    const snap = tsHost.actor.snapshot()
+    if (!snap.compositions[snap.root_id]!.tracks.some((t) => t.layers.some((l) => l.id === compare.layer_id))) throw new ExportJobError('invalid_params', `compare.layer_id ${compare.layer_id} is inside a Group: pass t_us (root timeline times) to compare it`)
+  }
+  if ((times === undefined) === (ids === undefined)) throw new ExportJobError('invalid_params', 'Pass exactly one of t_us or layer_ids')
+  const width = args.width === undefined ? 640 : args.width
+  if (!Number.isInteger(width) || (width as number) < 160 || (width as number) > 1920) throw new ExportJobError('invalid_params', 'width must be an integer from 160 to 1920')
+  const sheet = args.sheet === undefined ? true : args.sheet
+  if (typeof sheet !== 'boolean') throw new ExportJobError('invalid_params', 'sheet must be a boolean')
+  const without = parseWithout(args.without, 'render_frames')
+  if (without && compare) throw new ExportJobError('invalid_params', 'compare already draws a side without effects; drop without')
+  const rect = parseRect(args.rect)
+  // A compare draws two frames a time; the sheet still holds 24.
+  const samples = await timelineSamples(backend, getTsHost, tsHost, times, ids, compare ? 12 : 24)
+  const r = await jobs.renderStills({
+    times_us: samples.map((s) => s.t_us), width: width as number, sheet,
+    ...(without ? { without } : {}), ...(compare ? { compare_effect_ids: compare.effect_ids } : {}), ...(rect ? { rect } : {}),
+  })
+  const near = (t: number) => samples.reduce((best, s) => (Math.abs(s.t_us - t) < Math.abs(best.t_us - t) ? s : best), samples[0]!)
+  const frames = r.frames.map((f) => { const s = near(f.t_us); return { t_us: f.t_us, ...(f.variant ? { variant: f.variant } : {}), ...(s.layer_id ? { layer_id: s.layer_id, why: s.why } : {}) } })
   const b64 = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.byteLength).toString('base64')
   const images = r.sheet ? [{ type: 'image', data: b64(r.sheet.jpeg), mimeType: 'image/jpeg' }] : r.frames.map((f) => ({ type: 'image', data: b64(f.jpeg!), mimeType: 'image/jpeg' }))
   // With `without`, `omitted` always answers: what was skipped on some frame
   // (each one labelled on the sheet), or [] when none held it.
   const omitted = without ? [...new Set(r.frames.flatMap((f) => f.omitted ?? []))] : undefined
-  const record = { frames, ...(omitted ? { omitted } : {}), ...(r.sheet ? { sheet: { width: r.sheet.width, height: r.sheet.height, columns: Math.min(4, frames.length) } } : {}) }
+  const record = {
+    frames, ...(omitted ? { omitted } : {}),
+    ...(compare ? { compare: { layer_id: compare.layer_id, effect_ids: compare.effect_ids } } : {}),
+    ...(rect ? { rect } : {}),
+    ...(r.sheet ? { sheet: { width: r.sheet.width, height: r.sheet.height, columns: Math.min(compare ? 2 : 4, frames.length) } } : {}),
+  }
   return { content: [...images, { type: 'text', text: JSON.stringify(record) }] } as unknown as ServerResult
+}
+
+/** An encoded image (a rendered JPEG, or a pooled still's own file) as 8-bit
+ *  RGBA, through Electron's image decoder (Skia's native order is BGRA on
+ *  every platform the app ships on). Anything over `ANALYZE_MAX_PIXELS` is
+ *  scaled down first: a tall reference must not cost main a gigabyte of
+ *  buffers or a long stall. */
+export type JpegDecoder = (bytes: Uint8Array | { path: string }) => Promise<RgbaImage>
+const ANALYZE_MAX_PIXELS = 1920 * 1920
+/** The largest still read whole for analysis, and the most pixels it may
+ *  declare: past either, the bounded ffmpeg frame read stands in, so a huge
+ *  or bomb-shaped file in a received project cannot exhaust main. */
+const STILL_MAX_BYTES = 64 * 1024 * 1024
+const STILL_MAX_PIXELS = 40_000_000
+/** A pooled still's bytes: a regular file opened without following a link or
+ *  blocking on a pipe, no larger than `STILL_MAX_BYTES`, read on the open
+ *  handle so a swap after the pool check is not followed. */
+async function readStillFile(path: string): Promise<Buffer> {
+  const { constants, promises } = await import('node:fs')
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (process.platform === 'win32' ? 0 : constants.O_NONBLOCK)
+  const handle = await promises.open(path, flags)
+  try {
+    const st = await handle.stat()
+    if (!st.isFile() || st.size > STILL_MAX_BYTES) throw new ExportJobError('render_failed', 'the still is not a regular file within the size analysed whole')
+    // One byte past the size tells a file that grew since the stat; a short
+    // read is read on, never taken as the whole file.
+    const buf = Buffer.alloc(st.size + 1)
+    let got = 0
+    for (;;) {
+      const { bytesRead } = await handle.read(buf, got, buf.length - got, got)
+      if (bytesRead === 0) break
+      got += bytesRead
+      if (got === buf.length) throw new ExportJobError('render_failed', 'the still changed while it was read')
+    }
+    const bytes = buf.subarray(0, got)
+    // The size its own header declares, not the pool's metadata (the
+    // sender's word): an unknown format or a bomb takes the ffmpeg read.
+    const dim = stillDimensions(bytes)
+    if (!dim || !(dim.width > 0 && dim.height > 0) || dim.width * dim.height > STILL_MAX_PIXELS) throw new ExportJobError('render_failed', 'the still is not a size or format decoded whole for analysis')
+    return bytes
+  } finally { await handle.close() }
+}
+const decodeJpeg: JpegDecoder = async (input) => {
+  const { nativeImage } = await import('electron')
+  // Bytes, never `createFromPath`: that one reads `name@2x.png` as a HiDPI
+  // representation (DIP size, a bitmap twice as wide) and loads a `@2x`
+  // sibling no pool check covered.
+  const bytes = 'path' in input ? await readStillFile(input.path) : Buffer.from(input.buffer, input.byteOffset, input.byteLength)
+  let img = nativeImage.createFromBuffer(bytes)
+  if (img.isEmpty()) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
+  let { width, height } = img.getSize()
+  if (!(width > 0 && height > 0)) throw new ExportJobError('render_failed', 'a frame could not be decoded for analysis')
+  if (width * height > ANALYZE_MAX_PIXELS) {
+    const k = Math.sqrt(ANALYZE_MAX_PIXELS / (width * height))
+    img = img.resize({ width: Math.max(1, Math.floor(width * k)), height: Math.max(1, Math.floor(height * k)), quality: 'good' })
+    ;({ width, height } = img.getSize())
+  }
+  const bgra = img.toBitmap()
+  if (bgra.length !== width * height * 4) throw new ExportJobError('render_failed', 'a frame decoded to an unexpected size for analysis')
+  const data = new Uint8Array(width * height * 4)
+  // Skia's bitmap is premultiplied: a translucent pixel is read as its own
+  // colour, not darkened toward black.
+  for (let i = 0; i < data.length; i += 4) {
+    const a = bgra[i + 3]!, k = a > 0 && a < 255 ? 255 / a : 1
+    data[i] = Math.min(255, Math.round(bgra[i + 2]! * k)); data[i + 1] = Math.min(255, Math.round(bgra[i + 1]! * k)); data[i + 2] = Math.min(255, Math.round(bgra[i]! * k)); data[i + 3] = a
+  }
+  // The decoder leaves a JPEG as stored; a phone's portrait still is turned
+  // upright here, as ffmpeg and the renderer show it.
+  return orientRgba({ width, height, data }, jpegOrientation(bytes))
+}
+
+/** One source frame of a pooled Video or Image item, decoded, from the
+ *  item's own bytes (refused when its file is missing or changed, ADR 0153):
+ *  what `analyze_look` and `match_look` read a reference from. */
+export async function sourceFrameImage(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, media: string, src: number, decode: JpegDecoder, tool: string): Promise<RgbaImage> {
+  const pool = tsHost.actor.snapshot().media_pool
+  const item = Object.hasOwn(pool, media) ? pool[media] : undefined
+  if (!item) throw new ExportJobError('invalid_params', `media_id ${media} is not in the pool; read project://media for ids`)
+  if (item.kind !== 'Video' && item.kind !== 'Image') throw new ExportJobError('invalid_params', `media ${media} is ${item.kind}: ${tool} reads a Video or Image item`)
+  if (item.kind === 'Image' && src !== 0) throw new ExportJobError('invalid_params', `media ${media} is a still: src_us must be 0`)
+  const held = await tsHost.poolFiles.settle(item)
+  if (held === 'missing') throw new ExportJobError('source_missing', `${tool}: the source file ${item.path_abs} is missing — import the original file again to restore it`, { error: 'SourceMissing', media_id: item.id })
+  if (held === 'changed') throw new ExportJobError('source_changed', `${tool}: ${item.path_abs} was changed outside LMCut and no longer holds this media — import the original file again, or import the new file as new media`, { error: 'SourceChanged', media_id: item.id })
+  // A still is decoded from its own file at full detail; the ffmpeg frame
+  // read (640 px, recompressed) is its fallback, as for its thumbnail.
+  if (item.kind === 'Image') { const still = await decode({ path: item.path_abs }).catch(() => undefined); if (still) return still }
+  let blob: string | undefined
+  try {
+    const res = await handleReadResource(backend, getTsHost, `media://${media}/frame/${src}`)
+    blob = (res as { contents?: Array<{ blob?: string }> }).contents?.[0]?.blob
+  } catch (e) {
+    // A frame read that failed for its own reason (the memory budget, a
+    // file error) keeps that reason; describeFault names its family.
+    throw new ExportJobError('render_failed', (e as Error).message)
+  }
+  if (typeof blob !== 'string') throw new ExportJobError('invalid_params', `media ${media} has no frame at ${src} µs`)
+  return decode(new Uint8Array(Buffer.from(blob, 'base64')))
+}
+
+/** `analyze_look`: the numbers of a look (tone, zones, white balance,
+ *  saturation, contrast, palette, noise, sharpness) on timeline frames drawn
+ *  by the `render_frames` pipeline, or on one source frame (a reference
+ *  still included), over `rect` when given. Read-only. */
+export async function analyzeLookTool(backend: Backend, getTsHost: () => TsActorHost | null, tsHost: TsActorHost, jobs: NonNullable<TsActorHost['exportJobs']> | undefined, args: Record<string, unknown>, decode: JpegDecoder = decodeJpeg): Promise<Record<string, unknown>> {
+  const rect = parseRect(args.rect)
+  const media = args.media_id
+  if (media !== undefined) {
+    if (args.t_us !== undefined || args.layer_ids !== undefined || args.without !== undefined) throw new ExportJobError('invalid_params', 'media_id reads a source frame: pass src_us with it, not t_us, layer_ids or without')
+    if (typeof media !== 'string' || !media) throw new ExportJobError('invalid_params', 'media_id must be a media id from project://media')
+    const src = args.src_us === undefined ? 0 : args.src_us
+    if (!Number.isInteger(src) || (src as number) < 0) throw new ExportJobError('invalid_params', 'src_us must be a non-negative integer')
+    const image = await sourceFrameImage(backend, getTsHost, tsHost, media, src as number, decode, 'analyze_look')
+    const stats = analyzeLook(image, rect)
+    return { frames: [{ media_id: media, src_us: src, ...stats }], ...(rect ? { rect } : {}) }
+  }
+  if (args.src_us !== undefined) throw new ExportJobError('invalid_params', 'src_us needs media_id')
+  if (!jobs) throw new ExportJobError('export_unavailable', 'Frame rendering is unavailable')
+  const times = args.t_us, ids = args.layer_ids
+  if ((times === undefined) === (ids === undefined)) throw new ExportJobError('invalid_params', 'Pass exactly one of t_us, layer_ids or media_id')
+  const without = parseWithout(args.without, 'analyze_look')
+  const samples = await timelineSamples(backend, getTsHost, tsHost, times, ids, 24)
+  // A region is analysed at a resolution where it keeps ~640 px across.
+  const width = rect ? Math.min(1920, Math.ceil(640 / rect.w)) : 640
+  const r = await jobs.renderStills({ times_us: samples.map((s) => s.t_us), width, sheet: false, ...(without ? { without } : {}) })
+  const near = (t: number) => samples.reduce((best, s) => (Math.abs(s.t_us - t) < Math.abs(best.t_us - t) ? s : best), samples[0]!)
+  const frames: Array<Record<string, unknown> & LookStats> = []
+  for (const f of r.frames) {
+    const s = near(f.t_us)
+    frames.push({ t_us: f.t_us, ...(s.layer_id ? { layer_id: s.layer_id, why: s.why } : {}), ...(f.omitted ? { omitted: f.omitted } : {}), ...analyzeLook(await decode(f.jpeg!), rect) })
+  }
+  return { frames, ...(frames.length > 1 ? { summary: summarizeLooks(frames) } : {}), ...(rect ? { rect } : {}) }
 }
 
 export async function readMediaFrameDataUrl(

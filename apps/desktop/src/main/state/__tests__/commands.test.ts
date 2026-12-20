@@ -21,6 +21,8 @@ describe('PRODUCTION_OPS', () => {
       'retime_layers', 'set_preserve_pitch',
       'correct_caption_text', 'set_correction_script', 'apply_transcripts',
       'add_color_layer', 'add_demo_color_layer', 'add_demo_text_layer', 'add_effect',
+      // An Adjustment layer from the Insert menu (ADR 0176).
+      'add_adjustment_layer',
       // The media pool's Group drop: an existing composition placed as one layer.
       'add_group_layer',
       // Markers — the renderer's first marker channels.
@@ -317,6 +319,7 @@ function makeProject(overrides?: Partial<Project> & { tracks?: Composition['trac
     settings: { preview_width: 1280, preview_height: 720, autosave_interval_secs: 60,
       history_capacity: 200, auto_pair_audio_on_import: true,
       prefer_proxies: false, proxy_overrides: {}, shot_review: null, pause_review: null },
+    filters: {}, looks: {},
     ...projectOverrides,
   }
   return base

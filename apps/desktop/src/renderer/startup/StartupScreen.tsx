@@ -25,8 +25,8 @@ import {
   type HandlerMap,
   type OverrideMap,
 } from "../shortcuts/useShortcuts";
-import { wireDecodeComponent } from "../settings/decodeComponentStore";
-import { SettingsPanel } from "../settings/SettingsPanel";
+import { openSettingsWindow, useKeybindingsFromSettingsWindow, usePublishSettingsContext } from "../settings/settingsWindowHost";
+import type { SettingsContext } from "../../shared/settingsWindow";
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
 import { CardGroup, CardGroupRow } from "../components/CardGroup";
@@ -35,6 +35,8 @@ import {
   type SegmentedControlOption,
 } from "../components/SegmentedControl";
 import { SidebarRow } from "../components/SidebarRow";
+import { openGuide } from "../help/helpStore";
+import { SidebarGuideRow } from "../help/SidebarGuideRow";
 import { WindowControls } from "../components/WindowControls";
 import { ShellFrame } from "../shell/ShellFrame";
 import { SidebarCollapseButton } from "../shell/SidebarCollapseButton";
@@ -105,6 +107,8 @@ interface Props {
 /// Top-level entry surface on the shared floating-sidebar shell (ADR 0170).
 /// Every editor session starts here; the user picks New / Open / Recent or
 /// drops a project folder to advance into the editor.
+const NO_PROJECT_CONTEXT = (): SettingsContext => ({ projectOpen: false, composition: null, screening: false, decodeDevices: [] });
+
 export function StartupScreen({ onWorkspaceReady }: Props) {
   const { t } = useTranslation();
   const sidebarCollapsed = useSidebarCollapsed();
@@ -113,10 +117,11 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   const [busy, setBusy] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [keybindings, setKeybindings] = useState<KeybindingsMap>({});
   const [recentsExpanded, setRecentsExpanded] = useState(readRecentsExpanded);
+  const sidebarRecentsListId = useId();
+  const recentListId = useId();
   const [recentQuery, setRecentQuery] = useState("");
   const [newProjectFormat, setNewProjectFormat] = useState<CanvasFormatId | "custom" | null>(null);
   const [dropActive, setDropActive] = useState(false);
@@ -141,7 +146,8 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   // to the catalogue's ids, exactly as App.tsx does.
   const settingsHandlers = useMemo<HandlerMap>(
     () => ({
-      openSettings: () => setSettingsOpen(true),
+      openSettings: () => void openSettingsWindow("general"),
+      openGuide: () => openGuide(),
       toggleSidebar: toggleSidebarCollapsed,
     }),
     [],
@@ -174,15 +180,10 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
       .catch(() => {});
   }, []);
 
-  // App preferences are wired at the renderer root. Load dialog-only services
-  // here and refresh shortcuts in case another window changed them.
-  useEffect(() => {
-    if (!settingsOpen) return;
-    void wireDecodeComponent();
-    keybindingsGet()
-      .then(setKeybindings)
-      .catch(() => {});
-  }, [settingsOpen]);
+  // Settings are a window of their own (ADR 0178): it saves keybindings back
+  // here, and sees that no project is open.
+  useKeybindingsFromSettingsWindow(setKeybindings);
+  usePublishSettingsContext(NO_PROJECT_CONTEXT, "startup");
 
   useEffect(() => {
     if (homeRef.current) homeRef.current.scrollTop = 0;
@@ -284,7 +285,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   // project view stays part of the startup screen so Mod+O still works. Some
   // dialogs (Update) keep their open state to themselves, so the DOM is asked
   // as well. Matched by physical key, so the chords work on any layout.
-  const modalOpen = settingsOpen || reportOpen;
+  const modalOpen = reportOpen;
   useEffect(() => {
     if (modalOpen) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -420,7 +421,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                       {t("startup.recent_heading")}
                     </span>
                   </div>
-                  <div className="startup-sidebar-recents-list">
+                  <div id={sidebarRecentsListId} className="startup-sidebar-recents-list">
                     {sidebarRecents.map((entry) => (
                       <SidebarRow
                         key={entry.path}
@@ -434,21 +435,22 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                         onClick={() => openRecent(entry)}
                       />
                     ))}
-                    {!sidebarCollapsed && canSearchRecents && (
-                      <SidebarRow
-                        muted
-                        indent
-                        label={
-                          recentsExpanded
-                            ? t("startup.recent_show_less")
-                            : t("startup.recent_show_all", { count: recents.length })
-                        }
-                        aria-expanded={recentsExpanded}
-                        data-testid="startup-sidebar-recents-toggle"
-                        onClick={toggleRecentsExpanded}
-                      />
-                    )}
                   </div>
+                  {!sidebarCollapsed && canSearchRecents && (
+                    <SidebarRow
+                      muted
+                      indent
+                      label={
+                        recentsExpanded
+                          ? t("startup.recent_show_less")
+                          : t("startup.recent_show_all", { count: recents.length })
+                      }
+                      aria-expanded={recentsExpanded}
+                      aria-controls={sidebarRecentsListId}
+                      data-testid="startup-sidebar-recents-toggle"
+                      onClick={toggleRecentsExpanded}
+                    />
+                  )}
                 </nav>
               )}
             </>
@@ -456,7 +458,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
           sidebarFooter={
             <StartupSidebarFooter
               collapsed={sidebarCollapsed}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={() => void openSettingsWindow("general")}
               onOpenReport={() => setReportOpen(true)}
             />
           }
@@ -497,15 +499,6 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                 </div>
               )}
 
-              {settingsOpen && (
-                // No composition props: there is no open project here, so the
-                // project-scoped "Project" category hides itself (see SettingsPanel).
-                <SettingsPanel
-                  onClose={() => setSettingsOpen(false)}
-                  keybindings={keybindings}
-                  onKeybindingsChanged={setKeybindings}
-                />
-              )}
               {reportOpen && <DiagnosticReport onClose={() => setReportOpen(false)} />}
             </>
           }
@@ -590,6 +583,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                       className="startup-recent-toggle"
                       onClick={toggleRecentsExpanded}
                       aria-expanded={recentsExpanded}
+                      aria-controls={recentListId}
                     >
                       {recentsExpanded
                         ? t("startup.recent_show_less")
@@ -614,7 +608,7 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
                 ) : shownRecents.length === 0 ? (
                   <p className="startup-recent-empty">{t("startup.recent_no_match")}</p>
                 ) : (
-                  <ul className="startup-recent-list">
+                  <ul id={recentListId} className="startup-recent-list">
                     {shownRecents.map((entry) => (
                       <li key={entry.path}>
                         <button
@@ -691,6 +685,7 @@ function StartupSidebarFooter({
   return (
     <>
       <UpdateButton collapsed={collapsed} />
+      <SidebarGuideRow collapsed={collapsed} />
       <SidebarRow
         className="startup-report-toggle"
         data-testid="startup-sidebar-report"

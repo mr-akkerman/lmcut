@@ -1,4 +1,5 @@
 // apps/desktop/src/main/state/ts-actor-host.ts
+import { sharedFilterCompiler } from '../filters/compileFilter'
 import { resolve as resolvePath } from 'node:path'
 import { createActor, type ActorHandle, type ChangeEvent } from './actor'
 import type { EntityRef } from './history'
@@ -35,6 +36,7 @@ import type { UserMotifStore } from '../motif/store'
 import { runMotifTool, type MotifToolDeps } from '../motif/motifTools'
 import type { BuiltinMotif, MotifLayerRef } from '../motif/authoring'
 import type { MediaItem, MotifParams, MotifRebindEntry } from './model'
+import { fontAvailability } from '../fonts/listFonts'
 import type { AppSettingsStore } from '../app-settings'
 import type { AppSettingsPatch } from '../../shared/app-settings'
 import type { ViewStateStore } from '../view-state'
@@ -53,6 +55,7 @@ export interface TsActorHostDeps {
   /** Installed font families, lowercased; null until the system scan lands.
    *  A style's font slots resolve against it (spec H2-D4). */
   installedFonts?: () => ReadonlySet<string> | null
+  installedFontNames?: () => readonly string[] | null
   /** The clip-compute job registry (ADR 0121). Absent → plain calls. */
   computeJobs?: import("../compute/jobs").ComputeJobs
   beginImport?: HybridDeps['beginImport']
@@ -92,6 +95,8 @@ export interface TsActorHostDeps {
   fileKey?: HybridDeps['fileKey']
   /** Draws an imported SVG to a PNG (svgRaster.ts). Optional → SVGs are refused. */
   rasterizeSvg?: HybridDeps['rasterizeSvg']
+  /** Stores a generated file (`create_lut`) for import. Optional → refused. */
+  stageGenerated?: HybridDeps['stageGenerated']
   /** Current workspace directory (cached from backend). Null before first open/newWorkspace. */
   workspaceDir: () => string | null
   /** Emit a diagnostic LogBus pin-row via the Rust log surface.
@@ -112,6 +117,9 @@ export interface TsActorHostDeps {
    *  Optional → guard in runMotif throws if absent. Tests that don't exercise
    *  motif tools omit this so they don't need a real temp-dir store. */
   motifStore?: UserMotifStore
+  /** The app's filter library (ADR 0177). Optional → its MCP tools answer
+   *  that it is unavailable (tests). */
+  filterLibrary?: import('../filters/library').FilterLibrary
   /** Built-in Motifs ({id, manifest, html}), loaded once at boot from the
    *  relocated served assets. Empty in tests that don't exercise built-ins.
    *  Optional — defaults to [] when absent. */
@@ -215,6 +223,7 @@ export interface TsActorHost {
   /** The host's one importer: the renderer's and every agent's imports of the
    *  same file join through it (server.ts passes the agent as `by`). */
   mediaImporter: MediaImporter
+  filterLibrary?: import('../filters/library').FilterLibrary
   /** What the disk holds for each pool item, as the summary shows it.
    *  Readers of a source's bytes settle it first (ADR 0153); a change found
    *  by a refresh, recheck or settle republishes. */
@@ -283,6 +292,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     // without a reload. `opened` is assigned below; this runs only later.
     tasteTokens: () => (deps.styleDirs ? tasteView(deps.styleDirs, opened?.dir ?? null, { motif: (id) => motifCatalog.get(id) ?? null }).tokens : null),
     installedFonts: () => deps.installedFonts?.() ?? null,
+    installedFontNames: () => deps.installedFontNames?.() ?? null,
     // Reconcile-dropped-transition rows ride the same log_emit seam as the
     // relink/checkpoint pin-rows.
     emitLog: (entry) => { try { deps.emitLog?.(entry) } catch (err) { console.warn('[ts-actor-host] emitLog failed (actor)', err) } },
@@ -447,6 +457,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     realPath: deps.realPath,
     fileKey: deps.fileKey,
     rasterizeSvg: deps.rasterizeSvg,
+    stageGenerated: deps.stageGenerated,
     snapshotComposition: () => rootComposition(actor.snapshot()),
   }
   const mediaImporter = createMediaImporter(hybridDeps)
@@ -1117,8 +1128,20 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
         throw error
       }
     },
-    ...(deps.styleDirs ? { taste: () => tasteView(deps.styleDirs!, opened?.dir ?? null, { motif: (id) => motifCatalog.get(id) ?? null, fonts: deps.installedFonts?.() ?? null }) } : {}),
-    audits: new AuditStore((id) => motifCatalog.get(id) ?? null),
+    ...(deps.styleDirs ? { taste: () => {
+      const installed = deps.installedFonts?.() ?? null
+      const present = (item: MediaItem) => poolFiles.read({ [item.id]: item })(item).source === 'present'
+      return tasteView(deps.styleDirs!, opened?.dir ?? null, {
+        motif: (id) => motifCatalog.get(id) ?? null,
+        fonts: installed,
+        // With no project open the actor still holds the last one: none of its fonts count.
+        drawable: installed === null ? undefined : opened === null ? fontAvailability({ media_pool: {} }, installed) : fontAvailability(actor.snapshot(), installed, present),
+      })
+    } } : {}),
+    audits: new AuditStore((id) => motifCatalog.get(id) ?? null, {
+      installed: () => deps.installedFonts?.() ?? null,
+      present: (item) => poolFiles.read({ [item.id]: item })(item).source === 'present',
+    }, sharedFilterCompiler()),
     projectStatus: () => ({
       project: opened === null ? null : { name: actor.snapshot().metadata.name, dir: opened.dir },
       recent_projects: (deps.recents?.list() ?? []).map((e) => ({ name: e.name, path: e.path })),
@@ -1131,6 +1154,7 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
     mcpCall,
     hybridDeps,
     mediaImporter,
+    filterLibrary: deps.filterLibrary,
     poolFiles,
     motifTool: runMotif,
     refreshMotifCatalog,

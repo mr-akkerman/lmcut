@@ -274,3 +274,63 @@ it('snapshots a selected preset before awaits and replays the job after that pre
   expect(await s.jobs.start(request)).toMatchObject({ job_id: job.job_id, state: 'completed', settings: { customBitrate: 7_000_000 } });
   await expect(s.jobs.start({ ...request, preset_id: 'builtin:hd' })).rejects.toMatchObject({ code: 'request_id_conflict' });
 });
+
+/** A caption on the root's caption track, inside the 1 s composition. */
+function addCaption(project: ReturnType<typeof blankProject>, text: string) {
+  const tracks = rootComposition(project).tracks;
+  let lane = tracks.find(t => t.role === 'Caption');
+  if (!lane) tracks.push(lane = { id: crypto.randomUUID(), label: null, enabled: true, locked: false, muted: false, solo: false, removable: true, role: 'Caption', transient: false, height_px: 40, layers: [] });
+  lane.layers.push({ id: crypto.randomUUID(), label: null, t_start_us: 200_000, t_end_us: 700_000, enabled: true, locked: false, metadata: {},
+    params: { kind: 'Text', content: text } as never, effects: [] });
+}
+async function complete(s: Awaited<ReturnType<typeof setup>>, args: Record<string, unknown>, agent = true) {
+  const job = await s.jobs.start(args, agent); s.ready();
+  await s.jobs.publish(job.job_id, 'renderer');
+  await s.jobs.update(job.job_id, 'renderer', { state: 'completed' });
+  return s.jobs.status(job.job_id)!;
+}
+
+it('captions_file writes the played captions beside the published video, named after it', async () => {
+  const s = await setup(); addCaption(s.project, 'Hello');
+  const done = await complete(s, { output_path: path.join(s.dir, 'cut.mp4'), settings: { captions_file: 'srt' } });
+  expect(done.state).toBe('completed');
+  expect(done.captions_path).toBe(path.join(s.dir, 'cut.srt'));
+  expect(await fs.readFile(done.captions_path!, 'utf8')).toBe('1\n00:00:00,200 --> 00:00:00,700\nHello\n');
+  expect((await fs.readdir(s.dir)).filter(f => f.startsWith('.lmcut-captions-'))).toEqual([]);
+});
+
+it('an agent\'s export never overwrites a subtitle file: refused up front under fail, reported under rename', async () => {
+  const s = await setup(); addCaption(s.project, 'Hello');
+  await fs.writeFile(path.join(s.dir, 'cut.srt'), 'theirs');
+  await expect(s.jobs.start({ output_path: path.join(s.dir, 'cut.mp4'), on_conflict: 'fail', settings: { captions_file: 'srt' } }))
+    .rejects.toMatchObject({ code: 'output_conflict', data: { path: path.join(s.dir, 'cut.srt') } });
+  const done = await complete(s, { output_path: path.join(s.dir, 'cut.mp4'), settings: { captions_file: 'srt' } });
+  expect(done.state).toBe('completed');
+  expect(done.captions_error).toMatchObject({ code: 'captions_conflict', path: path.join(s.dir, 'cut.srt') });
+  expect(done.captions_path).toBeUndefined();
+  expect(await fs.readFile(path.join(s.dir, 'cut.srt'), 'utf8')).toBe('theirs');
+});
+
+it('the UI replaces a subtitle file of the video\'s name only with overwrite, and says when there were no captions to write', async () => {
+  const s = await setup(); addCaption(s.project, 'Hello');
+  await fs.writeFile(path.join(s.dir, 'cut.vtt'), 'old');
+  const strict = await s.jobs.start({ output_path: path.join(s.dir, 'cut.mp4'), on_conflict: 'fail', settings: { ...mergeSettings(null), captionsFile: 'vtt' } }, false);
+  expect(strict).toMatchObject({ state: 'failed', error: { code: 'output_conflict' } });
+  expect(await fs.readFile(path.join(s.dir, 'cut.vtt'), 'utf8')).toBe('old');
+  const ui = await complete(s, { output_path: path.join(s.dir, 'cut.mp4'), on_conflict: 'overwrite', settings: { ...mergeSettings(null), captionsFile: 'vtt' } }, false);
+  expect(ui.captions_path).toBe(path.join(s.dir, 'cut.vtt'));
+  expect(await fs.readFile(ui.captions_path!, 'utf8')).toBe('WEBVTT\n\n00:00:00.200 --> 00:00:00.700\nHello\n');
+  const empty = await setup();
+  const done = await complete(empty, { output_path: path.join(empty.dir, 'quiet.mp4'), settings: { captions_file: 'srt' } });
+  expect(done).toMatchObject({ state: 'completed', captions_error: { code: 'no_captions' } });
+  expect(await exportPathExists(path.join(empty.dir, 'quiet.srt'))).toBe(false);
+});
+
+it('says so when a subtitle file of that name is left over from an earlier export', async () => {
+  const s = await setup()
+  await fs.writeFile(path.join(s.dir, 'quiet.srt'), 'earlier')
+  const done = await complete(s, { output_path: path.join(s.dir, 'quiet.mp4'), on_conflict: 'overwrite', settings: { ...mergeSettings(null), captionsFile: 'srt' } }, false)
+  expect(done.captions_error).toMatchObject({ code: 'no_captions', path: path.join(s.dir, 'quiet.srt'), message: expect.stringContaining('left as it was') })
+  // Never deleted: it may be the user's own.
+  expect(await fs.readFile(path.join(s.dir, 'quiet.srt'), 'utf8')).toBe('earlier')
+});

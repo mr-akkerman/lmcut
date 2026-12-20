@@ -248,9 +248,9 @@ const CASES: Record<string, Case> = {
     to_track_id: val((i) => i.groupTrack2),
   } },
   rename_composition: { base: (i) => ({ composition_id: i.groupComp }), values: { label: lit('Renamed') } },
-  add_effect: { base: (i) => ({ layer_id: i.vl, kind: 'blur' }), values: { params: lit({ strength: 20 }) } },
+  add_effect: { base: (i) => ({ layer_id: i.vl, kind: 'blur' }), values: { params: lit({ strength: 20 }), mask: lit({ shape: 'ellipse' }) } },
   update_effect: { base: (i) => ({ layer_id: i.vl, effect_id: i.effect, patch: {} }), values: {
-    'patch.enabled': lit(false), 'patch.params': lit({ strength: 7 }),
+    'patch.enabled': lit(false), 'patch.params': lit({ strength: 7 }), 'patch.mask': lit({ shape: 'rect', w: 0.3 }),
   } },
   add_transition: { base: (i) => ({ from_layer_id: i.c, to_layer_id: i.c2, duration_us: 500_000 }), values: {
     kind: lit('Wipe', { with: () => ({ direction: 'left', placement: 'extend' }) }),
@@ -306,6 +306,15 @@ const CASES: Record<string, Case> = {
 /** Tools, or `tool.field` probes, that cannot be probed on this fixture, with
  *  the reason. Keep each one honest: where the behaviour is pinned instead. */
 const EXCEPTIONS: Record<string, string> = {
+  'add_effect.asset': 'needs a Lut item in the pool; main/luts/lutEffect.test.ts covers the asset write and its refusals',
+  'update_effect.patch.asset': 'needs a Lut item in the pool; main/luts/lutEffect.test.ts covers swapping the table',
+  create_filter: 'compiles through the native filter compiler in the MCP host; main/filters/filterTools.test.ts covers every field and refusal',
+  update_filter: 'compiles through the native filter compiler in the MCP host; main/filters/filterTools.test.ts covers every field and refusal',
+  delete_filter: 'needs a project filter, which only create_filter (host-compiled) writes; main/filters/filterTools.test.ts covers force and the in-use refusal',
+  save_look: 'takes layer_id or effects, exactly one; looks.test.ts covers both arms and their refusals',
+  apply_look: 'takes layer_ids or adjustment, exactly one; looks.test.ts covers both arms',
+  save_to_library: 'writes the app library folder through the MCP host; libraryTools.test.ts covers filter_id and look_id',
+  match_look: 'needs rendered frames from the export-path renderer; main/luts/matchLook.test.ts covers every field with fake pictures',
   restyle_to_taste: 'needs the app host\'s project style (project://taste); mcp.taste-defaults.test.ts covers its scopes',
   synthesize_speech: 'needs a TTS engine; every field is checked by the Rust parser and covered in native tts tests',
   apply_subtitles: 'parses a subtitle document through native compute (hybrids.test.ts)',

@@ -7,8 +7,8 @@ import { PANEL_KINDS } from './panelKinds'
 import { DRAWER_TABS, DRAWER_ZONE, drawerOpenOf, drawerTabOf, panelDestination } from './drawerModel'
 
 describe('drawer tabs', () => {
-  it('follow the plan: Media, Transitions, Captions, Markers, Mixer, Shots, Playhead, History', () => {
-    expect(DRAWER_TABS).toEqual(['media', 'transitions', 'caption', 'marker', 'role-mixer', 'shots', 'playhead', 'history'])
+  it('follow the plan: Media, Transitions, Filters, Captions, Markers, Mixer, Shots, Playhead, History', () => {
+    expect(DRAWER_TABS).toEqual(['media', 'transitions', 'filters', 'caption', 'marker', 'role-mixer', 'shots', 'playhead', 'history'])
   })
 
   it('open on Media at a first run', () => {

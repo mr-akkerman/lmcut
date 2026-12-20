@@ -727,7 +727,7 @@ pub(super) async fn compare_frames(
 )]
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(super) struct ImportMediaArgs {
-    /// 1–50 video / audio / image / subtitle files the host can read: absolute, or relative to the open project's folder.
+    /// 1–50 video / audio / image / subtitle / font (.ttf, .otf) files the host can read: absolute, or relative to the open project's folder.
     #[schemars(length(min = 1, max = 50))]
     pub paths: Vec<String>,
 }

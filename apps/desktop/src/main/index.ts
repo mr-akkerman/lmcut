@@ -43,6 +43,7 @@ import { setMotifMediaSource } from './motif/mediaProps.js'
 import { rasterizeSvg } from './svgRaster.js'
 import { MotifCaptureService, parseMotifCaptureControl, parseMotifCaptureRequest, parseMotifPresence } from './motif/captureService.js'
 import { UserMotifStore } from './motif/store.js'
+import { FilterLibrary } from './filters/library.js'
 import { PackageRevisions } from './motif/packageRevisions.js'
 import { MotifFrameStore } from './motif/frameStore.js'
 import { createMotifConsumers } from './motif/consumers.js'
@@ -57,7 +58,8 @@ import { MotifGpuTransport } from './motif/gpuTransport.js'
 import { spawnMotifWatcher, type MotifWatcher } from './motif/watcher.js'
 import { MotifWorkspace } from './motif/workspace.js'
 import { builtinAssetDir } from './motif/builtinAssets.js'
-import { createSecondary, actOnSecondary, secondaryExists, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
+import { SETTINGS_WINDOW_LABEL } from '../shared/settingsWindow.js'
+import { createSecondary, actOnSecondary, secondaryExists, secondaryWindow, userFacingWindows, hardenWindow, restoreGeometry, rememberGeometry, quitIfLastUserWindowClosed } from './windows.js'
 import { registerScreenPick } from './screenPick.js'
 import { mainWindowChromeConfig, type SecondaryWinOpts } from './windowConfig.js'
 import { taskbarProgressArgs } from './taskbarProgress.js'
@@ -74,6 +76,10 @@ import { ImportDiagnostics } from './importDiagnostics'
 import { recordDerivativeJob, resetDerivativeJobs, runningDerivativeJobs } from './state/derivative-jobs'
 import { IMPORT_DIAGNOSTIC_MILESTONE } from '../shared/import-diagnostics'
 import { listSystemFontFamilies, resolveSystemFont } from './fonts/resolveSystemFont.js'
+import { readPooledFont } from './fonts/pooledFontFile.js'
+import { readPooledLut } from './luts/lutFile.js'
+import { compiledProjectFilter } from './filters/compileFilter.js'
+import { stageGeneratedFile } from './luts/createLut.js'
 import { collectMetrics } from './metrics.js'
 import { isAllowed } from './fsGuard.js'
 import { applyDerivativesEvent, applyWorkspacePathsEvent } from './state/jobs-writeback.js'
@@ -91,7 +97,7 @@ import { openExportSw, decodeRangeExportSw, returnCreditExportSw, closeExportSw,
 import { loadNativeDecode } from './native-decode.js'
 import { mainWindowGeometryDefaults, MAIN_WINDOW_LABEL } from './mainWindowConfig.js'
 import { DEFAULT_LAYOUT_THEME, layoutThemeArgument, readLayoutTheme } from '../shared/layout-theme.js'
-import { isSidebarCollapsed, sidebarCollapsedArgument } from '../shared/shell.js'
+import { isSidebarCollapsed, sidebarCollapsedArgument, suppressTourArgument } from '../shared/shell.js'
 import { openPathRobust, revealPathRobust } from './openPath.js'
 import {
   planMigration, runCopy, verify, rollback,
@@ -107,6 +113,7 @@ import { resignInvalidMachO, type ContentSignDeps } from './contentSign.js'
 import { ContentQueue } from './contentQueue.js'
 import { createModelFeature } from './model-feature.js'
 import { ModelManager } from './model-manager.js'
+import { AGENT_ACTIVITY_EVENT } from '../shared/agent-activity.js'
 import { MODEL_EVENTS, speechModelLanguages, type ModelUseRequest, type ModelFamily } from '../shared/inference-models.js'
 import { stalledEncoderLimitMs } from './exportE2EStall.js'
 import { createProjectIdReader, pointerLinks, pointerLinksInArgv } from './pointerLinks.js'
@@ -131,6 +138,12 @@ const dialogTag = (): string => dialogLocale(uiLanguage, app.getLocale())
 // module, renderer window and the reader utility gets its values from here.
 const motifTuning = resolveMotifTuning(process.env)
 
+const APP_WIDE_EVENTS: ReadonlySet<string> = new Set([
+  'app_settings:changed', MODEL_EVENTS.changed, MODEL_EVENTS.activated, AGENT_ACTIVITY_EVENT,
+  // The Data location section's migration progress.
+  'dataRoot:progress',
+])
+
 /// Forward an `evt:*` event to the renderer, guarding against a native/backend
 /// callback firing during teardown. `mainWindow?.` only catches null — a window
 /// that has been DESTROYED (app closing) is still a non-null reference, and
@@ -140,6 +153,13 @@ const motifTuning = resolveMotifTuning(process.env)
 /// especially visible in e2e, which launches and closes the app rapidly. No-op
 /// once the window (or its webContents) is gone.
 function emitToRenderer(event: string, payload: unknown): void {
+  // What the Settings window shows (ADR 0178) is app state, not the editor's:
+  // those events go to every window the user sees, the editor included; the
+  // internal windows (Motif capture, SVG raster, screen pick) get none.
+  if (APP_WIDE_EVENTS.has(event)) {
+    broadcastEvent(userFacingWindows(), event, payload)
+    return
+  }
   const w = mainWindow
   if (!w || w.isDestroyed()) return
   const wc = w.webContents
@@ -240,6 +260,20 @@ async function hwEnvKey(): Promise<string> {
   }
 }
 
+/// The menu stays the editor's while the Settings window has focus (ADR
+/// 0178), except Undo and Redo, which then act on that window's text fields,
+/// and ⌘W (Close Project), which closes that window: the editor's own would
+/// change or close the project behind the user's back.
+function undoInSettingsWindow(id: string): boolean {
+  if (id !== 'undo' && id !== 'redo' && id !== 'closeProject') return false
+  const settings = secondaryWindow(SETTINGS_WINDOW_LABEL)
+  if (!settings || BrowserWindow.getFocusedWindow() !== settings) return false
+  if (id === 'undo') settings.webContents.undo()
+  else if (id === 'redo') settings.webContents.redo()
+  else settings.close()
+  return true
+}
+
 /// (Re)install the macOS application menu from the renderer's latest
 /// projection — null before its first sync, i.e. the menu on show while the
 /// window is still loading. Chosen items travel back as `menu:action`, which the
@@ -251,8 +285,8 @@ function installApplicationMenu(projection: MenuProjection | null): void {
       buildApplicationMenuTemplate({
         projection,
         appName: app.getName(),
-        dispatch: (actionId) => emitToRenderer('menu:action', { actionId }),
-        dispatchCommand: (commandId) => emitToRenderer('menu:action', { commandId }),
+        dispatch: (actionId) => { if (!undoInSettingsWindow(actionId)) emitToRenderer('menu:action', { actionId }) },
+        dispatchCommand: (commandId) => { if (!undoInSettingsWindow(commandId)) emitToRenderer('menu:action', { commandId }) },
       }),
     ),
   )
@@ -382,6 +416,9 @@ async function createWindow(launchSidebarCollapsed = false): Promise<BrowserWind
         layoutThemeArgument(layoutTheme),
         sidebarCollapsedArgument(launchSidebarCollapsed),
         motifTuningArgument(motifTuning),
+        // E2E runs start past the first-run tour (ADR 0179) unless a spec
+        // asks for it, so it does not cover the screen every other spec drives.
+        ...suppressTourArgument(process.env['LMCUT_SUPPRESS_TOUR'] === '1'),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -431,7 +468,12 @@ async function createWindow(launchSidebarCollapsed = false): Promise<BrowserWind
   // taskbar all land here, and this — not `window-all-closed` below — is what
   // quits. Wrapped rather than passed by reference so no emitter argument can
   // ever reach the gate.
-  win.on('closed', () => quitIfLastUserWindowClosed())
+  // Settings serve the editor's session and close with it (ADR 0178); the
+  // quit gate then waits for that window's own `closed`.
+  win.on('closed', () => {
+    actOnSecondary(SETTINGS_WINDOW_LABEL, 'close')
+    quitIfLastUserWindowClosed()
+  })
   // Back from elsewhere, where the user may have changed a pool file or a
   // derivative: the summary says so if they did (ADR 0153).
   win.on('focus', () => { void tsHost?.poolFiles.refresh() })
@@ -1068,10 +1110,12 @@ app.whenReady().then(async () => {
   // slots resolve against them, and read the whole preference list until the
   // scan lands.
   let installedFonts: ReadonlySet<string> | null = null
-  void listSystemFontFamilies().then((families) => { installedFonts = new Set(families.map((f) => f.toLowerCase())) }).catch((err) => console.warn('[fonts] system font scan failed', err))
+  let installedFontNames: readonly string[] | null = null
+  void listSystemFontFamilies().then((families) => { installedFontNames = families; installedFonts = new Set(families.map((f) => f.toLowerCase())) }).catch((err) => console.warn('[fonts] system font scan failed', err))
   tsHost = createTsActorHost({
     exportJobs,
     installedFonts: () => installedFonts,
+    installedFontNames: () => installedFontNames,
     // Built-in style packages ride beside the built-in Motifs (electron-builder
     // extraResources); user packages live in the data root.
     styleDirs: {
@@ -1116,6 +1160,7 @@ app.whenReady().then(async () => {
     enqueueWorkspaceCopy: (id, p) => backend!.enqueueWorkspaceCopy(id, p, workspaceEvents.requireCurrent()),
     readFile: (p) => fs.readFileSync(p, 'utf8'),
     rasterizeSvg: (p) => rasterizeSvg(p, path.join(dataRoot.cacheDir, 'svg-import')),
+    stageGenerated: (fileName, text) => stageGeneratedFile(path.join(dataRoot.cacheDir, 'generated'), fileName, text),
     statPath: (p) => {
       try {
         const st = fs.statSync(p)
@@ -1146,6 +1191,7 @@ app.whenReady().then(async () => {
     emitLog: (entry) => { void backend!.invoke('log_emit', JSON.stringify({ input: entry })) },
     listMotifs: () => backend!.invoke('list_motifs', '{}'),
     motifStore,
+    filterLibrary: new FilterLibrary(path.join(dataRoot.dataRoot, 'filters-library'), { trash: (p) => shell.trashItem(p) }),
     motifBuiltins,
     appSettings,
     viewState,
@@ -1469,7 +1515,7 @@ app.whenReady().then(async () => {
   // channel set that selects for it. Awaited here beside the host rather than
   // imported at module top so `backend:invoke` closes over both without pulling
   // the MCP SDK into the entry chunk.
-  const { callClipComputeTool, readMediaFrameDataUrl, readMediaDescription } = await import('./mcp/server.js')
+  const { callClipComputeTool, readMediaFrameDataUrl, readMediaDescription, runFiltersUiTool } = await import('./mcp/server.js')
   const { AUDIO_FX_CHANNELS, CLIP_COMPUTE_CHANNELS } = await import('./state/router.js')
 
   const motifNative = loadMotifNative(motifTuning)
@@ -2082,6 +2128,14 @@ app.whenReady().then(async () => {
       const json = await backend!.invoke(channel, JSON.stringify(merged))
       return JSON.parse(json)
     }
+    // The Filters panel's look and library tools: served by the MCP host's
+    // own tool functions, recorded as the user.
+    if (tsHost && channel === 'filters_ui') {
+      // The editor's own panel only, as `filter:compiled`: the library's writes
+      // and trash are not for another window or frame.
+      if (_e.sender !== mainWindow?.webContents || _e.senderFrame !== mainWindow?.webContents.mainFrame) throw new Error('The Filters panel requires the editor window');
+      return runFiltersUiTool(tsHost, (args ?? {}) as { tool?: unknown; args?: unknown })
+    }
     // TS actor splitter: route non-Rust channels into the TS host.
     // Consulted AFTER main-only intercepts above, BEFORE the Rust fallthrough.
     if (tsHost) {
@@ -2373,7 +2427,7 @@ app.whenReady().then(async () => {
   // `evt:<event>`. Backs the renderer's `emit()` → `listen()` path (e.g. the
   // main window streaming on-demand telemetry to the Performance Monitor).
   ipcMain.handle('app:emit', (_e, { event, payload }: { event: string; payload?: unknown }) => {
-    broadcastEvent(BrowserWindow.getAllWindows(), event, payload)
+    broadcastEvent(userFacingWindows(), event, payload)
   })
 
   // Performance Monitor snapshot — see metrics.ts.
@@ -2391,7 +2445,7 @@ app.whenReady().then(async () => {
       ? ['openDirectory']
       : ['openFile']
     if (o.multiple) properties.push('multiSelections')
-    const res = await dialog.showOpenDialog(mainWindow!, {
+    const res = await dialog.showOpenDialog(BrowserWindow.fromWebContents(_e.sender) ?? mainWindow!, {
       title: o.title,
       defaultPath: o.defaultPath,
       // Filters are meaningless for a directory picker.
@@ -2407,7 +2461,7 @@ app.whenReady().then(async () => {
       defaultPath?: string
       filters?: { name: string; extensions: string[] }[]
     }
-    const res = await dialog.showSaveDialog(mainWindow!, {
+    const res = await dialog.showSaveDialog(BrowserWindow.fromWebContents(_e.sender) ?? mainWindow!, {
       title: o.title,
       defaultPath: o.defaultPath,
       filters: o.filters,
@@ -2423,6 +2477,7 @@ app.whenReady().then(async () => {
   const migrationFs: MigrationFs = {
     exists: (p) => fs.existsSync(p),
     isDirectory: (p) => { try { return fs.statSync(p).isDirectory() } catch { return false } },
+    isSymlink: (p) => { try { return fs.lstatSync(p).isSymbolicLink() } catch { return false } },
     readDir: (p) => { try { return fs.readdirSync(p) } catch { return [] } },
     readFileText: (p) => fs.readFileSync(p, 'utf8'),
     readFileBytes: (p) => fs.readFileSync(p),
@@ -2452,8 +2507,8 @@ app.whenReady().then(async () => {
   // success: write data_root + the pending-delete marker, return ready-to-
   // relaunch (does NOT relaunch — the renderer times that via dataRoot:relaunch).
   // On failure: roll back the new root and return the error (data_root unchanged).
-  ipcMain.handle('dataRoot:pickAndMigrate', async (): Promise<DataRootMigrateResult> => {
-    const picked = dialog.showOpenDialogSync(mainWindow!, {
+  ipcMain.handle('dataRoot:pickAndMigrate', async (e): Promise<DataRootMigrateResult> => {
+    const picked = dialog.showOpenDialogSync(BrowserWindow.fromWebContents(e.sender) ?? mainWindow!, {
       title: localized(dialogTag(), { en: 'Choose a new data folder', ru: 'Выберите новую папку данных' }),
       properties: ['openDirectory', 'createDirectory'],
     })
@@ -2867,20 +2922,53 @@ app.whenReady().then(async () => {
     fs.mkdirSync(await guardFsPath(p), { recursive: recursive ?? false })
   })
   ipcMain.handle('fs:readFile', async (_e, { path: p }: { path: string }) => fs.readFileSync(await guardFsPath(p)))
+  const isMainFrameOf = (event: Electron.IpcMainInvokeEvent, win: BrowserWindow | null | undefined) =>
+    !!win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
   const assertFontSender = (event: Electron.IpcMainInvokeEvent) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame)
+    if (!isMainFrameOf(event, mainWindow)) throw new Error('Untrusted font request')
+  }
+  // The Settings window's font picker (ADR 0178) lists and previews installed
+  // fonts; a project's pooled files stay the editor's.
+  const assertSystemFontSender = (event: Electron.IpcMainInvokeEvent) => {
+    if (!isMainFrameOf(event, mainWindow) && !isMainFrameOf(event, secondaryWindow(SETTINGS_WINDOW_LABEL)))
       throw new Error('Untrusted font request')
   }
   ipcMain.handle('font:listFamilies', (event) => {
-    assertFontSender(event)
+    assertSystemFontSender(event)
     return listSystemFontFamilies()
   })
   ipcMain.handle('font:resolve', async (event, args: unknown) => {
-    assertFontSender(event)
+    assertSystemFontSender(event)
     const family = (args as { family?: unknown } | null)?.family
     if (typeof family !== 'string' || !family.trim() || family.length > 512)
       throw new Error('Invalid font family')
     return resolveSystemFont(family.trim())
+  })
+  // A project font's bytes, named by its media id: the path comes from the
+  // pool, never from the renderer, and only a Font item whose file still
+  // reads as a font is served.
+  ipcMain.handle('font:readPooled', async (event, args: unknown) => {
+    assertFontSender(event)
+    const mediaId = (args as { mediaId?: unknown } | null)?.mediaId
+    if (typeof mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error('Invalid media id')
+    return readPooledFont(tsHost?.actor.snapshot() ?? null, mediaId)
+  })
+  // A project LUT, parsed, named by its media id: like a font, the path comes
+  // from the pool and only a Lut item whose file still parses is served.
+  ipcMain.handle('lut:readPooled', async (event, args: unknown) => {
+    assertFontSender(event)
+    const mediaId = (args as { mediaId?: unknown } | null)?.mediaId
+    if (typeof mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error('Invalid media id')
+    return readPooledLut(tsHost?.actor.snapshot() ?? null, mediaId, tsHost ? (item) => tsHost!.poolFiles.settle(item) : undefined)
+  })
+
+  // A project filter's compiled programs (ADR 0174), named by its id: main
+  // compiles the open project's stored source; the renderer never sends one.
+  ipcMain.handle('filter:compiled', async (event, args: unknown) => {
+    assertFontSender(event)
+    const filterId = (args as { filterId?: unknown } | null)?.filterId
+    if (typeof filterId !== 'string' || !/^[0-9a-f-]{36}$/i.test(filterId)) throw new Error('Invalid filter id')
+    return compiledProjectFilter(tsHost?.actor.snapshot() ?? null, filterId)
   })
 
   // Native IPC video-sink write. Binary frame in (ArrayBuffer/typed array),

@@ -78,8 +78,38 @@
 }
 .font-select small { display: block; color: var(--muted-foreground); }
 .font-select-popup {
-  max-height: min(calc(360 * var(--ui-px)), var(--available-height));
+  display: flex;
+  flex-direction: column;
+  min-width: min(max(var(--anchor-width), calc(260 * var(--ui-px))), var(--available-width));
+  max-height: min(calc(420 * var(--ui-px)), var(--available-height));
   max-width: min(calc(480 * var(--ui-px)), var(--available-width), calc(100vw - calc(32 * var(--ui-px))));
+}
+/* The search stays put while the list scrolls under it. */
+.font-select-search {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  padding: calc(4 * var(--ui-px)) calc(6 * var(--ui-px)) calc(6 * var(--ui-px));
+  color: var(--muted-foreground);
+}
+.font-select-search .app-input { flex: 1 1 auto; min-width: 0; }
+.font-select-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.font-select-group-label {
+  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px)) calc(2 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  color: var(--muted-foreground);
+}
+/* Each row is set in its own face at a size that shows it. Rows off screen
+ * skip layout, so a machine with hundreds of fonts resolves only the faces
+ * in view. */
+.font-select-list .app-menu-item-label { font-size: var(--font-size-label); }
+.font-select-list .app-menu-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(28 * var(--ui-px));
+}
+.font-select-empty:not(:empty) {
+  padding: calc(8 * var(--ui-px));
+  color: var(--muted-foreground);
 }
 
 /* AppSlider — track/thumb skin replacing the native range input. */
@@ -436,6 +466,20 @@
 .app-color-pick:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+.app-color-pick[aria-pressed="true"] {
+  color: var(--foreground);
+  border-color: var(--ring);
+}
+/* An effect's mask row: the shape select fills, its canvas toggle sits after. */
+.prop-effect-mask-control {
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+}
+.prop-effect-mask-control > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Timecode field: one .app-input-skinned box holding four borderless numeric

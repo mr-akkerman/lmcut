@@ -44,7 +44,8 @@ export interface TasteView {
   /** Graphic role → the style's example Motifs for it (or TASTE.md's):
    *  a starting point an agent uses, forks or departs from, not a template. */
   motifs: Record<string, TasteRoleMotifs>
-  /** Font slot → which of its families this machine has (with the host's
+  /** Font slot → which of its families draw here: core, the open project's
+   *  fonts, the library, a generic family or installed (with the host's
    *  installed list; absent without one). */
   fonts?: Record<string, { wanted: string[]; resolved: string | null; missing: string[] }>
   /** Dotted token path → the layer that set it. */
@@ -176,7 +177,7 @@ function mergeMotifs(style: MotifsByRole, taste: MotifsByRole, lookup: MotifLook
  *  default style alone). Throws only when the default style itself is
  *  missing — a broken install, not an authoring mistake. `motif` looks ids
  *  up in the Motif catalog; without it, role Motifs are listed unchecked. */
-export function tasteView(dirs: StyleDirs, projectDir: string | null, opts: { motif?: MotifLookup; fonts?: ReadonlySet<string> | null } = {}): TasteView {
+export function tasteView(dirs: StyleDirs, projectDir: string | null, opts: { motif?: MotifLookup; fonts?: ReadonlySet<string> | null; drawable?: (family: string) => boolean } = {}): TasteView {
   const diagnostics: TasteDiagnostic[] = []
   const file = readTasteFile(projectDir)
   const tasteData = file && 'frontmatter' in file ? file.frontmatter : null
@@ -216,7 +217,9 @@ export function tasteView(dirs: StyleDirs, projectDir: string | null, opts: { mo
   const tokens = unflatten(flat)
   const installed = opts.fonts
   const fonts = installed && tokens.fonts ? Object.fromEntries(Object.entries(tokens.fonts).map(([slot, wanted]) => {
-    const has = (f: string) => installed.has(f.toLowerCase())
+    // Every source the renderer draws from (core, project, library, generic,
+    // installed) when the host gives them; else installed fonts alone.
+    const has = opts.drawable ?? ((f: string) => installed.has(f.toLowerCase()))
     return [slot, { wanted, resolved: wanted.find(has) ?? null, missing: wanted.filter((f) => !has(f)) }]
   })) : undefined
   const revision = createHash('sha256').update(pkg.hash).update('\0').update(file && 'text' in file ? file.text : '').digest('hex')

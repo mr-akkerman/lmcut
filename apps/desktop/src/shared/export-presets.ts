@@ -1,8 +1,12 @@
 import { DEFAULT_EXPORT_SETTINGS, mergeSettings, resolveOutputDims, type CompDims, type ExportSettings } from './exportSettings';
 import { resolveExportRequest, ExportValidationError } from './exportValidation';
 
-/** Portable output intent. Machine engine choices and destinations are never recipes. */
-export type ExportPresetValues = Omit<ExportSettings, 'encoderEngine' | 'decodeEngine' | 'hwAccel'>;
+/** Portable output intent. Machine engine choices and destinations are never
+ *  recipes, and neither is what a project does with its captions: a recipe
+ *  saved before those fields existed must keep reading as complete. */
+export type ExportPresetValues = Omit<ExportSettings, NonPortableKey>;
+type NonPortableKey = 'encoderEngine' | 'decodeEngine' | 'hwAccel' | 'burnCaptions' | 'captionsFile';
+const NON_PORTABLE: ReadonlySet<string> = new Set<NonPortableKey>(['encoderEngine', 'decodeEngine', 'hwAccel', 'burnCaptions', 'captionsFile']);
 export interface ExportPreset {
   id: string;
   name: string;
@@ -27,7 +31,7 @@ export const DEFAULT_EXPORT_PRESET_ID = 'builtin:match';
 export function exportPresetValues(settings: ExportSettings): ExportPresetValues {
   const result: Record<string, unknown> = {};
   for (const key of Object.keys(DEFAULT_EXPORT_SETTINGS) as (keyof ExportSettings)[]) {
-    if (key !== 'encoderEngine' && key !== 'decodeEngine' && key !== 'hwAccel') result[key] = settings[key];
+    if (!NON_PORTABLE.has(key)) result[key] = settings[key];
   }
   return { ...result, audio: { ...settings.audio, include: settings.includeAudio } } as ExportPresetValues;
 }
@@ -101,7 +105,7 @@ export function validateExportPresetValues(input: unknown): ExportPresetValues {
 /** Patch portable fields without a project; omitted fields retain the recipe's values. */
 export function patchExportPresetValues(baseValues: ExportPresetValues, patch: unknown): ExportPresetValues {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new ExportValidationError('Preset settings must be an object');
-  if (Object.keys(patch).some(key => !Object.hasOwn(base, key))) throw new ExportValidationError('Preset settings may contain only portable output fields; engines, paths and ranges are excluded');
+  if (Object.keys(patch).some(key => !Object.hasOwn(base, key))) throw new ExportValidationError('Preset settings may contain only portable output fields; engines, paths, ranges and caption outputs are excluded');
   const next = { ...baseValues, ...patch };
   const height = next.resolutionHeight ?? 1080;
   const fps = next.fps ?? 30;

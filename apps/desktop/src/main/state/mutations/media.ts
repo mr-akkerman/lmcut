@@ -147,6 +147,15 @@ export function applySetMediaRotation(pool: Record<string, MediaItem>, id: Uuid,
 /** Layer ids referencing this media, in composition-then-track-then-layer
  *  order, across EVERY composition — a Group's clip pins its media too.
  *  VideoClip/Audio/ImageOverlay only. */
+/** The effects that read `id` as their asset (a LUT, ADR 0175), with their
+ *  layers, and the looks whose templates do. */
+export function assetReferences(p: Project, id: Uuid): { effects: Array<{ layer: Uuid; effect: Uuid }>; looks: string[] } {
+  const effects: Array<{ layer: Uuid; effect: Uuid }> = []
+  for (const { layer: l } of eachLayer(p)) for (const e of l.effects) if (e.asset?.media_id === id) effects.push({ layer: l.id, effect: e.id })
+  const looks = Object.entries(p.looks).filter(([, look]) => look.effects.some((t) => t.asset?.media_id === id)).map(([key]) => key)
+  return { effects, looks }
+}
+
 export function referencingLayers(p: Project, id: Uuid): Uuid[] {
   const out: Uuid[] = []
   for (const { layer: l } of eachLayer(p)) {

@@ -22,6 +22,10 @@ export interface ExportJob {
   queued?: { reason: Exclude<ResourceWaitReason, 'budget-too-small'>; holders: ResourceHolder[] };
   /** A typed failure also carries its variant (`error`) and data, flat. */
   error?: { code: string; message: string; [key: string]: unknown };
+  /** The subtitle file `settings.captionsFile` wrote beside the published video. */
+  captions_path?: string;
+  /** Why that file was not written although asked for; the video is unaffected. */
+  captions_error?: { code: string; message: string; path?: string };
 }
 export interface ExportRun extends ExportJob { staging_path: string; encoded_video_path: string; encoded_audio_path: string; renderer_token: string }
 export const exportTerminal = (state: ExportJobState): state is 'completed' | 'failed' | 'cancelled' => ['completed', 'failed', 'cancelled'].includes(state);

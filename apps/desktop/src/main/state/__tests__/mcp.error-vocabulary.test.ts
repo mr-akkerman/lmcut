@@ -458,7 +458,7 @@ describe('the export, render and Motif file routes refuse in the model', () => {
     const r = await handleCallTool(rawBackend(), () => rawHost() as never, 'start_export', { without: ['effects'] }) as Answer
     expect(r.isError).toBe(true)
     expect(r.structuredContent).toMatchObject({ code: 'invalid_params', error: 'UnknownArgument', field: 'without' })
-    expect(r.content![0]!.text).toContain('render_frames takes without')
+    expect(r.content![0]!.text).toContain('render_frames or analyze_look takes without')
   })
 
   it('a failed export job reports its cause without the IPC wrapper', async () => {

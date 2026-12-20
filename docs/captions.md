@@ -64,27 +64,109 @@ settings ignored).
 
 ## Fonts
 
-Liberation Sans and Noto Sans SC are bundled and loaded into the preview
-(`document.fonts`) and the export Worker (`self.fonts`) before compositing
-(`renderer/render/fonts/registry.ts`). The default caption family is the chain
-`"Liberation Sans, Noto Sans SC"`. Other families are resolved best-effort
-before the Worker starts (`resolveFontsForFamilies` → `font:resolve` →
-`main/fonts/resolveSystemFont.ts`, an sfnt `name`-table scan) and passed in as
-bytes; the Worker never resolves fonts. Unresolved families fall back to the
-bundled chain. Only the bundled fonts are deterministic across machines.
+Four sources, in the order a layer's `font.family` is looked up
+(`renderer/render/fonts/registry.ts`; [ADR 0173](adr/0173-fonts-are-a-shipped-library-and-pool-items.md)).
+Agents see them all through `list_fonts`:
+
+- **Core.** Liberation Sans and Noto Sans SC are loaded into the preview
+  (`document.fonts`) and the export Worker (`self.fonts`) before compositing.
+  The default caption family is the chain `"Liberation Sans, Noto Sans SC"`.
+- **Project.** A `.ttf` / `.otf` imported into the pool (`import_media`, the
+  import dialog or a drop) is a `Font` item: copied into `Media/` like any
+  file, its family, weight range (`OS/2` weight, or the `fvar` `wght` axis)
+  and italic bit read from its own tables at import (`main/fonts/fontFile.ts`,
+  bounds-checked; files over 32 MB, WOFF / WOFF2, collections and files that
+  name no usable family are refused, nothing written). The renderer reads the
+  pooled file by media id over `font:readPooled` (main resolves the path from
+  the pool and serves only a file that still reads as a font) and registers it
+  under that family with its weight and style: the export gets the project
+  fonts its layers name, the preview every project font (removed or replaced
+  files leave the preview too). A project font shadows a library or installed
+  font of the same name; one named like a core family is never drawn. A
+  project font a layer names whose file is missing or changed fails the
+  export (relink it or choose another font) and is reported by
+  `font-unavailable`, rather than drawn in another face. A Font item is never
+  placed on the timeline (a drop is refused, `add_layers` names the family to
+  set instead); `check_composition` reports `font-unavailable` for a family
+  no source can draw.
+- **Library.** Open-licensed families with Latin and Cyrillic ship in
+  `assets/fonts/library/`, listed with their category (sans, display,
+  handwriting, serif, mono) and weight range in `shared/fontLibrary.ts`; each
+  family's SIL Open Font License is in `licenses/` beside them. A family is
+  fetched only when something asks for it: the export gets the faces of the
+  families its layers use, the preview loads them on each project snapshot,
+  and the font picker (`FontSelect`) loads the whole library into the
+  document when its list first opens, so each row shows in its own face.
+  A library file that fails to load fails the export rather than
+  rendering a different face (it ships with the app, so that is a broken
+  build); the preview keeps the fallback and asks for that family again on a snapshot
+  at least 30 s later; other families are not held back.
+  A variable face registers with its weight range, so every weight
+  between draws without synthesis; italic is synthesized. Text measured
+  before a face landed is laid out again (`TextSprite` keys its layout on
+  `fontGeneration()`, and Pixi's cached line metrics are cleared), and the
+  preview repaints.
+- **Installed.** Other families are resolved best-effort before the Worker
+  starts (`resolveFontsForFamilies` → `font:resolve` →
+  `main/fonts/resolveSystemFont.ts`, an sfnt `name`-table scan) and passed in
+  as bytes; the Worker never resolves fonts.
+
+Unresolved families fall back to the core chain. Core, project and library
+fonts look the same on every machine; an installed font only where it is
+installed.
 
 ## Caption panel
 
 `CaptionsPanel` lists the cues of **every** caption-role track in the project,
 flattened in time order. Activating a cue selects its layer, seeks to its
 start and reveals it in the Timeline; inline text edits commit on blur via
-`update_layer_params`. The style row (size, outline width, colour) calls
+`update_layer_params`. The style row (font, size, outline width, colour, word
+highlight and its colour) calls
 `restyle_captions` over all caption tracks in one undo step; outline width 0
 stores `null` (no outline); colour commits are debounced. It is the panel's
 channel, not an MCP tool: an agent changes the caption tokens and calls
 `restyle_to_taste { captions: true }`. `merge_captions` folds
 cues of one lane into the earliest; `export_captions` returns an SRT/VTT body
 (MCP only), with `range` clipped to a range export's span and shifted to 0.
+
+## Karaoke highlight
+
+A Text layer's `karaoke` (`null` = off, [ADR 0172](adr/0172-karaoke-is-a-text-style-with-derived-words.md)) lights its words as they are
+spoken: `Word` lights the word being spoken, `Fill` every word spoken so far.
+A word stays lit through the pause after it until the next one starts. Any Text
+layer may carry it; captions are what it is for.
+
+The words are derived, never stored (`shared/karaoke.ts`). The caption's
+`lmcut.caption_timing` words are used while that record still describes the
+layer: same text (whitespace aside), same duration, provenance other than
+`none`, and the clip it was transcribed from (`source`) still playing the same
+source the same way — the rule § Text correction applies. A trim that moves the
+cue's start and an extension that restores its length is not detected; the
+words then light shifted, as text correction would read them. Otherwise — an imported subtitle, an edited or trimmed cue — the
+layer's span is shared out by word length in characters; unspaced CJK text
+lights one character at a time. Punctuation never takes its own share:
+closing punctuation lights with the unit before it, opening brackets and
+quotes with the unit after. The summary projection times the words
+(`karaoke_words`, only while the highlight is on; `spoken_words` carries the
+recorded words alone, highlight or not, for the search palette) and
+`resolveView.ts` picks the lit span at each frame, so
+preview and export light the same words.
+
+Drawing (`render/karaokeMarkup.ts`, `TextSprite`): the lit span is Pixi tagged
+text in its own fill over the exact lines the plain text wraps into, joined
+with hard breaks, because Pixi's tagged layout wraps on spaces only and would
+otherwise run a CJK caption off its box once lit. Only the fill changes, so the
+box fit, outline and shadow are the plain text's. The tag name is chosen per
+text so caption text cannot spell it. A typewriter entrance lights only what it
+has typed.
+
+Surfaces: the Inspector's **Word highlight** section (Off / Current word / Fill
+as spoken, and a colour) on one layer; the caption panel's style card on every
+caption (`restyle_captions`, one undo step). Over MCP, `update_layer_params`
+`karaoke` on one layer, or the caption token `karaoke: { mode, color }` in
+`TASTE.md` (a palette name or hex; `null` turns it off) and
+`restyle_to_taste { captions: true }` for all of them; new captions take the
+token as they are laid.
 
 ## Text correction
 
@@ -137,6 +219,8 @@ linked, transitioned or marker-anchored captions keep their boundaries.
 
 ## Scope
 
-Video export is burn-in only; there is no soft-subtitle mux or sidecar file
-export in the export dialog. Not built: word-level/karaoke highlight,
-per-project font files, kinsoku line breaking.
+An export burns captions in by default and can write them as an SRT or WebVTT
+file beside the video instead of, or as well as, burning them in
+([export.md § Captions](export.md#captions)); there is no soft-subtitle stream
+muxed into the video. Not built: kinsoku line breaking, WOFF / WOFF2 and
+`.ttc` project fonts (ADR 0173).

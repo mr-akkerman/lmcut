@@ -42,6 +42,9 @@ import {
   type MediaDropSnapOptions,
 } from "./mediaDrag";
 import { previewTrackId } from "./placement";
+import { useProjectStore } from "../state/projectStore";
+import { applyFilterAsAdjustment, applyFilterToLayer, droppedFilter, endFilterDrag, isFilterDrag, revealDroppedLayer } from "../panels/filterDrag";
+import { tryMutate } from "../errors/tryMutate";
 import { ReviewCuts, ReviewFocusWash, ReviewGhosts, ReviewWasFrames } from "./ReviewMarks";
 
 export function TrackLane({
@@ -313,6 +316,50 @@ export function TrackLane({
     return out;
   }, [dragLayerById, dragState, fpsDen, fpsNum, track.id]);
 
+  // A filter, look or LUT from the Filters panel (`panels/filterDrag.ts`):
+  // onto a clip it joins the clip's chain, onto empty lane it lands on a new
+  // Adjustment layer. A locked lane takes neither.
+  const [filterOver, setFilterOver] = useState(false);
+  // A clip that cannot take a visual effect (audio, locked) refuses the drop
+  // where it is, rather than lighting up and failing on release.
+  const filterTargetRefuses = (target: EventTarget | null): boolean => {
+    const el = target instanceof Element ? target.closest("[data-layer-id]") : null;
+    const id = el?.getAttribute("data-layer-id");
+    const layer = id ? useProjectStore.getState().layerById.get(id) : undefined;
+    return !!layer && (layer.locked || layer.params.kind === "Audio");
+  };
+  const onFilterDragOver = (e: React.DragEvent<HTMLDivElement>): boolean => {
+    if (!isFilterDrag(e.dataTransfer)) return false;
+    if (track.locked || filterTargetRefuses(e.target)) {
+      if (filterOver) setFilterOver(false);
+      return true;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!filterOver) setFilterOver(true);
+    return true;
+  };
+  const onFilterDrop = (e: React.DragEvent<HTMLDivElement>): boolean => {
+    if (!isFilterDrag(e.dataTransfer)) return false;
+    setFilterOver(false);
+    const payload = droppedFilter(e.dataTransfer);
+    endFilterDrag();
+    if (!payload || track.locked || filterTargetRefuses(e.target)) return true;
+    e.preventDefault();
+    const target = e.target instanceof Element ? e.target.closest("[data-layer-id]") : null;
+    const layerId = target?.getAttribute("data-layer-id") ?? null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pointerXPx = e.clientX - rect.left;
+    void tryMutate(
+      () => (layerId !== null
+        ? applyFilterToLayer(layerId, payload)
+        : applyFilterAsAdjustment(payload, { compositionId, pointerXPx, pxPerSec, fpsNum, fpsDen })
+          .then((id) => { if (id !== null) revealDroppedLayer(id); })),
+      `filter drop: ${payload.name}`,
+    );
+    return true;
+  };
+
   const onDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
       if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)) return;
@@ -515,9 +562,10 @@ export function TrackLane({
       style={{ height }}
       onPointerDown={onMarqueeDown}
       onContextMenu={onLaneContextMenu}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      onDragOver={(e) => { if (!onFilterDragOver(e)) onDragOver(e); }}
+      onDragLeave={(e) => { if (filterOver && (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))) setFilterOver(false); onDragLeave(e); }}
+      onDrop={(e) => { if (!onFilterDrop(e)) onDrop(e); }}
+      data-filter-drop={filterOver ? "" : undefined}
     >
       {/* The selected gap (docs/features.md#ripple-delete). It takes pointer
           events only to carry its tooltip; every press on it bubbles to the
@@ -590,6 +638,10 @@ export function TrackLane({
             <span className="ml-auto shrink-0 rounded bg-black/35 px-1 py-0.5">
               {visibleDropPreview.plan.validity === "cycle"
                 ? t("timeline.drop_cycle")
+                : visibleDropPreview.plan.validity === "font"
+                  ? t("timeline.drop_font")
+                : visibleDropPreview.plan.validity === "lut"
+                  ? t("timeline.drop_lut")
                 : visibleDropPreview.plan.validity === "locked"
                   ? t("timeline.drop_locked", { defaultValue: "Locked" })
                   : t("timeline.drop_collision", { defaultValue: "Overlap" })}

@@ -19,6 +19,9 @@ const THEMES: Record<
   // hues would claim it is that kind. The Group glyph on the block is what
   // names it; the surface only has to read as "not one of the five".
   CompositionRef: { surface: "#22262b", accent: "#8a94a0" },
+  // An Adjustment layer (ADR 0176) draws nothing of its own; a muted green
+  // reads as "a grade over what is below", apart from every media hue.
+  Adjustment: { surface: "#1d2723", accent: "#6fb08f" },
 };
 
 /**

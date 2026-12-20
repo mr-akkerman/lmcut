@@ -193,6 +193,13 @@ describe('validate: timing fields', () => {
 })
 
 describe('validate: fields one kind owns', () => {
+  it('a Text layer\'s karaoke style', () => {
+    for (const bad of [{ mode: 'Word' }, 'on', { mode: 'Bounce', color: { r: 0, g: 0, b: 0, a: 255 } }, { mode: 'Word', color: { r: 300, g: 0, b: 0, a: 255 } }, { mode: 'Word', color: { r: 0, g: 0, b: 0, a: 255 }, extra: 1 }])
+      expect(commandError(withParams(textParams({ karaoke: bad })))).toMatchObject({ error: 'InvalidArgument', field: 'karaoke', detail: expect.stringContaining('karaoke must be null') })
+    expect(() => validate(withParams(textParams({ karaoke: { mode: 'Fill', color: { r: 255, g: 210, b: 0, a: 255 } } })))).not.toThrow()
+    expect(() => validate(withParams(textParams({ karaoke: null })))).not.toThrow()
+  })
+
   it('a VideoClip\'s crop, and only a VideoClip\'s', () => {
     const bad = { x: 0, y: 0, w: 2, h: 1 }
     expect(commandError(withParams(videoParams({ crop: bad })))).toMatchObject({ error: 'InvalidArgument', field: 'crop', detail: expect.stringContaining('positive rectangle') })

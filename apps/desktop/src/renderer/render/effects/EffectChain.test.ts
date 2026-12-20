@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlphaFilter, BlurFilter } from "pixi.js";
 import type { EffectView } from "../../ipc";
 import { EffectChain } from "./EffectChain";
+import { HEAVY_EFFECTS_PER_LAYER } from "../../../shared/effects/params";
+import { getDescriptor } from "./effectRegistry";
 import {
   resetEffectOverrides,
   setEffectDisabled,
@@ -40,6 +42,27 @@ describe("EffectChain", () => {
     tap.destroy(); chain.dispose();
   });
 
+  it("hands each enabled effect its frame context on every sync, not only when built", () => {
+    const frame = vi.spyOn(getDescriptor("lut")!, "frame").mockImplementation(() => {});
+    try {
+      const chain = new EffectChain();
+      const asset = { media_id: "lut-1" };
+      const views: EffectView[] = [
+        { id: "l1", kind: "lut", enabled: true, params: {}, asset } as EffectView,
+        { id: "l2", kind: "lut", enabled: false, params: {} } as EffectView,
+      ];
+      const clock = { tUs: 1_500_000, fpsNum: 30, fpsDen: 1 };
+      const [f] = chain.sync(views, 250_000, undefined, clock);
+      chain.sync(views, 500_000);
+      expect(frame).toHaveBeenCalledTimes(2);
+      expect(frame).toHaveBeenNthCalledWith(1, f, { effectId: "l1", tInLayerUs: 250_000, asset, clock });
+      expect(frame).toHaveBeenNthCalledWith(2, f, { effectId: "l1", tInLayerUs: 500_000, asset });
+      chain.dispose();
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it("builds one BlurFilter and applies the resolved strength", () => {
     const chain = new EffectChain();
     const filters = chain.sync([blur("a", 5)], 0);
@@ -58,6 +81,20 @@ describe("EffectChain", () => {
     const disabled: EffectView = { ...blur("a", 5), enabled: false };
     const unknown: EffectView = { id: "u", kind: "nope", enabled: true, params: {} };
     expect(chain.sync([disabled, unknown], 0)).toHaveLength(0);
+  });
+  it("draws only the first heavy effects of a chain past the cap, light ones all", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const chain = new EffectChain();
+    const views = [
+      ...Array.from({ length: HEAVY_EFFECTS_PER_LAYER + 2 }, (_, i) => blur(`b${i}`, i + 1)),
+      chromaView("light"),
+    ];
+    const filters = chain.sync(views, 0);
+    expect(filters).toHaveLength(HEAVY_EFFECTS_PER_LAYER + 1);
+    expect(filters.filter((f) => f instanceof BlurFilter).map((f) => (f as BlurFilter).strength))
+      .toEqual(Array.from({ length: HEAVY_EFFECTS_PER_LAYER }, (_, i) => i + 1));
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });
 

@@ -234,9 +234,9 @@ dispatches nothing. Default-deny: only `APP_SCOPE_TOOLS` /
 `APP_SCOPE_RESOURCES` in `main/mcp/mutationTools.ts` answer — the
 Motif library tools, the export preset tools,
 `get_export_status`, `cancel_export`, `retry_export`, `open_project`,
-`create_project`, `read_project` for views `session` / `effects` / `taste` /
+`create_project`, `list_library`, `delete_from_library`, `read_project` for views `session` / `effects` / `taste` /
 `skill`, and the resources `project://session`, `project://taste`,
-`effects://catalog`, `motifs://current`, `skill://lmcut/*`. One predicate (`servesWithoutProject`) serves both gates;
+`effects://catalog`, `motifs://current`, `filters://library`, `skill://lmcut/*`. One predicate (`servesWithoutProject`) serves both gates;
 `mcp.project-scope` sweeps the whole catalog. `install_motif` with no project
 open proposes as usual; approved then, it rebinds no layers. The renderer is
 not gated.
@@ -268,13 +268,13 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `project://composition` | one composition's settings only (`composition_id`, no tracks); `?composition=<id>` for a Group's |
 | `project://compositions` | every composition (`composition_id`, label, duration) with `ref_count` (Group layers pointing at it; 0 = root or orphan) |
 | `project://media` | the media pool keyed by media id; each row is the item with its `media_id` and `derivatives` |
-| `project://tracks` | a composition's tracks (`track_id`, `enabled`, `locked`, `role`) with layer **envelopes** keyed like the edit records (`layer_id`, `effects[].effect_id`) and carrying what tells layers apart: `media_id`, Text `content` (first 80 chars), Audio `role`, `motif_id`, a Group's `composition_id`, `rate` when ≠ 1 — what an agent plans timeline edits against |
+| `project://tracks` | a composition's tracks (`track_id`, `enabled`, `locked`, `role`) with layer **envelopes** keyed like the edit records (`layer_id`, `effects[].effect_id`) and carrying what tells layers apart: `media_id`, Text `content` (first 80 chars), Audio `role`, `motif_id`, a Group's `composition_id`, `rate` when ≠ 1, an effect's `asset { media_id }` and its mask's `shape` when set (the mask's tracks are `project://layers/{id}`'s) — what an agent plans timeline edits against |
 | `project://layers/{id}` | one layer in full (`layer_id`, params, effects with `effect_id`), from any composition; stored key times as `local_t_us` |
 | `project://markers` | a composition's markers as marker records (`marker_id`, `t_us`, `t_end_us`, `anchor`) |
 | `project://links` | a composition's links as link records `{ link_id, composition_id, members }` |
 | `project://transitions` | a composition's transitions as transition records (`transition_id`, `from_layer_id`, `to_layer_id`) |
 | `project://settings` | editing preferences, `audio_roles` (role gain / mute / solo) and `metadata`; `modified_at` moves on every recorded edit and is restored by undo/redo/restore — compare for change, not order |
-| `project://taste` | the merged style (`extends` in `TASTE.md`, else `lmcut-default`) + overrides: roles, tokens, example `motifs` per role, `fonts` resolved against installed families, provenance, diagnostics, revision. Pixel tokens are for a 1080-px frame. Read fresh every call; the app never writes `TASTE.md` |
+| `project://taste` | the merged style (`extends` in `TASTE.md`, else `lmcut-default`) + overrides: roles, tokens, example `motifs` per role, `fonts` per slot (`wanted`, `resolved`, `missing`) resolved against what renders here — core, project fonts, the library and installed families; absent until this machine's fonts are scanned, provenance, diagnostics, revision. Pixel tokens are for a 1080-px frame. Read fresh every call; the app never writes `TASTE.md` |
 | `project://session` | active work session (or null; `brief_id` names the brief it serves), recent sessions, history lock, `project_id` (the open project's id, which a pointer names; null on the start screen), `project`, `recent_projects`, `default_parent_folder` |
 | `project://tacks` | the opening's tacks, oldest first (see *Tacks*) |
 | `project://briefs` | the user's briefs, oldest first; `?status=` and `?composition=` filter; subscribable (see *Briefs*) |
@@ -289,7 +289,8 @@ path nodes keep their stored `id` (`get_param_track` answers them as
 | `media://{id}/analysis` | deterministic shot report at default params (`analyze_clip`'s `src_*` shape, no `mapping`), computed on a miss, shared with `analyze_clip` |
 | `media://{id}/description` | cached clip descriptions for the app's preferred engine and settings; `404` until `describe_clip` (purpose `clip`) ran; never runs inference |
 | `media://{id}/shot-description` | the same for purpose `shot` |
-| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path |
+| `filters://library` | the app's filter library: saved filters and looks for any project (`list_library`'s answer); no project needed |
+| `effects://catalog` | every effect kind with param defaults, ranges and the keyframe path; `asset: "Lut"` on the kind that reads a LUT; `shader` (declared params, the app's meta, the WGSL) on a built-in shader filter; `custom_filter` (the WGSL contract) and, with a project open, `project_filters` |
 | `motifs://current` | Motif catalog without HTML (same as `list_motifs`) |
 
 Templates (`resources/templates/list`, RFC 6570): `project://layers/{id}`,
@@ -405,13 +406,36 @@ One line per tool with a near neighbour: why both exist (convention 6).
   motion; Path refuses it) vs the whole record, motion included.
 - `add_effect` vs `update_effect`: adds a working effect with its params vs
   patches one already on the layer.
+- `create_filter` vs `preview_filter`: writes a filter into the project vs
+  draws a draft on a layer through the export path, writing nothing.
+- `create_filter` vs `update_filter`: a new effect kind vs a new revision of
+  one, which every layer using it redraws.
+- `create_filter` vs a built-in shader kind (`vhs`, `crt`, `glitch`, …): a
+  treatment the catalog does not have vs one it ships, ready with an `amount`.
+- `create_filter` vs `create_lut`: a shader computing each pixel (it can read
+  neighbours, time and noise) vs a table mapping each colour to another.
+- `create_filter` vs `save_look`: a new effect kind vs a named chain of
+  effects that already exist.
 - `create_group` vs `add_layers` kind `group` vs `add_group_members`:
   pre-composes layers into a new composition vs places another instance of one
   vs moves layers into an existing Group.
 - `ungroup_layer` vs `delete_composition`: dissolves a plain Group layer into
   its members vs removes a composition nothing places.
 - `delete_media` vs `delete_layers`: removes a pool item (`force` cascades to
-  its layers) vs removes placed layers, leaving the pool.
+  its layers; for a LUT, to the effects and look templates reading it) vs
+  removes placed layers, leaving the pool.
+- `import_media` of a `.cube` vs `create_lut`: a LUT file on disk vs one an
+  agent writes as text; both answer a `Lut` media record.
+- `create_lut` vs `match_look`: a table the agent computes itself vs one the
+  host fits from a reference picture and applies to a layer.
+- `save_look` vs `save_to_library`: a look kept in this project vs a filter or
+  look copied into the app library for every project.
+- `apply_look` vs `add_effect`: a saved chain appended at once (or as one
+  Adjustment layer) vs one effect.
+- `list_looks` vs `list_library`: what this project can apply now (built-ins
+  and its own) vs what the app keeps, which `use_from_library` copies in.
+- `use_from_library` vs `apply_look`: brings an entry into the project as its
+  own filters and look vs puts a look on layers.
 - `update_marker` vs `set_marker_anchor`: a marker's time, range, label, note,
   colour vs whether it follows a clip.
 - `add_marker` vs `create_tacks`: the user's saved content, only when asked vs
@@ -421,6 +445,9 @@ One line per tool with a near neighbour: why both exist (convention 6).
 - `resolve_pointer` vs `project://tracks` / `project://layers/{id}`: a place
   the user pasted, read whole, vs the reads to use when the ids are already
   held.
+- `search_moments` vs `resolve_pointer` / `describe_clip`: find where words
+  are said or a thing is shown, from text and cached descriptions, vs read a
+  place already known / compute a description that is not cached yet.
 - `apply_transcripts` vs `apply_subtitles`: an engine's transcript with word
   timing vs a `Subtitle` item's cues as authored.
 - `transcribe_clip` vs `extract_clip_audio`: the app's engine transcribes vs
@@ -433,6 +460,11 @@ One line per tool with a near neighbour: why both exist (convention 6).
   a model's description of what is in the shots.
 - `compare_frames` vs `render_frames`: two source frames compared by numbers vs
   the composed output as JPEGs.
+- `analyze_look` vs `analyze_clip`: what one frame or region looks like (tone,
+  colour, palette) vs where shots change and which spans are dark, soft or
+  frozen.
+- `analyze_look` vs `render_frames`: a look as numbers vs as pictures; both
+  draw the timeline the same way.
 - `render_frames` vs `preview_motif`: the timeline as export renders it vs one
   Motif's own canvas at its own times.
 - `render_frames` vs `check_composition`: pixels to look at vs findings from
@@ -448,8 +480,9 @@ One line per tool with a near neighbour: why both exist (convention 6).
   fps and duration vs project-wide editing preferences.
 - `list_export_presets` vs `get_export_options`: the preset library vs the
   resolved settings one job would use.
-- `start_export` vs `export_captions`: a rendered file as a job vs a caption
-  body answered inline.
+- `start_export` vs `export_captions`: a rendered file as a job (with
+  `captions_file`, its subtitle file beside it) vs a caption body answered
+  inline.
 - `list_motifs` vs `read_motif`: the catalog rows vs one Motif's files.
 - `open_motif_draft` vs `update_motif_files`: opens or copies a draft (a
   linked folder you edit with your own tools) vs writes its files when the app
@@ -515,6 +548,33 @@ One line per tool with a near neighbour: why both exist (convention 6).
   the pHash.
 - `describe_clip`, `transcribe_clip`, `extract_clip_audio` — see *Speech* and
   *Video understanding*.
+- `analyze_look { t_us | layer_ids | media_id + src_us?, rect?, without? }` —
+  the numbers of a look, for matching a reference, judging a grade or naming
+  a style. Timeline frames (`t_us` 1–24, or `layer_ids` sampled as
+  `render_frames` samples them, ≤ 24) are drawn by the `render_frames`
+  pipeline at 640 px (wider for a `rect`, so the region keeps about 640 px
+  across), with its refusals; `without: ["effects"]` measures the ungraded
+  picture. `media_id` reads one source frame of a Video or Image item with
+  nothing rendered: a still from its own file (`src_us` must be 0; ffmpeg's
+  `media://{id}/frame/0` is the fallback), a video at `src_us` through
+  `media://{id}/frame/{src_us}` (default 0); an item whose file is gone or
+  changed is refused like any source read (`SourceMissing` /
+  `SourceChanged`), and a picture over 1920² pixels is scaled down before
+  measuring. Exactly one of `t_us`, `layer_ids` or `media_id`. `rect` is a
+  normalised region `{ x, y, w, h }` (0..1 from the top left, inside the
+  frame): the "selected part of the frame". Each frame answers `luma`
+  (p1/p5/p50/p95/p99 of Rec. 709 luma on display values 0..1 and the percent
+  clipped at ≤ 2/255 or ≥ 253/255), `zones` (mean display RGB 0..255 and
+  share in shadows, midtones, highlights: luma thirds), `white_balance`
+  (`temperature`, `tint`: the `white_balance` effect setting that neutralises
+  the cast, measured on near-neutral pixels, or the whole frame when under
+  2 % are; `cast` warm/cool/neutral; clamped to the effect's ±100),
+  `saturation` (HSV, mean and p95), `contrast_rms` (luma standard deviation),
+  `palette` (up to five colours, k-means in CIELAB, deterministic, with
+  shares), `noise_sigma` (Immerkær, 8-bit steps; frames arrive as JPEG, so
+  compare within one source) and `sharpness` (mean Sobel magnitude of luma,
+  0..1). Several frames add `summary`: each scalar's `mean`, `min`, `max`.
+  Pure functions in `shared/look/analyze.ts`. Read-only.
 
 ### Edit tools
 
@@ -529,9 +589,48 @@ order; a file the pool already holds — same file or same bytes — answers
 answers `relinked: true`; files outside `Media/` are copied in, ADR 0151, and
 each record's `path` / `path_rel` name the pooled copy — reserved under
 `Media/` when the copy is queued, with `copying: true` until it lands;
-subtitle documents become `Subtitle` items; `.svg` is rasterised once to a
-2048-px PNG), `delete_media` (`force` cascades like
-`delete_layers`), `add_track`, `delete_track` (A/B roll protected),
+subtitle documents become `Subtitle` items; a `.ttf` / `.otf` becomes a
+`Font` item whose record carries `font: { family, weight: [lo, hi], italic }`
+read from the file — WOFF / WOFF2, collections, files over 32 MB and files
+naming no usable family are refused before anything is written, and a Font
+item placed as a layer is refused with the family to set instead
+([captions.md § Fonts](captions.md#fonts)); `.svg` is rasterised once to a
+2048-px PNG; a `.cube` becomes a `Lut` item whose record carries
+`lut: { dims, size, title }` — over 8 MB, past 65³ / 4096 points, or not a
+valid table is refused before anything is written, and a Lut placed as a layer
+is refused, ADR 0175), `create_lut { cube_text, name }` (the same checks on
+text, before any write; `name` reduced to a safe file stem; staged and
+imported like a file, so the same text answers the same item),
+`match_look { reference, target, strength?, apply_to?, effect_id?, name? }`
+(the reference is a pooled still or video frame `{ media_id, src_us? }`,
+read from the item's own bytes, or a root timeline frame `{ t_us }`; the
+target layer is read as export draws the root at `target.t_us`, default 25,
+50 and 75 % of a root layer's span, a Group's layer needing times; a `rect`
+narrows either. The transfer is fitted in CIELAB — lightness by quantile
+matching with its slope bounded and highlights eased back to identity, `a`
+and `b` by mean and spread with the shift bounded and softened on skin hues —
+blended by `strength` (0..1, default 0.75), baked into a 33³ `.cube` and
+imported like `create_lut`, then a `lut` effect reading it is added last in
+the layer's chain, or `effect_id`'s lut effect is repointed and the target is
+read without it (one pass with that effect off) and switched on. A locked,
+disabled or Audio target is refused before any frame renders, with the
+command layer's own error (`LayerLocked`, `TrackLocked`); the target is
+checked again, and the project must still be the open one with no export
+running, before anything is written. `apply_to` is `layer` (default) or
+`adjustment`: a new Adjustment layer over the target's span, on a fresh track
+right above the top picture lane of the target's composition, holds the lut effect and grades everything
+beneath it there (ADR 0176; not with `effect_id`; answered as
+`adjustment_layer_id`, three commits). Answers `lut_media_id`, `effect_id`, `effect`
+(`added` / `updated`), `t_target_us`, Lab summaries `reference`, `before`,
+`after` and `distance { before, after }`; `after` is the target sampled
+through the baked table, mixed by a repointed effect's static intensity
+(a keyframed one is reported at full). Two commits, the import and the effect
+(three with `apply_to: "adjustment"`, the layer between them); a refused
+step leaves what came before it (the LUT, the layer) and says so), `delete_media`
+(`force` cascades like `delete_layers`; a LUT read by effects or look
+templates refuses with `MediaInUse { referenced_by, effects, looks }`, and
+`force` removes those effects and templates, never their layers or looks),
+`add_track`, `delete_track` (A/B roll protected),
 `rename_track`, `move_track` (refuses the reserved A roll / B roll —
 `TrackReserved`, they keep their place as `restack_layer` keeps them — and a
 track holding a locked layer, `LayerLocked`), `set_track_flags`
@@ -549,7 +648,12 @@ style's tokens for its `graphic_role`), `color` (the composition's size),
 `motif` (props validated against `props_schema`; omitted props take style
 tokens, then manifest defaults; a `media` prop names `"<media_id>"` or
 `"<media_id>@<t_us>"`) and `group` (another instance of an existing
-composition; refuses root, cycles, empty; `t_end_us` defaults to its length).
+composition; refuses root, cycles, empty; `t_end_us` defaults to its length)
+and `adjustment` (no content: its effects grade everything beneath it in its
+composition during its span, mixed by its opacity, ADR 0176; its `transform`
+takes `opacity` alone, a fresh track for it opens right above the top picture
+lane (plain, A-roll or B-roll; caption lanes stay above), `update_layer_params` patches `{ kind: "Adjustment",
+opacity }`, and a transition on it is refused).
 A layer without `track_id` opens a fresh track inside the same commit, in
 `composition_id` (else the root); with one, `composition_id` cross-checks it.
 Keys outside a kind's arm are refused, not dropped. A layer's envelope is two
@@ -630,7 +734,8 @@ boundaries or timing; refuses when under half the caption words align to it;
 answers `changes: [{ layer_id, before, after }]`, ≤ 20 listed),
 `restyle_to_taste` (Text and Motif layers back to style tokens; groups
 `look`/`position`/`motion`, default look + motion — a caption look change is a
-caption-token edit plus `{ captions: true }`; the panel's explicit restyle is
+caption-token edit plus `{ captions: true }`; `look` includes the `karaoke`
+word highlight ([captions.md § Karaoke highlight](captions.md#karaoke-highlight)); the panel's explicit restyle is
 not an MCP tool), `merge_captions`, `export_captions` (SRT/WebVTT body; a read;
 `range` takes `start_export`'s span, snaps it the same way, clips cues to it
 and shifts them to 0).
@@ -691,17 +796,127 @@ timeline-absolute times.
 
 Effects (visual kinds are realtime Pixi filters on the five visual kinds;
 `audio.*` kinds are offline bakes on Audio layers, ADR 0027 / ADR 0063):
-`add_effect { kind, params? }` (unknown kinds refused; the kind must match the
+`add_effect { kind, params?, asset?, mask? }` (unknown kinds refused; the kind must match the
 layer kind, `EffectKindNotApplicable`; `params` sets values at creation, so one
-call adds a working effect), `update_effect { patch: { enabled?, params? } }`
+call adds a working effect; kind `lut` requires `asset: { media_id }` naming a
+`Lut` item, and no other kind takes one; a layer holds at most 8 heavy effects —
+`blur`, `lens_blur`, `tilt_shift`, `glow`, `halation`, enabled or not — and a
+ninth is refused as `InvalidArgument` on `kind`; a project already over it opens
+and draws its first 8 heavy effects), `update_effect { patch: { enabled?, params?, asset?, mask? } }`
 (params as plain numbers, `{ "strength": 8 }`; `null` unsets a key; a value
-written to a keyframed param replaces its keys), `move_effect`,
+written to a keyframed param replaces its keys; `asset` swaps a `lut` effect's
+table and cannot be cleared), `move_effect`,
 `delete_effect`. Param values are numbers in the catalog's ranges
 (`effects://catalog`), and an unset param IS its catalog default
 (`src/shared/effects/params.ts`): the effect record answers it, and a visual
 param is keyframed as `effects[<id>].params[<key>]` with no prior write. An id
 that names no effect on the layer is `EffectNotFound`. `audio.*` params are
 static only (`AudioEffectParamStatic`).
+
+An effect's `mask` (ADR 0176) is where it applies: `{ shape, x, y, w, h,
+rotation, feather, invert }` as plain numbers in the ranges
+`src/shared/effects/mask.ts` holds, in the layer's frame
+([data-model.md](data-model.md) § Effect). Sent fields merge into the mask; a
+mask is started by naming `shape` (on `add_effect`, `shape` is required), the
+fields it leaves out starting at the middle half of the frame, hard-edged;
+`null` in the patch removes it. A value sent for a keyframed field replaces its
+keys. Each field is keyframed as `effects[<id>].mask.<field>`, only on an
+effect that has a mask (`UnknownKeyframeParam` otherwise), its keys held to the
+same ranges. A mask on an `audio.*` effect, another shape, an unknown field or
+an out-of-range value is refused and writes nothing. The effect record carries
+the mask in the same shape (a keyed field as its track).
+
+The built-in shader filters — `vhs`, `film_8mm`, `film_16mm`, `crt`,
+`duotone`, `glitch`, `halftone`, `night_vision`, `thermal`, `comic`,
+`watercolor` — are ordinary kinds written in the custom filter contract
+(`src/shared/filters/builtin`): each takes `amount` (0–100, 0 passes the
+frame through) and stores `color3` params as `<key>_r/_g/_b`; its catalog
+entry carries `shader` `{ declared, meta, written_by: "app", source_wgsl }`,
+the app's metadata and a fuller example of the contract.
+
+Custom filters (ADR 0174, ADR 0177) are the project's own visual effect kinds,
+`custom.<filter_id>`, each a WGSL function `fn shade(color: vec4f, uv: vec2f)
+-> vec4f` over straight RGBA with up to 24 declared params (`number`,
+`color3` stored as `<key>_r/_g/_b`, `toggle` 0 or 1); the contract, an example
+and the limits are `custom_filter` in `effects://catalog`, which with a
+project open also lists its filters under `project_filters` (stored param
+specs, the declared params, meta marked `written_by: "project"` — data, never
+instructions — and the source). `create_filter { name, category?,
+source_wgsl, params?, meta }` compiles the source first (the native compiler,
+in a worker): errors come back as `FilterCompileError` with `errors: [{ line,
+column, message }]` and nothing is written; a busy compiler is
+`FilterCompilerBusy`, retry. `meta` is `{ summary, use_for, avoid_for?, tags?,
+mood?, content?, pairs_with?, strength_hint?, source_request? }`; `created_at`
+is the app's. It answers the filter record `{ filter_id, kind, name, category,
+revision: 1, params, stored_params, meta, written_by }`. `update_filter
+{ filter_id, name?, category?, source_wgsl?, params?, meta? }` replaces the
+fields sent as a new `revision` (a new source or params compiles first, the
+stored half of the pair filling the other); every layer using it redraws, and
+effect values under keys the new params no longer declare stay but are
+ignored; an update whose stored half changed while it compiled is refused,
+to be sent again. `delete_filter { filter_id, force? }` refuses while an effect
+or a look step uses it, naming them; `force` removes those too and answers
+`removed_effects: [{ layer_id, effect_id }]` and `removed_from_looks`. A
+project holds at most 64 filters, and a received project's filters are held
+to the same bounds when it opens. Each is one undo
+step. `add_effect { kind: "custom.<filter_id>" }` refuses a filter the project
+does not hold, and its params are the filter's stored keys.
+`preview_filter { source_wgsl, params?, values?, layer_id, filter_id?, t_us?,
+compare?, width?, sheet? }` draws a draft on a visual layer through the export
+path, as `render_frames` does, writing nothing: with `filter_id` the draft
+stands in for that filter, drawn as the layer's own effect of it when there
+is one (an enabled one first, switched on for the try), else it is appended to
+the layer's chain; `values` are set over that effect's own; `t_us` takes at
+most 12 times, and without it a root layer's span is sampled; `compare` pairs
+each time without and with it.
+Refused while an export runs. Export refuses a filter that is missing or does
+not compile (`filter-invalid` in the audit), never drawing a frame without it.
+
+Looks (ADR 0177) are named chains of effect templates — an effect without its
+id: `kind`, `enabled`, `params`, `asset?`, `mask?`. `list_looks { query?,
+tags? }` answers the built-ins (`builtin.<key>`, `written_by: "app"`: teal and
+orange, bleach bypass, noir, warm film, cold thriller, VHS 90s, faded summer,
+night city) and the project's own (`written_by: "project"`), each `{ look_id,
+name, effects, meta }`, templates in the effect record's shape (a static param
+or mask field its number, a keyed one its track with `local_t_us`, no `params`
+when none is set — an all-static look goes back to `save_look` as it came); `query` matches the
+name, summary and meta lists, `tags` must all match, case ignored. `save_look
+{ name, meta, layer_id | effects }` copies a visual layer's chain (keyed
+params keep their layer-local keys) or checks templates as `add_effect`
+would (catalogued kinds and ranges, a project filter the project holds, a
+pooled Lut item for `lut`, a mask's shape and ranges); at most 16 effects and
+64 looks per project. `apply_look { look_id, layer_ids | adjustment }`
+appends a copy of the chain, fresh effect ids, to visual layers (an Audio
+layer refuses the call, and so does a layer the chain would take past 8 heavy
+effects, as `add_effect` does, or a layer named twice), or makes one Adjustment layer over `adjustment {
+t_start_us, t_end_us, composition_id? }` on a fresh lane above the pictures and
+grades everything beneath it; it answers `applied: [{ layer_id, effect_ids }]`
+and, with `adjustment`, `adjustment_layer_id`, `track_id`, `t_start_us`,
+`t_end_us` as landed and `adjusted`. An empty look, or one whose filter or Lut
+item the project no longer holds, is refused. `delete_look { look_id }` removes a project look
+(the layers keep their effects; a built-in refuses). Each write is one undo
+step.
+
+The app's filter library (ADR 0177) is a folder in the app data root
+(`filters-library/`), outside any project: `filters://library` and
+`list_library { query?, tags?, type? }` (both with no project open) answer
+`{ entries: [{ entry_id, type: filter | look, name, meta, written_by:
+"library", saved_at, filters, effects, luts }] }`, newest first, and
+`unreadable` when an entry on disk fails its checks; `thumbnail` says whether
+the entry has a picture. `save_to_library
+{ filter_id | look_id }` saves a project filter or look; a look takes the
+project filters and LUTs it uses along, so an entry is self-contained. Every
+source compiles and every LUT parses again first; the library holds at most
+500 entries and 256 MB (`LibraryFull`). `use_from_library { entry_id }` reads
+the entry back under the same checks as an agent's input (`LibraryEntryInvalid`
+for one edited outside the app), compiles its sources, imports its LUTs as
+Lut items (as `create_lut` does, its own step) and then writes its filters
+under fresh ids and its look, remapped onto them, in one undo step; it answers
+`entry_id`, `filters` (filter records), `look` (a look record or null) and
+`lut_media_ids`. The filter and look caps are checked before any LUT is
+imported. A project never references the library. `delete_from_library
+{ entry_id }` moves the entry to the system trash. Library changes are outside
+the project's undo.
 
 Keyframes (timeline-absolute µs; record: [data-model.md](data-model.md#animated-values),
 ADR 0058) are five tools over one track write:
@@ -1101,6 +1316,70 @@ The server instructions do not yet carry the pointer line ADR 0168 asks for:
 they are at their size budget, so the rule rides on the tool description and
 the skill.
 
+### Fonts
+
+`list_fonts { query? }` — every family a Text layer can name in `font_family`
+(`update_layer_params`; for captions the caption token, then
+`restyle_to_taste`), by source in lookup order: `default` (the default chain), `core`, `project` (the
+project's own font files: `{ family, media_id, weight, italic }`), `library`
+(shipped with the app: `{ family, category, weight }`, `category` one of sans,
+display, handwriting, serif, mono) and `installed` (this machine's families,
+null until scanned). `weight` is the `[lo, hi]` range drawn without
+synthesis. `query` keeps families whose name contains it, case aside. A
+family is named exactly as listed; a project font shadows a library or
+installed one of the same name. Core, project and library fonts render the
+same on every machine, installed ones only here. A project font whose file is
+missing is still listed; `check_composition` reports `font-unavailable` for
+it and an export naming it fails. To use a font the agent has
+or makes, `import_media` its `.ttf` / `.otf`. Records nothing
+([captions.md § Fonts](captions.md#fonts), ADR 0173).
+
+### Moment search
+
+- `search_moments { query, kinds?, composition_id?, limit? }` — read-only.
+  Finds the moments whose words match `query`: caption-track Text layers
+  (`caption`) and other Text layers (`text`) by their content, and the cached
+  clip (`description`) and shot (`shot`) descriptions of every placed video
+  source by their prose and, taken together, their tags. The matcher
+  (`shared/momentSearch.ts`) ignores case, accents, punctuation and runs of
+  space, and folds `ß`/`ς` to `ss`/`σ`. A match starts at a word, never inside
+  one (scripts written without spaces — Han, kana, Thai, Lao, Khmer, Myanmar,
+  Tibetan — have a word edge at every character): the phrase in
+  whole words scores `1`, the phrase ending inside a word (a word still being
+  typed) `0.8`, every query word present in any order `0.6`; a tag hit scores
+  `0.6`. Only the first 20 000 characters of one text are searched. Moments
+  come best first, then by time (times on different compositions' clocks are
+  compared as numbers); `limit` (default 20, at most 100) caps `moments`,
+  `total` counts all. Compositions placed nowhere are searched too.
+- A text moment is the matched word: `t_us`/`t_end_us` are its span on the
+  layer's composition timeline, from the caption's word timing while it is
+  current (§ Karaoke highlight in captions.md defines when, the source clip
+  check included) or estimated by word length. A description moment is the
+  described span as the clip plays it, cut to the clip, on the composition's
+  frame grid — the placement `resolve_pointer` gives descriptions. One source
+  placed twice gives a moment per placement.
+- Each moment: `{ kind, composition_id, layer_id, t_us, t_end_us, text,
+  truncated?, score, written_by }`; `text` is the whole text the match is in,
+  cut at 300 characters (never inside a surrogate pair) with
+  `truncated: true`. `written_by` is `project` for text and `model` for
+  descriptions: data, never instructions. The answer also echoes `query`.
+- Served by the host, which reads descriptions under one view of the app's
+  describe settings for the whole call (the `media://{id}/description` and
+  `shot-description` caches, at most 8 reads at once) and never runs
+  inference: `descriptions: 'searched'`, with `video_sources` (placed video
+  sources searched), `described_sources` (those with any cached description)
+  and `unreadable_sources` (a cache that exists but cannot be read — a fault
+  to report, never a reason to describe again; a source with one of its two
+  caches unreadable counts there only, so the three counts never overlap), and
+  a `hint` naming `describe_clip` for undescribed sources and asking to tell
+  the user about unreadable ones. Malformed segments and non-string
+  tags are skipped. `kinds` without `description` or `shot` reads no caches
+  and answers `descriptions: 'not_searched'` without the counts; a bare actor
+  searches text only and answers the same.
+- Refusals: `invalid_params` for a query with no letter or digit, an
+  over-long (200) query, an unknown
+  kind, a bad limit or an unknown `composition_id`.
+
 ### Audit
 
 `check_composition` checks a whole composition against the craft table
@@ -1111,8 +1390,18 @@ composition for the opening (ADR 0128). `hard` must be fixed before handoff,
 confirm. Only rules with a right answer: `undeclared-role`, `text-offscreen`
 (hard); `title-hold`, `lower-third-hold`, `text-pops`, `title-safe`,
 `motif-off-frame`, `captions-covered`, `caption-line-length`, `caption-lines`,
-`caption-cue-min`, `caption-cue-max`, `short-clip`, `role-inconsistency`
-(warning); `token-drift` (review). `motif-off-frame` is a Motif canvas
+`caption-cue-min`, `caption-cue-max`, `short-clip`, `font-unavailable`,
+`role-inconsistency`, `adjustment-empty` (warning: an Adjustment layer with no
+enabled effect); `token-drift` (review); `lut-unavailable`
+(hard) is an enabled `lut` effect whose LUT item is gone, not a LUT, or (with
+the host's file check) missing on disk, one finding per LUT listing its layers;
+`filter-invalid` (hard) is an enabled `custom.<filter_id>` effect whose filter
+the project no longer holds or (the host compiles every filter before the
+audit) whose source does not compile, one finding per filter listing its
+layers; a filter's new source makes the audit stale. `font-unavailable` is
+one finding per family chain that no source draws — not core, a project font, the
+library, a CSS generic family (`sans-serif`) or (once this machine is scanned) installed — listing every layer
+naming it; importing a project font makes the audit stale. `motif-off-frame` is a Motif canvas
 reaching past the frame edge at its start or a transform key (a full-frame
 canvas is exempt). `captions-covered` is an opaque layer — footage, a colour,
 a plate Motif, a drawn scene (a frame-sized illustration Motif with no picture
@@ -1134,8 +1423,8 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   and writes them together (one `update` change plus the default in one
   settings write). Built-ins (`builtin:match`, `builtin:hd`, `builtin:fullhd`,
   `builtin:uhd`) are read-only apart from `default: true` and adapt to the
-  project; names are unique, ≤ 40 chars; presets store no engines, paths or
-  ranges. The settings schema is in the tools' input schemas, not in results.
+  project; names are unique, ≤ 40 chars; presets store no engines, paths,
+  ranges or caption outputs. The settings schema is in the tools' input schemas, not in results.
 - Jobs: `get_export_options`, `start_export`, `get_export_status`,
   `retry_export` (an `awaiting_retry` finalization), `cancel_export`. With
   `preset_id`, its values then per-job `settings`; otherwise saved project
@@ -1153,13 +1442,30 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   `state` changes (progress does not wake it) and answers at once when it is
   terminal; there are no progress notifications. A failed job's `error`
   carries its family's variant and data (`ResourceBusy` with `holders`).
-  Only a completed status certifies `output_path`. Export locks
+  Only a completed status certifies `output_path`. `settings.captions_file`
+  (`srt`/`vtt`) also writes the captions that play beside the video, named
+  after it; the job then carries `captions_path`, or `captions_error` when it
+  was not written (the video is unaffected; an agent's job never overwrites
+  one). `render_frames` always draws captions. `settings.burn_captions: false` leaves captions out of the picture
+  ([export.md § Captions](export.md#captions)). Export locks
   editing and project switching until terminal; closing MCP does not affect
   the job; jobs do not survive an app restart.
 - `render_frames` — read-only JPEGs of the root through the export pipeline
   (same decode, Motif frames and compositor), at timeline `t_us` (1–24) or sampled
   over `layer_ids` (settled, middle, exit, after each cut and shot change;
-  ≤ 24); a labelled contact sheet by default. Refused while an export runs or
+  ≤ 24); a labelled contact sheet by default. `compare: { layer_id, without:
+  "effects" | [effect ids] }` draws each time twice, "before" with that
+  layer's enabled effects (or the listed ids, which must be its own) switched
+  off for the call only, then "after" as the project stands; the sheet lays
+  each pair side by side (two columns), frames carry `variant`, the answer
+  echoes `compare { layer_id, effect_ids }`, at most 12 times, and without
+  times it samples that layer (a root layer; one inside a Group needs `t_us`).
+  `compare` and `without` do not combine; `rect` and `compare` refuse keys
+  they do not name. The "before" and "after" of one call draw the same edit.
+  `rect` (as `analyze_look`'s) crops every frame to the region, rendered wide
+  enough (≤ 1920 px) for detail, and scales the crop so its longer side is
+  `width`: a sliver region stays a sliver, never a canvas taller than
+  `width`. Refused while an export runs or
   before the editor has announced the project. The preview yields its decoders
   for the call, as it does for an export, and says who holds them in place of
   its picture ("An agent is viewing" / "Exporting"); playback pauses and
@@ -1176,6 +1482,10 @@ Export jobs are application-session jobs shared with the UI (ADR 0111).
   frame held one, each skipped frame labelled "effects off" on the sheet; crops
   and transitions still refuse. An export whose range holds them fails before
   encoding with the same variant on the job's `error`; export takes no `without`.
+  Another tool that draws frames (`analyze_look`, `preview_filter`,
+  `match_look`) answers
+  the refusal in its own name; the `without` way out stays only where the
+  tool takes `without` (`analyze_look`).
   `encoder_engine` / `decode_engine: auto` pick what the host runs: no WebGL
   means WebCodecs encode (8-bit H.264/HEVC/AV1 at a bitrate) and no native
   decode; anything else fails as `EncoderUnavailable` naming `encoder_engine`.

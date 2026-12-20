@@ -10,10 +10,11 @@ package-lock.json together; a version edit in one package fails
 Releases are published from the maintainer's machine (§ Publishing a macOS
 release). CI publishes nothing while `CI_PUBLISHES` in `release.mjs` is
 `false`: its macOS build is ad-hoc signed and has no update zip, so a release
-CI made would offer installed Macs an update they can never apply. On a push
-to `main` in `mr-akkerman/lmcut`, electron-ci's `release-plan` job then only
-warns when the version is not released yet. The rest of this section is the
-CI path that returns once releases carry the Windows and Linux installers.
+CI made would offer installed Macs an update they can never apply. electron-ci
+runs only on pull requests into `main` and by hand (`workflow_dispatch`); the
+mutation workflow by hand only. The rest of this section is the CI path that
+returns once releases carry the Windows and Linux installers, together with a
+`push` trigger on `main`.
 
 With `CI_PUBLISHES` on, `release-plan` compares the version with published
 GitHub Releases; an unpublished, higher version is a release candidate. PRs,
@@ -110,8 +111,8 @@ are unavailable" and link the releases page.
 Prereleases and downgrades are off. The `content-*` releases that carry
 downloadable tools are never marked Latest, and the updater reads the version
 from GitHub's latest release, so they are never offered as app updates. Checks run 5 s after
-startup and every six hours. An available update shows as a start-screen
-button and an "Update available" status-bar pill; neither interrupts work, and
+startup and every six hours. An available update shows as an "Update available"
+row at the foot of the sidebar, on the start screen and in the editor; neither interrupts work, and
 showing them only reads status. Clicking either opens the same dialog as Help
 → Check for Updates, which is the explicit check.
 

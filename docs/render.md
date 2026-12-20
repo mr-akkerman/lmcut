@@ -18,8 +18,27 @@ Motif capture and caching: [`motifs.md`](motifs.md).
 - **Per-layer effects** are Pixi filter chains. Project state holds the
   instances and their keyframeable params; the renderer owns the catalog
   (`effects/effectRegistry.ts`: blur, chroma key, sharpen, brightness,
-  contrast, highlights, saturation; chroma key, highlights and sharpen are
-  shaders authored here).
+  contrast, highlights, saturation; the colour grades exposure, white
+  balance, lift/gamma/gain, curves, HSL, vibrance, fade, split toning and
+  black & white; and the stylise and optics kinds vignette, film grain,
+  glow, halation, chromatic aberration, lens blur, tilt-shift, pixelate,
+  posterize and dither; the built-in shader filters VHS, 8 and 16 mm film,
+  CRT, duotone, glitch, halftone, night vision, thermal, comic and
+  watercolour). Everything but blur, brightness, contrast and
+  saturation is a shader authored here. The single-pass kinds share one
+  filter (`effects/filters/shaderOps`): each kind's body is written once in a
+  GLSL subset and its WGSL twin is derived from it; params at their neutral
+  values pass the source through unchanged (black & white has none), and a
+  CPU reference backs the tests and the local f16 gate. Spatial kinds read
+  neighbours clamped to the filter's input, and lengths are composition
+  pixels (Pixi's logical units, so a reduced preview resolution draws the
+  same sizes; a layer scaled to half keeps the same pixel radius). Film grain
+  is an integer hash of its cell, the layer time in whole milliseconds and a
+  seed from the effect id, so a frame's grain is bit-identical in preview
+  (WebGPU) and every export (WebGL2). Glow and halation
+  are one multi-pass filter (`effects/filters/BloomFilter`): a bright pass,
+  Pixi's blur and an additive tinted composite, padded by the blur so light
+  can spread past the layer's edge.
   `EffectChain` caches filters per layer. See
   [ADR 0027](adr/0027-per-layer-effects-pixi-filter-chains.md).
 - **Crop** is the last filter on a video sprite: after the effect chain,
@@ -118,6 +137,42 @@ the root and every Group share one shape, so there is one drawing path
   the entered Groups' windows, with the head/tail cut. The Compositor's own
   sweep recurses through child nodes instead, because it owns sprites per
   instance.
+
+### Adjustment layers
+
+An Adjustment layer ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md))
+draws nothing of its own. When the sweep reaches one, everything staged so far
+in that composition (the picture beneath it) moves into the layer's container,
+whose one `AdjustmentFilter` runs the layer's effect chain over the whole
+composition frame (`filterArea`, so a frame-relative effect sits on the frame)
+in pooled textures and mixes the result with the untouched input by the
+layer's opacity. Layers above stage over it as usual; a second Adjustment
+layer wraps the first. The pooled textures take the composite's format, so the
+10-bit export grades in `rgba16float`; inside a Group the Group's 8-bit target
+applies. With nothing beneath it, no enabled effect (`adjustment-empty` in
+the audit) or an opacity of 0 the layer is skipped and nothing nests. At most
+16 Adjustment passes run per composition per frame (`MAX_ADJUSTMENT_PASSES`);
+a further one is skipped, in preview and export alike.
+
+### Effect masks
+
+An effect with a `mask` ([ADR 0176](adr/0176-adjustment-layers-and-effect-masks.md))
+draws through `MaskFilter`: the effect runs on a copy of its input (some effects,
+Pixi's blur among them, draw into their input) into a pooled texture, and the
+result is mixed back with the untouched input by the mask's coverage. Coverage
+is measured in the layer's own frame through the sprite matrix the crop uses
+(`calculateSpriteMatrix`), so the mask follows the layer's motion: a sprite's
+texture frame around its anchor (a VideoClip's full source frame, before crop;
+a Group's composition), a Text layer's box (its `naturalSize` around the
+layer's anchor, the rectangle the gizmo draws), a Color layer's rectangle, an
+Adjustment layer's composition, and for any other kind its local bounds. A box
+of no width or height covers nothing. Rotation and feather work
+in that frame's units, so they keep their shape on a non-square layer; the edge
+is softened over the feather (a fraction of the box's shorter side, centred on
+the edge) or at least one output pixel. Stored values are clamped to their
+ranges per frame. The preview draws the mask's handles while it is being edited
+(`MaskOverlay`); a drag previews through the effect overrides and lands as one
+history entry.
 
 ### Keyframe easing authoring
 
@@ -273,6 +328,9 @@ applies them, so preview and export play the same frames:
   away);
 - `Typewriter` reveals one character per 40 ms over at most half the layer.
 
+`TextParams.karaoke` lights words as they are spoken; how the words are timed
+and drawn is in [captions.md § Karaoke highlight](captions.md#karaoke-highlight).
+
 Set through `update_layer_params` (`null` clears). The properties panel does
 not expose them.
 
@@ -282,9 +340,14 @@ Decision and rejected options: [ADR 0049](adr/0049-text-box-lays-out-glyphs-it-d
 
 **Fonts.** Registration belongs to the document's or the export Worker's
 `FontFaceSet`, not to a Compositor. `loadFontsIntoFaceSet` registers each
-family once per set and shares in-flight loads; bytes come from
-`fonts/registry.ts` (bundled Liberation Sans + Noto Sans SC, OS resolution
-otherwise). Re-adding a `FontFace` does not replace the old one and the
+face (family, weight and style) once per set and shares in-flight loads; bytes come from
+`fonts/registry.ts` (core Liberation Sans + Noto Sans SC, the project's own
+font files, the font library's faces on demand, OS resolution otherwise;
+[captions.md § Fonts](captions.md#fonts)). In the document, the project's
+own faces are kept in step with the pool by `syncPooledFontsIntoDocument`
+(one face per file content; a removed or replaced file's face is deleted, and
+library faces of a project font's family are evicted). Every face that lands
+or leaves bumps `fontGeneration()`, which text layout keys on. Re-adding a `FontFace` does not replace the old one and the
 document keeps it alive, so reopening Preview reuses the document's fonts;
 the export Worker installs its own before the encode loop.
 
@@ -369,9 +432,12 @@ conformance pass. Only 4K export could justify it; measure
 `worker/exportWorker.ts` receives a `start` request (`worker/protocol.ts`):
 an `OffscreenCanvas`, an `ExportProjectSnapshot`, `[startUs, endUs)`, the
 encoder config or native sink `pixFmt`, bit depth, the native-decode media
-set, `allowHwExportDecode` and the font bytes. It mounts a `Compositor` in
-export mode on the **root** composition, installs the fonts, awaits
-`preloadImages()`, and walks the output grid with the exact rational fps
+set, `allowHwExportDecode`, the font bytes, the parsed LUT tables and the
+compiled programs of the project filters it draws (`customFilters`, read on
+the main thread first, `exportFilters.ts`). It
+mounts a `Compositor` in export mode on the **root** composition, installs the
+fonts, makes every LUT a texture, refuses if a filter's programs are missing,
+awaits `preloadImages()`, and walks the output grid with the exact rational fps
 (`worker/frameGrid.ts`) so trims and 29.97-style rates neither drift nor
 over-count. Motif frames arrive as bounded
 `motif:frame` packets from the renderer and are credited back after use.
@@ -497,6 +563,51 @@ fixes rate control, so bit-depth/CRF/preset/GOP controls are hidden.
 
 Guard: `e2e/electron/export_codecs.spec.ts` (AV1/HEVC, 10-bit HEVC step
 counts above the 8-bit ceiling, pinned-native H.264 tags, ProRes, DNxHR).
+
+### LUT tables
+
+A `lut` effect (ADR 0175) reads its table by media id from
+`effects/filters/lutTextures.ts`; the renderer never names a path. In preview
+the loader is main's parsed copy of the pooled file (`lut:readPooled`), the
+effect draws as a pass-through until the table lands, and the Compositor
+repaints when it does; `syncLutMedia` drops a table whose item moved, changed
+or left the pool. A table is an `rgba16float` texture: a 3D LUT is its slices
+tiled into an atlas (`cubeAtlas`) read trilinearly (bilinear inside a slice,
+mixed across the two nearest slices), a 1D LUT is one row; `DOMAIN_MIN/MAX`
+map the input first, and `intensity` mixes the graded colour with the source,
+on unpremultiplied colour. Export has no IPC in its Worker, so `runExport`
+reads every table the export's enabled `lut` effects use on the main thread
+(Group layers' own chains included) and sends them in the `start` request;
+one whose item is unavailable fails the export before audio is mixed, one
+that cannot be read fails it before the Worker starts, and the Worker makes all of them textures
+before its first frame. The pool card of a LUT is a swatch graded through the
+table on the CPU (`lutSwatch`).
+
+### Custom filters
+
+The built-in shader filters are written in the same contract
+(`shared/filters/builtin/*.wgsl`); the compiler's programs for them ship in
+`generated.ts` (a test recompiles the sources and holds the file to them),
+and `effects/filters/builtinFilters.ts` draws them with the same
+`CustomFilter` and frame context, synchronously, with no IPC.
+
+A `custom.<filter_id>` effect (ADR 0174) draws with the compiled programs of
+that project filter, from `effects/filters/customFilters.ts`. The summary
+names each filter's version (`FilterView.key`, a hash of its source and param
+declarations); in preview the loader is main's compile of the open project's
+filter (`filter:compiled`), checked against that key, and the Compositor
+repaints when it lands. Until then, or when it does not compile, the effect
+passes through. A new version reloads; new defaults or a new name on the
+same programs rebuild the descriptor without a compile. `ctx.time_s` and
+`ctx.frame` come from the root composition's clock (`frameIndexRound` on its
+fps), `ctx.seed` from the effect id, `ctx.resolution` is the filter's input
+frame, written by `CustomFilter.apply`. A GPU device or WebGL context lost
+while drawing disables the versions of the filters the last drawn frames
+held, names them in a notice and rebuilds the renderer (a loss no filter
+explains is rebuilt at most three times). Export reads the programs on the
+main thread before any wait (`compiledExportFilters`) and hands them to the
+Worker; a missing, changed or failing filter stops it there, and the Worker
+checks the device before and after each frame and before finishing.
 
 ## Preview canvas
 

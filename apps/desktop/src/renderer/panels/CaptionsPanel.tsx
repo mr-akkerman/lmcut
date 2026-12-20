@@ -18,6 +18,10 @@ import { useOpenComposition } from "../state/projectStore";
 import { AppColorField, hexToRgba, rgbaToHex } from "../components/AppColorField";
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
+import { FontSelect } from "../components/FontSelect";
+import { DEFAULT_CAPTION_FONT_FAMILY } from "../../shared/fonts";
+import { AppSelect } from "../components/AppSelect";
+import { KARAOKE_DEFAULT_COLOR, KARAOKE_MODES, type KaraokeMode, type KaraokeStyle } from "../../shared/karaoke";
 import { CardGroup, CardGroupRow } from "../components/CardGroup";
 import { PillTabs, pillTabId, type PillTabItem } from "../components/PillTabs";
 import { TextCorrectionDialog } from "../speech/TextCorrectionDialog";
@@ -210,6 +214,8 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
     captionTracks[0]?.layers.find((l) => l.params.kind === "Text")?.params;
   const seedSize =
     firstTextParams?.kind === "Text" ? firstTextParams.font_size_px : 54;
+  const seedFamily =
+    firstTextParams?.kind === "Text" ? firstTextParams.font_family : DEFAULT_CAPTION_FONT_FAMILY;
   const seedColor =
     firstTextParams?.kind === "Text"
       ? trackStatic(firstTextParams.color, WHITE)
@@ -222,6 +228,17 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
   const [fontSize, setFontSize] = useState(seedSize);
   const [color, setColor] = useState(seedColor);
   const [outlineWidth, setOutlineWidth] = useState(seedOutline);
+  const seedKaraoke: KaraokeStyle | null =
+    firstTextParams?.kind === "Text" ? (firstTextParams.karaoke ?? null) : null;
+  const restyleKaraoke = (karaoke: KaraokeStyle | null) =>
+    void tryMutate(() => restyleCaptions({ karaoke }).then(onMutated), "Restyle captions");
+  const karaokeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Local while a picker drags: the committed colour arrives only after the
+  // debounce, and a controlled colour input would snap back to it meanwhile.
+  const seedKaraokeKey = seedKaraoke ? `${seedKaraoke.mode}:${seedKaraoke.color.r},${seedKaraoke.color.g},${seedKaraoke.color.b},${seedKaraoke.color.a}` : "off";
+  const [karaokeColor, setKaraokeColor] = useState(seedKaraoke?.color ?? { ...KARAOKE_DEFAULT_COLOR });
+  useEffect(() => { setKaraokeColor(seedKaraoke?.color ?? { ...KARAOKE_DEFAULT_COLOR }); }, [seedKaraokeKey]);
+  useEffect(() => () => { if (karaokeDebounceRef.current) clearTimeout(karaokeDebounceRef.current); }, []);
   // Debounce slot for caption color commits — the native color picker fires
   // onChange continuously; each IPC call creates a history entry, so we must
   // coalesce bursts into one commit per gesture.
@@ -274,6 +291,19 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
           </Button>
         </div>
         <CardGroup density="compact" className="captions-style-card">
+          <CardGroupRow label={t("captions.font_label")} disabled={!cues.length}>
+            <FontSelect
+              disabled={!cues.length}
+              value={seedFamily}
+              ariaLabel={t("captions.font_label")}
+              onValueChange={(font_family) =>
+                void tryMutate(
+                  () => restyleCaptions({ font_family }).then(onMutated),
+                  "Restyle captions",
+                )
+              }
+            />
+          </CardGroupRow>
           <CardGroupRow label={t("captions.size_label")} disabled={!cues.length}>
             <AppNumberField
               disabled={!cues.length}
@@ -326,6 +356,32 @@ export function CaptionPanel({ onMutated, selectedLayerId, onActivateCue }: Capt
               }}
             />
           </CardGroupRow>
+          <CardGroupRow label={t("property_panel.karaoke")} disabled={!cues.length}>
+            <AppSelect
+              disabled={!cues.length}
+              value={seedKaraoke?.mode ?? "off"}
+              ariaLabel={t("property_panel.karaoke_mode")}
+              onValueChange={(next) => {
+                  if (karaokeDebounceRef.current) clearTimeout(karaokeDebounceRef.current);
+                  restyleKaraoke(next === "off" ? null : { mode: next as KaraokeMode, color: karaokeColor });
+                }}
+              options={["off", ...KARAOKE_MODES].map((o) => ({ value: o, label: t(`property_panel.karaoke_${o.toLowerCase()}`) }))}
+            />
+          </CardGroupRow>
+          {seedKaraoke && (
+            <CardGroupRow label={t("property_panel.karaoke_color")}>
+              <AppColorField
+                value={rgbaToHex(karaokeColor)}
+                ariaLabel={t("property_panel.karaoke_color")}
+                onValueChange={(hex) => {
+                  const next = { mode: seedKaraoke.mode, color: hexToRgba(hex, karaokeColor.a) };
+                  setKaraokeColor(next.color);
+                  if (karaokeDebounceRef.current) clearTimeout(karaokeDebounceRef.current);
+                  karaokeDebounceRef.current = setTimeout(() => restyleKaraoke(next), 250);
+                }}
+              />
+            </CardGroupRow>
+          )}
         </CardGroup>
       </section>
       <CaptionsComputeStatus comp={comp} />

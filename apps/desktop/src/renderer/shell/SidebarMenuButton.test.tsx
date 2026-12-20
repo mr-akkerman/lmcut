@@ -393,6 +393,8 @@ describe("SidebarMenuButton menu composition and command parity", () => {
       .getAllByRole("menuitem")
       .map((el) => el.querySelector(".app-menu-item-label")?.textContent);
     expect(helpLabels).toEqual([
+      "Guide",
+      "Show the Tour",
       "Check for Updates…",
       "Report an Issue…",
       "About LMCut",

@@ -57,8 +57,25 @@ const PROPERTY_DESCRIPTION_CAP = 260
  *
  *  The 2026-11 surface cutover took the catalog from 124 tools at about
  *  157,000 B to 98 tools at 148,294 B. The cap stays where it was, about 6.5 %
- *  above that: the new size plus 10 % (163,123 B) would raise it. */
-const CATALOG_BYTE_BUDGET = 158_000
+ *  above that: the new size plus 10 % (163,123 B) would raise it.
+ *
+ *  Stage 21 (filters, 2026-12) raised it to the 163,000 B that bound allows:
+ *  an effect's `asset` (the LUT it reads), `create_lut`, `match_look` and the
+ *  filter and look tools are new surface an agent acts on, not prose.
+ *  Task 21.9 raised it to 167,500 B: the four custom filter tools
+ *  (create/update/delete_filter, preview_filter: about 4,200 B after their
+ *  prose was cut to what the schema does not say) and add_effect's
+ *  `custom.<filter_id>` kind. Task 21.11 raised it to 168,000 B: the
+ *  Adjustment layer's `add_layers` arm and its `update_layer_params` variant
+ *  (about 450 B; add_effect's defaults list was cut to pay part of it).
+ *  Task 21.12 raised it to 170,000 B: an effect's `mask` on add_effect and
+ *  update_effect (eight typed fields in each schema, about 1,300 B after the
+ *  prose was cut to one shared line) and the mask field path in the five
+ *  keyframe tools' `param_key` schema (about 350 B).
+ *  Task 21.13 raised it to 175,000 B: the look tools (save_look, apply_look,
+ *  list_looks, delete_look) and the app library tools (save_to_library,
+ *  list_library, use_from_library, delete_from_library), about 600 B each. */
+const CATALOG_BYTE_BUDGET = 175_000
 
 function compact(v: unknown): string { return JSON.stringify(v) }
 

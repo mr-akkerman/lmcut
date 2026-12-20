@@ -50,7 +50,7 @@
 
 @theme inline {
     --font-heading: var(--font-sans);
-    /* Legacy status-bar/log stylesheets reference var(--font-ui); alias it to
+    /* The log stylesheet references var(--font-ui); alias it to
        the app font stack so the property resolves instead of silently
        falling back through the cascade. */
     --font-ui: var(--font-sans);

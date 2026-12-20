@@ -10,13 +10,16 @@
 // this resolves.
 
 import { convertFileSrc } from "@/bridge/ipc";
-import { loadBundledFontBytes, resolveFontsForFamilies } from "../fonts/registry";
+import { libraryFontSources, loadBundledFontBytes, pooledFontFamilies, pooledFontSources, resolveFontsForFamilies, unreadProjectFonts } from "../fonts/registry";
 
 import type { MediaSummary, ProjectSummary } from "../../ipc";
 import { rendererOS } from "../../platform";
 import { resolveDecode } from "../decodeRoute";
 import { referencedVideoMediaIds } from "../activeVideoLayers";
 import { forEachLayer } from "../compositionWalk";
+import { collectLutMediaIds, lutUnavailableMessage, unavailableExportLut } from "../exportLuts";
+import { compiledExportFilters } from "../exportFilters";
+import type { CompiledFilterView } from "../../../shared/filters/contract";
 import { rootCompositionOf } from "../../ipc/compositions";
 import { exportMotifPlanner } from "../exportMotifSource";
 import { motifLayersToBake } from "../exportBake";
@@ -26,6 +29,7 @@ import { exportFrameCount } from "./frameGrid";
 import { ffprobeColorToWebCodecs } from "../decoder/ffprobeColorSpace";
 import { hwExportDecodeAllowed, type ExportDecodeRouting } from "../exportDecodeRouting";
 import { tenBitExportCapable } from "../exportSettings";
+import type { CubeLut } from "../../../shared/look/cube";
 import type {
   ExportEvent,
   ExportProjectSnapshot,
@@ -39,6 +43,9 @@ export interface RunExportInit {
   finalizationToken: string;
   /// Live project summary from the Zustand store.
   summary: ProjectSummary;
+  /// Programs that replace main's compile for these filter ids: a draft
+  /// `preview_filter` draws (its view is in `summary.filters`).
+  customFilters?: Readonly<Record<string, CompiledFilterView>>;
   /// Media lookup, also from the store. Required for asset URL
   /// pre-resolution.
   mediaById: ReadonlyMap<string, MediaSummary>;
@@ -204,8 +211,37 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
   // cancellation here must not leave an idle worker behind.
   const hasMotifs = motifLayersToBake(summary, startUs, endUs, fpsNum, fpsDen).length > 0;
   const userFamilies = collectTextFontFamilies(summary);
-  const userBytes = await resolveFontsForFamilies(userFamilies);
-  const fontBytes = { ...(await loadBundledFontBytes()), ...userBytes };
+  // Core, then the project's own fonts, then the library, then installed: a
+  // project font shadows a library or installed font of its name.
+  const pooled = pooledFontFamilies(summary.media);
+  const pooledFaces = await pooledFontSources(summary.media, userFamilies);
+  const unread = unreadProjectFonts(summary.media, userFamilies, pooledFaces);
+  if (unread.length > 0) {
+    throw new Error(`project font ${unread.map((f) => `"${f}"`).join(", ")} cannot be read: its file is missing or changed. Relink it in the media pool or choose another font.`);
+  }
+  const osBytes = await resolveFontsForFamilies(userFamilies, pooled);
+  const fontBytes = [
+    ...(await loadBundledFontBytes()),
+    ...pooledFaces,
+    ...(await libraryFontSources(userFamilies, pooled)),
+    ...Object.entries(osBytes).map(([family, bytes]) => ({ family, bytes })),
+  ];
+  // The LUT tables, read now: the Worker has no IPC, and an export never
+  // draws a frame without its grade.
+  // A render with effects off (`without: ["effects"]`) draws no table.
+  const luts: Record<string, CubeLut> = {};
+  if (init.stills?.effects !== false) {
+    const gone = unavailableExportLut(summary);
+    if (gone !== null) throw new Error(lutUnavailableMessage(gone));
+    for (const id of collectLutMediaIds(summary)) {
+      const lut = await window.api.lut.readPooled(id);
+      if (!lut) throw new Error(lutUnavailableMessage(summary.media.find((m) => m.id === id)?.label ?? id));
+      luts[id] = lut;
+    }
+  }
+  // The project filters' programs, compiled by main now, for the same
+  // reason: a filter that does not compile refuses the export.
+  const customFilters = init.stills?.effects !== false ? await compiledExportFilters(summary, init.customFilters) : {};
   init.signal?.throwIfAborted();
 
   // 4. Spawn the Worker. Vite resolves the URL at bundle time via
@@ -290,6 +326,8 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
         }
       : {}),
     fonts: fontBytes,
+    ...(Object.keys(luts).length > 0 ? { luts } : {}),
+    ...(Object.keys(customFilters).length > 0 ? { customFilters } : {}),
   };
 
   let framesEncoded = 0;
@@ -413,7 +451,7 @@ export async function runExport(init: RunExportInit): Promise<RunExportResult> {
       () => {
         if (disposed) return;
         try {
-          worker.postMessage(startReq, [offscreen, ...Object.values(fontBytes)]);
+          worker.postMessage(startReq, [offscreen, ...fontBytes.map((f) => f.bytes)]);
           motifProducer?.start();
         } catch (error) { cleanup(); reject(error); }
       },

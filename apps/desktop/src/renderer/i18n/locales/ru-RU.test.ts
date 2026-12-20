@@ -98,10 +98,20 @@ describe("ru-RU locale", () => {
     "canvas.fps_note.ntsc",
     "export_dialog.crf",
     "mixer.master_rms",
+    // Subtitle file format names.
+    "export_dialog.captions_file_srt",
+    "export_dialog.captions_file_vtt",
     // Display resolution standards.
     "settings.layout_theme_sizes.1080p",
     "settings.layout_theme_sizes.2k",
     "settings.layout_theme_sizes.4k",
+    // Colour model name.
+    "effects.hsl.name",
+    // Colour lookup table: graders call it a LUT in Russian too.
+    "effects.lut.name",
+    "kinds.lut",
+    "effects.lut_table",
+    "filters_panel.tab_luts",
     // Axis letters.
     "property_panel.x",
     "property_panel.y",

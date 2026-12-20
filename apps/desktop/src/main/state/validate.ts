@@ -1,10 +1,12 @@
 import { enterClock, ROOT_CLOCK, type CompositionClock } from '../../renderer/render/compositionClock'
 import { layerRate, sourceIn, sourceOut, validateTimeFraction, keyTimeExact } from '../../renderer/layerTiming'
 import { approximateTime, exactTime, compareTime, ZERO_TIME } from '../../renderer/timeMapping'
-import { forEachAnimatedF64, forEachAnimatedRgba } from './mutations/animated'
+import { forEachAnimatedF64, forEachAnimatedRgba, forEachEffectTrack } from './mutations/animated'
 import { TimeMappingError } from '../../shared/timeMapping'
 import { cropProblem } from '../../shared/crop'
 import { graphicRoleProblem } from '../../shared/graphicRole'
+import { karaokeProblem } from '../../shared/karaoke'
+import { effectAssetProblem, effectMaskProblem } from './schema6Shapes'
 import { CommandFailure } from './errors'
 // apps/desktop/src/main/state/validate.ts
 import type { Composition, Layer, LayerParams, Project, Track, Transition, Uuid } from './model'
@@ -199,8 +201,9 @@ function transitionInvariantError(tr: Transition, idx: TransitionLayerIndex): Va
   // Visual participants only (audio crossfade is a named fast-follow). Backstop
   // for applyAddTransition's mutation-level check — no path sneaks in a
   // semantically dead audio transition (deserialize, replace_state, ...).
-  if (from.kind === 'Audio') return { rule: 'TransitionUnsupportedLayerKind', transition: tr.id, layer: tr.from_layer }
-  if (to.kind === 'Audio') return { rule: 'TransitionUnsupportedLayerKind', transition: tr.id, layer: tr.to_layer }
+  // An Adjustment layer has no picture of its own to cross (ADR 0176).
+  if (from.kind === 'Audio' || from.kind === 'Adjustment') return { rule: 'TransitionUnsupportedLayerKind', transition: tr.id, layer: tr.from_layer }
+  if (to.kind === 'Audio' || to.kind === 'Adjustment') return { rule: 'TransitionUnsupportedLayerKind', transition: tr.id, layer: tr.to_layer }
   const fromLen = Math.max(from.end - from.start, 0)
   const toLen = Math.max(to.end - to.start, 0)
   if (tr.duration_us <= 0 || tr.duration_us > fromLen || tr.duration_us > toLen)
@@ -406,7 +409,7 @@ function validateLayerParams(p: Project, layer: Layer): void {
   // leaving it is a ≤ half-frame offset on an interpolated value.
   const pa = layer.params
   try {
-    if (pa.kind !== 'Color' && pa.kind !== 'Text') {
+    if (pa.kind !== 'Color' && pa.kind !== 'Text' && pa.kind !== 'Adjustment') {
       layerRate(pa);
       if (pa.source_phase) { validateTimeFraction(pa.source_phase.in); validateTimeFraction(pa.source_phase.out); }
       if (pa.fade_phase) { validateTimeFraction(pa.fade_phase.in); validateTimeFraction(pa.fade_phase.out); }
@@ -428,7 +431,20 @@ function validateLayerParams(p: Project, layer: Layer): void {
       }
     };
     forEachAnimatedF64(pa, check); forEachAnimatedRgba(pa, check);
-    for (const effect of layer.effects) for (const track of Object.values(effect.params)) check(track);
+    for (const effect of layer.effects) {
+      // The shape first: the track walk below assumes all seven mask tracks.
+      const assetProblem = effectAssetProblem(effect.asset)
+      if (assetProblem) throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect ${effect.id}: ${assetProblem}` })
+      // Only the lut kind reads a file, and only a Lut item (ADR 0175).
+      if (effect.asset != null && effect.kind !== 'lut') throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect ${effect.id}: kind ${effect.kind} reads no file` })
+      const assetItem = effect.asset != null && Object.hasOwn(p.media_pool, effect.asset.media_id) ? p.media_pool[effect.asset.media_id] : undefined
+      if (assetItem && assetItem.kind !== 'Lut') throw new CommandFailure({ error: 'InvalidArgument', field: 'asset', detail: `effect ${effect.id}: a lut effect reads a Lut item, not ${assetItem.kind}` })
+      const maskProblem = effectMaskProblem(effect.mask)
+      if (maskProblem) throw new CommandFailure({ error: 'InvalidArgument', field: maskProblem.startsWith('mask shape') ? 'mask.shape' : 'mask', detail: `effect ${effect.id}: ${maskProblem}` })
+      // An audio effect is an offline bake with no frame to mask (ADR 0176).
+      if (effect.mask != null && effect.kind.startsWith('audio.')) throw new CommandFailure({ error: 'InvalidArgument', field: 'mask', detail: `effect ${effect.id}: an audio effect takes no mask` })
+      forEachEffectTrack(effect, check);
+    }
   } catch (error) {
     if (error instanceof TimeMappingError) throw new CommandFailure({ error: 'InvalidArgument', field: 'timing', detail: error.code });
     throw error;
@@ -441,8 +457,17 @@ function validateLayerParams(p: Project, layer: Layer): void {
     const problem = graphicRoleProblem(pa.graphic_role)
     if (problem) throw new CommandFailure({ error: 'InvalidArgument', field: 'graphic_role', detail: problem })
   }
+  if (pa.kind === 'Text') {
+    const problem = karaokeProblem(pa.karaoke ?? null)
+    if (problem) throw new CommandFailure({ error: 'InvalidArgument', field: 'karaoke', detail: problem })
+  }
   if ((pa.kind === 'VideoClip' || pa.kind === 'Audio' || pa.kind === 'ImageOverlay') && !(pa.media in p.media_pool))
     fail({ rule: 'MissingMedia', layer: layer.id, media: pa.media })
+  for (const effect of layer.effects) {
+    // An effect's file (a LUT) is a pool reference like a clip's media.
+    if (effect.asset != null && !Object.hasOwn(p.media_pool, effect.asset.media_id))
+      fail({ rule: 'MissingMedia', layer: layer.id, media: effect.asset.media_id })
+  }
   // A CompositionRef's window has only the lower checks above and NO upper bound:
   // `src_out_us` past the referenced composition's `duration_us` is tolerated in
   // state and clamped at the gesture (ADR 0052 §6), or deleting a layer INSIDE a
