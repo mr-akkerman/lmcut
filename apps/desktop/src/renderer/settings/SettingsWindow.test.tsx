@@ -37,7 +37,8 @@ import { useProxyPrefStore } from "../state/proxyPreferenceStore";
 type PanelProps = ComponentProps<typeof SettingsPanel>;
 const props = () => panel.props as unknown as PanelProps;
 const send = (event: string, payload: unknown) => act(() => { bus.handlers.get(event)?.({ payload }); });
-const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+// Lets the mocked subscriptions settle and the context request go out.
+const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const COMP = { id: "c", durationUs: 1, durationPinned: false, layersMaxEndUs: 1, fpsNum: 30, fpsDen: 1, width: 1920, height: 1080, fpsLocked: false };
 
 beforeEach(() => {

@@ -1,4 +1,4 @@
-import { _electron as electron, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -388,12 +388,9 @@ process.on('exit', () => {
 export async function settingsWindow(app: ElectronApplication, timeoutMs = 20_000): Promise<Page> {
   const find = (): Page | undefined => app.windows().find((w) => /[?&]settings=/.test(w.url()))
   const deadline = Date.now() + timeoutMs
-  let win = find()
-  while (!win) {
-    if (Date.now() > deadline) throw new Error('the Settings window did not open')
-    await new Promise((r) => setTimeout(r, 100))
-    win = find()
-  }
+  // Its URL is the witness: a new window may still be on about:blank.
+  await expect.poll(() => find() !== undefined, { timeout: timeoutMs, message: 'the Settings window did not open' }).toBe(true)
+  const win = find()!
   await win.waitForLoadState('domcontentloaded')
   await win.locator('main.settings-window').waitFor({ timeout: Math.max(1_000, deadline - Date.now()) })
   return win
