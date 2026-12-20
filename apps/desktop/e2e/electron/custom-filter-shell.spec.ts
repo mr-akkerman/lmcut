@@ -115,14 +115,16 @@ test('a compiled custom filter draws the same on WebGL2 and WebGPU', async () =>
   }
 })
 
-test('every built-in shader filter draws on WebGL2 and WebGPU, and amount 0 passes the frame through', async () => {
-  test.skip(!!process.env.CI, 'GPU-dependent: local-only')
-  // Each probe mounts a renderer: 11 kinds on two backends take a while.
-  test.setTimeout(240_000)
-  const { app, page } = await launchApp()
-  try {
-    await page.waitForFunction(() => typeof (window as any).__lmcutTest?.probeCustomFilter === 'function', null, { timeout: 30_000 })
-    for (const [kind, def] of Object.entries(BUILTIN_FILTERS)) {
+// One test per built-in kind: each mounts a renderer per probe on two
+// backends, and run as one test the eleven kinds outgrew any timeout once the
+// machine was busy with the rest of the suite.
+for (const [kind, def] of Object.entries(BUILTIN_FILTERS)) {
+  test(`built-in shader filter ${kind} draws on WebGL2 and WebGPU, and amount 0 passes the frame through`, async () => {
+    test.skip(!!process.env.CI, 'GPU-dependent: local-only')
+    test.setTimeout(90_000)
+    const { app, page } = await launchApp()
+    try {
+      await page.waitForFunction(() => typeof (window as any).__lmcutTest?.probeCustomFilter === 'function', null, { timeout: 30_000 })
       const compiled = BUILTIN_PROGRAMS[def.source]!
       const specs = filterStoredSpecs(def.params)
       const pack = (amount: number, t: number, top = false) => [...packFilterUniforms(filterParamDecls(def.params), (k) => (k === 'amount' ? amount : top ? specs[k]!.range[1] : specs[k]!.default), { time_s: t, frame: Math.round(t * 30), seed: 777, width: 0, height: 0 })]
@@ -152,11 +154,11 @@ test('every built-in shader filter draws on WebGL2 and WebGPU, and amount 0 pass
         const mean = a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length
         expect(mean, `${kind}: WebGPU and WebGL2 differ`).toBeLessThanOrEqual(2)
       }
+    } finally {
+      await app.close()
     }
-  } finally {
-    await app.close()
-  }
-})
+  })
+}
 
 function expectNear(actual: number[], expected: number[], tol = 3): void {
   expected.forEach((v, i) => expect(Math.abs(actual[i]! - v), `${JSON.stringify(actual)} vs ${JSON.stringify(expected)}`).toBeLessThanOrEqual(tol))
