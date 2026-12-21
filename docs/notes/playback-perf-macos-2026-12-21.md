@@ -116,6 +116,25 @@ VideoToolbox, so it decodes in software at 4 threads (37 s of work).
 Thumbnails stay a 4K seek per frame: 0–5 s of work each, so building them from
 the quick proxy would not pay for the wait on it.
 
+## Quick proxy on the GPU
+
+Tried and not shipped (task 24.9). VideoToolbox frames throughout: decode with
+`-hwaccel_output_format videotoolbox_vld`, `scale_vt` to 720p,
+`h264_videotoolbox`. Against today's hardware decode with swscale and x264
+ultrafast (4 threads), one 60 s 4K60 clip:
+
+| source | GPU path, wall / CPU | today's path, wall / CPU |
+|---|---|---|
+| H.264 8-bit | 21.9 s / 2.6 s | 21.9 s / 20.3 s |
+| HEVC 10-bit | 11.4 s / 3.3 s | 8.2 s / 23.7 s |
+
+Four at once (two of each): 34.2 s on the GPU path against 28 s today. Decode
+alone on VideoToolbox takes 8.2 s for the HEVC clip and adding `scale_vt`
+makes it 11.5 s; the encoder adds almost nothing. The hardware decoder bounds
+both paths and `scale_vt` costs more than the CPU scale it replaces, so the
+GPU path saves CPU but no time. Background work already pauses during
+playback, so the saved CPU would not smooth playback either.
+
 ## Proxy build time
 
 Wall seconds from the import call to the proxy landing, 60 s of media.
