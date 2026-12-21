@@ -116,6 +116,16 @@ const PLAYBACK_RESOLUTION = arg("playback-resolution", "full");
 ///                 input ack) every 100 ms, and the interval between successive
 ///                 timeline-playhead DOM moves. Both live on the same main thread
 ///                 as the preview loop, so a blocked thread shows in both.
+/// What the preview draws on top of the decode, one value per invocation (the
+/// label carries it): `none`; `crop` — every clip cropped to its centre 80%;
+/// `look` — an Adjustment layer over all of it with a five-effect colour look
+/// (exposure, contrast, saturation, white balance, vignette); `both`.
+const EFFECTS = arg("effects", "none");
+if (!["none", "crop", "look", "both"].includes(EFFECTS)) {
+  console.error(`[playback-perf] --effects must be none, crop, look or both, not ${EFFECTS}`);
+  process.exit(2);
+}
+const LOOK_KINDS = ["exposure", "contrast", "saturation", "white_balance", "vignette"];
 const TRACE = argv.includes("--trace");
 const TRACE_S = Number(arg("trace-s", "8"));
 const UI_PROBE = argv.includes("--ui-probe");
@@ -250,6 +260,7 @@ const { _electron: electron } = await import("@playwright/test");
 // every `createImageBitmap` conversion land; `engtype_VideoDecode` is the
 // hardware decoder.
 function startGpuSampler() {
+  if (process.platform === "darwin") return startMacGpuSampler();
   if (process.platform !== "win32") return { stop: () => ({ videoDecode: [], gpu3d: [] }) };
   const counters = [
     "\\GPU Engine(*engtype_VideoDecode)\\Utilization Percentage",
@@ -282,6 +293,27 @@ function startGpuSampler() {
     }
   });
   return { stop: () => { child.kill(); return { videoDecode, gpu3d }; } };
+}
+
+/// macOS: the GPU's "Renderer Utilization %" from the IOAccelerator registry
+/// entry, once a second (machine-wide, as on Windows). It is the 3D column;
+/// the media engine has no counter there, so `videoDecode` stays empty.
+function startMacGpuSampler() {
+  const gpu3d = [];
+  let stopped = false;
+  const sample = () => {
+    if (stopped) return;
+    const child = spawn("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]);
+    let out = "";
+    child.stdout.on("data", (d) => { out += d.toString(); });
+    child.on("error", () => {});
+    child.on("close", () => {
+      const m = out.match(/"Renderer Utilization %"=(\d+)/);
+      if (m && !stopped) gpu3d.push(Number(m[1]));
+    });
+  };
+  const timer = setInterval(sample, 1000);
+  return { stop: () => { stopped = true; clearInterval(timer); return { videoDecode: [], gpu3d }; } };
 }
 
 /// Aggregate `app.getAppMetrics()` samples per process type. Attribution is the
@@ -730,6 +762,28 @@ async function runCell(leg, tracks) {
       { file: leg.file, n: tracks },
     );
     if (!placed.ok) throw new InvalidRun(`timeline build failed: ${placed.error}`);
+    if (EFFECTS !== "none") {
+      const applied = await page.evaluate(
+        async ({ layerIds, crop, lookKinds }) => {
+          try {
+            const invoke = (cmd, args) => window.api.backend.invoke(cmd, args);
+            if (crop)
+              for (const layerId of layerIds)
+                await invoke("update_layer_params", { layerId, patch: { kind: "VideoClip", crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } } });
+            if (lookKinds.length) {
+              const adj = await invoke("add_adjustment_layer", { tStartUs: 0, durationUs: 600_000_000 });
+              for (const kind of lookKinds) await invoke("add_effect", { layerId: adj, kind });
+            }
+            return { ok: true };
+          } catch (e) {
+            return { ok: false, error: String(e) };
+          }
+        },
+        { layerIds: placed.layerIds, crop: EFFECTS === "crop" || EFFECTS === "both",
+          lookKinds: EFFECTS === "look" || EFFECTS === "both" ? LOOK_KINDS : [] },
+      );
+      if (!applied.ok) throw new InvalidRun(`effects (${EFFECTS}) not applied: ${applied.error}`);
+    }
     if (placed.layerIds.length !== tracks)
       throw new InvalidRun(`asked ${tracks} tracks, placed ${placed.layerIds.length}`);
 
@@ -1235,7 +1289,8 @@ for (const leg of legs) {
   // once the run is read back from JSON.
   const entry = { fixture: leg.fixture, codec: leg.codec, res: leg.res, compFps: leg.fps, route: leg.route,
     barrier: leg.barrier,
-    label: `${leg.fixture} · ${spec.label}${leg.barrier ? ` · barrier=${leg.barrier}` : ""}`, cells: [] };
+    effects: EFFECTS,
+    label: `${leg.fixture} · ${spec.label}${leg.barrier ? ` · barrier=${leg.barrier}` : ""}${EFFECTS !== "none" ? ` · effects=${EFFECTS}` : ""}`, cells: [] };
   report.legs.push(entry);
   let baseline = null;
   let failStreak = 0;

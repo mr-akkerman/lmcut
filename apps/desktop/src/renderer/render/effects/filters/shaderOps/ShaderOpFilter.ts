@@ -53,6 +53,12 @@ export class ShaderOpFilter extends Filter {
     u.u_tick = Number.isFinite(tInLayerUs) ? (((Math.round(tInLayerUs / 1000) % 65536) + 65536) % 65536) : 0;
   }
 
+  /// The uniforms as the shader reads them, for a fused pass that draws this
+  /// op among others (`FusedPointFilter`).
+  get uniformValues(): Readonly<Record<string, number>> {
+    return this.shaderOpUniforms.uniforms as Record<string, number>;
+  }
+
   /// A non-finite value (a hand-edited project, a runaway extrapolation) is
   /// the param's default; a finite one is bounded to stay finite in f32.
   applyParam(param: string, raw: number): void {

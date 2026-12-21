@@ -474,6 +474,30 @@ finalColor = vec4(c * a, a); }`;
             });
           }
 
+          // A fused run (FusedPointFilter): one pass for several per-pixel
+          // effects, against the CPU reference applying them one at a time.
+          phase("shaderOpFused", () => {
+            const members = CO.fusedMembers();
+            const target = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+            const stage = new Container();
+            const sprite = new Sprite(imageRT);
+            sprite.filters = [new Filter({
+              glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.fusedFragGl(members), name: "shader-op-gate-fused" }),
+              resources: { shaderOpUniforms: new UniformGroup(CO.fusedUniforms()) },
+            })];
+            stage.addChild(sprite);
+            renderer.render({ container: stage, target });
+            const got = readImage(target);
+            const want = CO.fusedReference(sourceImage);
+            let maxDiff = 0, moved = 0, worst = null;
+            for (let i = 0; i < want.data.length; i++) {
+              const d = Math.abs(got.data[i] - want.data[i]);
+              if (d > maxDiff) { maxDiff = d; worst = i; }
+              moved = Math.max(moved, Math.abs(want.data[i] - sourceImage.data[i]));
+            }
+            return { maxDiff, moved, worst, glError: gl.getError() };
+          });
+
           // Glow (render/effects/filters/BloomFilter): the bright pass, Pixi's
           // blur and the composite, wired as the filter wires them. Strength 0
           // passes the image through; a strength adds light (never removes it)

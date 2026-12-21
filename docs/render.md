@@ -41,6 +41,19 @@ Motif capture and caching: [`motifs.md`](motifs.md).
   can spread past the layer's edge.
   `EffectChain` caches filters per layer. See
   [ADR 0027](adr/0027-per-layer-effects-pixi-filter-chains.md).
+  Adjacent per-pixel effects draw as one pass (`FusedPointFilter`): the
+  straight shader ops and the brightness, contrast and saturation matrices
+  (the matrix applied whole: a partial `alpha` or a non-identity alpha row
+  keeps it alone). Each member's body runs in its own block, skipped at its
+  identity and clamped after, as its own pass would clamp on reading its
+  input; the pass copies the members' uniforms on every draw, so params,
+  colour-pick overrides and timed noise are applied to the members as
+  before. An effect that reads neighbours (blur, sharpen, bloom, the
+  premultiplied ops, a masked effect) ends the run, as does the uniform
+  budget (`FUSED_UNIFORM_LIMIT`). A captured effect input draws unfused. The
+  run skips the intermediate textures, so it no longer rounds between members
+  to the pool's format; the f16 parity gate compares it with its members
+  applied one at a time.
 - **Crop** is the last filter on a video sprite: after the effect chain,
   before transition capture, and applied even when preview effects are
   bypassed. One cached `CropFilter` per layer (`render/CropFilter.ts`,

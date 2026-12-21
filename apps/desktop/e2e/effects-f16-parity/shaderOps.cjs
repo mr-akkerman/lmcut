@@ -94,6 +94,63 @@ function neutralParams(kind) {
   return out;
 }
 
+/// A fused run (FusedPointFilter): grades, two colour matrices (contrast -30,
+/// saturation +20, rows as colorMatrices.ts writes them), the frame-relative
+/// vignette and the timed grain, in one pass.
+const CONTRAST = [0.7, 0, 0, 0, 0.15, 0, 0.7, 0, 0, 0.15, 0, 0, 0.7, 0, 0.15];
+const SATURATION = (() => {
+  const s = 1.2, k = 1 - s, l = [0.2126, 0.7152, 0.0722];
+  return [l[0] * k + s, l[1] * k, l[2] * k, 0, 0, l[0] * k, l[1] * k + s, l[2] * k, 0, 0, l[0] * k, l[1] * k, l[2] * k + s, 0, 0];
+})();
+const FUSED_RUN = [
+  { kind: "exposure" }, { kind: "white_balance" }, { kind: "curves" }, { kind: "vibrance" },
+  { matrix: CONTRAST }, { matrix: SATURATION }, { kind: "vignette" }, { kind: "film_grain" },
+];
+
+function fusedMembers() {
+  return FUSED_RUN.map((m) => (m.matrix ? lib().sources.COLOR_MATRIX_MEMBER : m.kind));
+}
+
+/// Uniform values for the fused run, in the shape a UniformGroup takes.
+function fusedUniforms() {
+  const out = {};
+  FUSED_RUN.forEach((m, i) => {
+    if (m.matrix) {
+      out[`u_${i}_identity`] = { value: 0, type: "f32" };
+      m.matrix.forEach((v, k) => { out[`u_${i}_m${k}`] = { value: v, type: "f32" }; });
+      return;
+    }
+    for (const [name, u] of Object.entries(uniformsFor(m.kind, gateParams(m.kind)))) out[`u_${i}_${name.slice(2)}`] = u;
+  });
+  return out;
+}
+
+/// The run applied one member at a time on the CPU, through premultiplied
+/// intermediates as the separate passes would draw it.
+function fusedReference(image) {
+  let cur = image;
+  for (const m of FUSED_RUN) {
+    const data = new Array(cur.data.length);
+    for (let y = 0; y < cur.height; y++) for (let x = 0; x < cur.width; x++) {
+      const i = (y * cur.width + x) * 4;
+      let px;
+      if (m.matrix) {
+        const a = cur.data[i + 3];
+        if (a < 0.0001) px = cur.data.slice(i, i + 4);
+        else {
+          const c = [0, 1, 2].map((k) => Math.min(1, Math.max(0, cur.data[i + k] / a)));
+          const o = [0, 1, 2].map((r) => Math.min(1, Math.max(0,
+            m.matrix[r * 5] * c[0] + m.matrix[r * 5 + 1] * c[1] + m.matrix[r * 5 + 2] * c[2] + m.matrix[r * 5 + 3] * a + m.matrix[r * 5 + 4])));
+          px = [o[0] * a, o[1] * a, o[2] * a, a];
+        }
+      } else px = lib().reference.shaderOpReferenceAt(m.kind, gateParams(m.kind), cur, x, y, GATE_TIME);
+      for (let c = 0; c < 4; c++) data[i + c] = px[c];
+    }
+    cur = { width: cur.width, height: cur.height, data };
+  }
+  return cur;
+}
+
 module.exports = {
   get bloom() { return lib().bloom; },
   prepare,
@@ -104,4 +161,7 @@ module.exports = {
   gateParams,
   neutralParams,
   uniformsFor,
+  fusedMembers,
+  fusedUniforms,
+  fusedReference,
 };

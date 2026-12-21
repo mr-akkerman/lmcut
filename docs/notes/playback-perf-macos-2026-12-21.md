@@ -135,6 +135,30 @@ both paths and `scale_vt` costs more than the CPU scale it replaces, so the
 GPU path saves CPU but no time. Background work already pauses during
 playback, so the saved CPU would not smooth playback either.
 
+## Effects in the preview
+
+`e2e/scripts/playback-perf.mjs --effects none|crop|look|both`, HEVC 10-bit
+2160p60 through WebCodecs, 20 s per cell. `look` is an Adjustment layer over
+the whole timeline with exposure, contrast, saturation, white balance and
+vignette; `crop` crops every clip to 80 %. GPU load is the mean of
+`ioreg` "Renderer Utilization %" sampled once a second (CPU timers do not see
+GPU time on macOS). Every cell played at 120 fps with no drops; the load is
+what is left for a slower GPU.
+
+| Effects | 1 track before | 1 track after | 3 tracks before | 3 tracks after |
+|---|---|---|---|---|
+| none | 33 % | 36 % | 43 % | 35 % |
+| crop | 38 % | — | 47 % | — |
+| look | 46 % | 36 % | 47 % | 40 % |
+| look + crop | 47 % | 38 % | 46 % | 41 % |
+
+"After" draws adjacent per-pixel effects as one pass (`FusedPointFilter`,
+[render.md](../render.md)). The look's cost over no effects falls from about
+12 points to 0–5; repeat runs of one cell differ by up to 8 points, so the
+small differences are noise. Crop costs 3–5 points per 4K clip; it stays a
+filter: its antialiased fractional edge is not a texture frame, and a crop in
+the NV12 pass would not cover WebCodecs frames.
+
 ## Proxy build time
 
 Wall seconds from the import call to the proxy landing, 60 s of media.

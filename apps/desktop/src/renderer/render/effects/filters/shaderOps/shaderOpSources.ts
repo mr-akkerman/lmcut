@@ -526,3 +526,123 @@ ${main}
 }
 `;
 }
+
+/// The member of a fused run that is a 4×5 colour matrix (brightness,
+/// contrast, saturation): pixi's ColorMatrixFilter maths as a straight body,
+/// alpha row left out because every writer keeps it the identity.
+export const COLOR_MATRIX_MEMBER = "color_matrix";
+
+const COLOR_MATRIX_PARAMS = Array.from({ length: 15 }, (_, i) => `m${i}`);
+
+const COLOR_MATRIX_BODY = `
+vec3 cm = vec3(
+  u_m0 * rgb.r + u_m1 * rgb.g + u_m2 * rgb.b + u_m3 * src.a + u_m4,
+  u_m5 * rgb.r + u_m6 * rgb.g + u_m7 * rgb.b + u_m8 * src.a + u_m9,
+  u_m10 * rgb.r + u_m11 * rgb.g + u_m12 * rgb.b + u_m13 * src.a + u_m14);
+rgb = cm;`;
+
+/// Whether a fused run may hold `member`: a straight shader op (it reads only
+/// its own pixel, unpremultiplied) or the colour matrix.
+export function fusableMember(member: string): boolean {
+  if (member === COLOR_MATRIX_MEMBER) return true;
+  const op = SHADER_OPS[member];
+  return op !== undefined && op.mode !== "premultiplied";
+}
+
+/// The uniforms member `index` of a fused run declares, each `u_<index>_<name>`
+/// with `<name>` the member's own uniform minus its `u_`, identity first.
+export function fusedMemberUniformNames(member: string, index: number): string[] {
+  const own = member === COLOR_MATRIX_MEMBER
+    ? ["u_identity", ...COLOR_MATRIX_PARAMS.map((p) => `u_${p}`)]
+    : shaderOpUniformNames(member);
+  return own.map((u) => `u_${index}_${u.slice(2)}`);
+}
+
+export function fusedUniformNames(members: readonly string[]): string[] {
+  return members.flatMap((m, i) => fusedMemberUniformNames(m, i));
+}
+
+/// One pass for a run of straight ops: each member's body in its own block, in
+/// order, skipped at its identity and clamped after, as the separate passes it
+/// replaces would clamp on reading their input. Its own uniforms are renamed
+/// `u_<index>_…` so two members of one kind do not share them.
+function fusedBody(members: readonly string[]): string {
+  return members.map((member, i) => {
+    const body = member === COLOR_MATRIX_MEMBER ? COLOR_MATRIX_BODY : SHADER_OPS[member]!.body;
+    return `if (u_${i}_identity < 0.5) {
+${body.replace(/\bu_(\w+)/g, `u_${i}_$1`)}
+rgb = clamp(rgb, vec3(0.0), vec3(1.0));
+}`;
+  }).join("\n");
+}
+
+export function fusedFragGl(members: readonly string[]): string {
+  const uniforms = fusedUniformNames(members).map((u) => `uniform float ${u};`).join("\n");
+  return `#version 300 es
+precision highp float;
+in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform highp vec4 uInputSize;
+uniform vec4 uInputClamp;
+uniform vec4 uOutputFrame;
+${uniforms}
+${GL_HELPERS}
+void main() {
+  vec2 uv = vTextureCoord;
+  vec4 src = textureLod(uTexture, uv, 0.0);
+  if (src.a < 0.0001) { finalColor = src; return; }
+  vec2 px = uv * uInputSize.xy;
+  vec2 res = uOutputFrame.zw;
+  vec2 fuv = px / max(res, vec2(1.0));
+  vec3 rgb = clamp(src.rgb / src.a, vec3(0.0), vec3(1.0));
+${fusedBody(members)}
+  finalColor = vec4(rgb * src.a, src.a);
+}
+`;
+}
+
+export function fusedWgsl(members: readonly string[]): string {
+  const fields = fusedUniformNames(members).map((u) => `  ${u}: f32,`).join("\n");
+  return `
+struct GlobalFilterUniforms {
+  uInputSize: vec4<f32>,
+  uInputPixel: vec4<f32>,
+  uInputClamp: vec4<f32>,
+  uOutputFrame: vec4<f32>,
+  uGlobalFrame: vec4<f32>,
+  uOutputTexture: vec4<f32>,
+};
+struct ShaderOpUniforms {
+${fields}
+};
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+@group(0) @binding(1) var uTexture: texture_2d<f32>;
+@group(0) @binding(2) var uSampler: sampler;
+@group(1) @binding(0) var<uniform> shaderOpUniforms: ShaderOpUniforms;
+${WGSL_HELPERS}
+struct VSOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+};
+@vertex
+fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
+  var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;
+  position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;
+  position.y = position.y * (2.0 * gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;
+  let uv = aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);
+  return VSOutput(vec4<f32>(position, 0.0, 1.0), uv);
+}
+@fragment
+fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let src = textureSampleLevel(uTexture, uSampler, uv, 0.0);
+  if (src.a < 0.0001) { return src; }
+  let px = uv * gfu.uInputSize.xy;
+  let res = gfu.uOutputFrame.zw;
+  let fuv = px / max(res, vec2<f32>(1.0));
+  var rgb = clamp(src.rgb / src.a, vec3<f32>(0.0), vec3<f32>(1.0));
+${toWgsl(fusedBody(members))}
+  return vec4<f32>(rgb * src.a, src.a);
+}
+`;
+}

@@ -283,6 +283,15 @@ for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", 
     if (!ok) failed = true;
   }
 }
+// A fused run against its members applied one at a time: the f16 pool reads
+// the float target (no intermediate quantisation on either side); the 8-bit
+// pool rounds only the output, once.
+for (const [label, result, limit] of [["default", defaultResult, 0.02], ["f16", f16Result, 0.002]]) {
+  const p = result.phases?.shaderOpFused;
+  const ok = p && !p.error && p.glError === 0 && p.moved > 0.01 && p.maxDiff <= limit;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} ${label} shaderOpFused`, JSON.stringify(p));
+  if (!ok) failed = true;
+}
 // readImage's half-float fallback, under a faked driver refusing FLOAT reads:
 // it was refused once, then read the same image to a float16 step near 1.
 for (const [label, result] of [["default", defaultResult], ["f16", f16Result]]) {
@@ -315,6 +324,13 @@ if (!wgsl.unavailable) {
     console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU ${name}`, JSON.stringify(p));
     if (!ok) failed = true;
   }
+}
+
+if (!wgsl.unavailable) {
+  const p = wgsl.phases?.shaderOpFusedWgsl;
+  const ok = p && !p.error && p.maxDiff <= 1;
+  console.log(`[f16-parity] ${ok ? "PASS" : "FAIL"} WebGPU shaderOpFusedWgsl`, JSON.stringify(p));
+  if (!ok) failed = true;
 }
 
 if (failed) {
