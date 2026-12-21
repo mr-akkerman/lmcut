@@ -1,5 +1,6 @@
 import type { EventEmitter } from 'node:events'
 import type { HwProbeVerdict } from './decode-capability'
+import { HW_FILE_REFUSAL } from '../shared/ipc'
 
 export interface DecodeProbeRequest { path: string; lane: 'videotoolbox'; device: string | null }
 export interface DecodeProbeChild extends EventEmitter {
@@ -116,7 +117,8 @@ export function createDecodeProbeProcess(deps: Dependencies) {
             stop('probe-invalid-result')
             return
           }
-          verdict = { ok: v.ok, reason: v.reason }
+          verdict = { ok: v.ok, reason: v.reason,
+            ...(v.reason?.startsWith(HW_FILE_REFUSAL) ? { cacheable: false } : {}) }
           try { child.postMessage({ type: 'ack' }) } catch { stop('probe-ipc-failed') }
         } else if (m.type === 'failed') stop('probe-failed')
       })

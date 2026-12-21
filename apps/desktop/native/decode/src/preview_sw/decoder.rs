@@ -533,6 +533,10 @@ impl Drop for SwVideoStream {
     }
 }
 
+/// Prefix of a hardware refusal that is about one file, not its format class:
+/// main must not cache it for the class (`shared/ipc.ts` `HW_FILE_REFUSAL`).
+pub const HW_FILE_REFUSAL: &str = "file-specific: ";
+
 /// SPS and PPS counts of an `avcC` record (ISO 14496-15 §5.3.3.1), or `None`
 /// for anything that is not one (Annex B extradata, truncated bytes).
 pub fn avcc_parameter_set_counts(avcc: &[u8]) -> Option<(usize, usize)> {
@@ -545,7 +549,13 @@ pub fn avcc_parameter_set_counts(avcc: &[u8]) -> Option<(usize, usize)> {
         let len = u16::from_be_bytes([*avcc.get(at)?, *avcc.get(at + 1)?]);
         at += 2 + usize::from(len);
     }
-    Some((sps, usize::from(*avcc.get(at)?)))
+    let pps = usize::from(*avcc.get(at)?);
+    at += 1;
+    for _ in 0..pps {
+        let len = u16::from_be_bytes([*avcc.get(at)?, *avcc.get(at + 1)?]);
+        at += 2 + usize::from(len);
+    }
+    (at <= avcc.len()).then_some((sps, pps))
 }
 
 impl SwVideoStream {
@@ -575,7 +585,10 @@ impl SwVideoStream {
         };
         let (sps, pps) = avcc_parameter_set_counts(extradata)?;
         (sps > 1 || pps > 1).then(|| {
-            format!("H.264 with {sps} SPS and {pps} PPS: VideoToolbox would drop the pictures that switch parameter sets")
+            format!(
+                "{HW_FILE_REFUSAL}H.264 with {sps} SPS and {pps} PPS: VideoToolbox \
+                 would drop the pictures that switch parameter sets"
+            )
         })
     }
 
@@ -912,6 +925,13 @@ pub fn probe_hw_first_frame(path: &str, accel: DecodeAccel) -> Result<(), String
         .ok_or_else(|| "software is not a hardware lane".to_string())?;
     let mut stream =
         SwVideoStream::open_with_accel(path, SwOutFormat::Nv12, accel.clone(), OutScale::FULL)?;
+    // Such a file fails VideoToolbox for itself, not for its format class; it
+    // must not decode here and be judged a class-wide rejection.
+    if accel == DecodeAccel::VideoToolbox {
+        if let Some(reason) = stream.videotoolbox_loses_pictures() {
+            return Err(reason);
+        }
+    }
     match stream.decode_one_raw_format() {
         Ok(Some(fmt)) if fmt == want => Ok(()),
         Ok(Some(fmt)) => Err(format!(
@@ -1261,10 +1281,23 @@ mod tests {
             avcc.extend([0, 2, 0x68, id]);
         }
         assert_eq!(avcc_parameter_set_counts(&avcc), Some((1, 3)));
-        assert_eq!(avcc_parameter_set_counts(&[1, 0x64, 0, 0x33, 0xff, 0xe1, 0, 1, 0x67, 1, 0, 1, 0x68]), Some((1, 1)));
+        assert_eq!(
+            avcc_parameter_set_counts(&[1, 0x64, 0, 0x33, 0xff, 0xe1, 0, 1, 0x67, 1, 0, 1, 0x68]),
+            Some((1, 1))
+        );
         // Annex B start code, and a record cut inside its SPS.
-        assert_eq!(avcc_parameter_set_counts(&[0, 0, 0, 1, 0x67, 0x64, 0]), None);
+        assert_eq!(
+            avcc_parameter_set_counts(&[0, 0, 0, 1, 0x67, 0x64, 0]),
+            None
+        );
         assert_eq!(avcc_parameter_set_counts(&avcc[..9]), None);
+        // Cut inside the last PPS.
+        assert_eq!(avcc_parameter_set_counts(&avcc[..avcc.len() - 1]), None);
+        // Two SPS: the walk must step over the first to find the second.
+        let two = [
+            1, 0x64, 0, 0x33, 0xff, 0xe2, 0, 2, 0x67, 1, 0, 3, 0x67, 2, 3, 1, 0, 1, 0x68,
+        ];
+        assert_eq!(avcc_parameter_set_counts(&two), Some((2, 1)));
     }
 
     #[test]

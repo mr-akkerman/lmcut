@@ -204,9 +204,13 @@ still exits 0. On a 52 s clip, 82 of 1,308 frames went missing from a quick
 proxy, and preview dropped 6.4% of frames. The same stream decodes whole
 through AVFoundation and WebCodecs. An H.264 source whose `avcC` holds more
 than one SPS or PPS therefore never gets ffmpeg's VideoToolbox: the preview
-session refuses it at open, per file and not in the class-cached probe, so the
-clip moves to the software lane. Proxy jobs decode it in software, and a
-hardware pass that logged a failed picture is redone in software.
+session refuses it at open, so the clip moves to the software lane. The
+one-frame probe refuses it too, with a verdict main never caches for the format
+class (`HW_FILE_REFUSAL`), so one such file cannot take VideoToolbox from every
+4K H.264 clip. Proxy jobs decode it in software, and a hardware pass that logged
+a failed picture, or whose log overflowed the capture cap, is redone in
+software. Quick proxies are recipe `q6`, so those built before the fix are
+rebuilt.
 [Findings](notes/playback-perf-macos-2026-12-21.md#sony-xavc-on-videotoolbox).
 
 ## Unmeasured and deferred

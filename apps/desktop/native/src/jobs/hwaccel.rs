@@ -26,26 +26,51 @@ fn avcc_parameter_set_counts(avcc: &[u8]) -> Option<(usize, usize)> {
         let len = u16::from_be_bytes([*avcc.get(at)?, *avcc.get(at + 1)?]);
         at += 2 + usize::from(len);
     }
-    Some((sps, usize::from(*avcc.get(at)?)))
+    let pps = usize::from(*avcc.get(at)?);
+    at += 1;
+    for _ in 0..pps {
+        let len = u16::from_be_bytes([*avcc.get(at)?, *avcc.get(at + 1)?]);
+        at += 2 + usize::from(len);
+    }
+    (at <= avcc.len()).then_some((sps, pps))
 }
 
 /// The bytes of ffprobe's `-show_data` hex dump (`00000000: 0164 0033 ...  .d.3`).
 fn parse_hex_dump(text: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
     for line in text.lines() {
-        let Some((offset, rest)) = line.trim_start().split_once(": ") else { continue };
+        let Some((offset, rest)) = line.trim_start().split_once(": ") else {
+            continue;
+        };
         if offset.len() != 8 || !offset.bytes().all(|b| b.is_ascii_hexdigit()) {
             continue;
         }
-        let hex: String = rest.split("  ").next().unwrap_or("").split_whitespace().collect();
+        let hex: String = rest
+            .split("  ")
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect();
         for pair in hex.as_bytes().chunks(2) {
-            match std::str::from_utf8(pair).ok().and_then(|p| u8::from_str_radix(p, 16).ok()) {
+            match std::str::from_utf8(pair)
+                .ok()
+                .and_then(|p| u8::from_str_radix(p, 16).ok())
+            {
                 Some(b) if pair.len() == 2 => bytes.push(b),
                 _ => break,
             }
         }
     }
     bytes
+}
+
+/// Whether a hardware pass can be trusted to have kept every picture: it
+/// exited 0, logged no failed picture, and its stderr was not cut off at the
+/// capture cap, past which a failed picture could hide.
+fn hw_pass_is_whole(output: &Output) -> bool {
+    output.status.success()
+        && output.stderr.len() < crate::cache::STDERR_CAP
+        && !String::from_utf8_lossy(&output.stderr).contains(HW_PICTURE_FAILED)
 }
 
 /// Whether ffmpeg's VideoToolbox hwaccel would drop pictures of `input`: an
@@ -55,13 +80,29 @@ fn parse_hex_dump(text: &str) -> Vec<u8> {
 async fn videotoolbox_loses_pictures(cache: &crate::cache::CacheLayout, input: &Path) -> bool {
     let mut command = FfmpegCommand::ffprobe(Bound::Timeout(std::time::Duration::from_secs(30)));
     command
-        .args(["-threads", "1", "-v", "error", "-select_streams", "v:0", "-show_data"])
-        .args(["-show_entries", "stream=codec_name,extradata", "-of", "default=nw=1"])
+        .args([
+            "-threads",
+            "1",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_data",
+        ])
+        .args([
+            "-show_entries",
+            "stream=codec_name,extradata",
+            "-of",
+            "default=nw=1",
+        ])
+        .arg("-i")
         .arg(input)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let Ok(output) = cache.command_output(&mut command).await else { return false };
+    let Ok(output) = cache.command_output(&mut command).await else {
+        return false;
+    };
     let text = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() || !text.lines().any(|l| l == "codec_name=h264") {
         return false;
@@ -113,7 +154,8 @@ pub async fn output_with_hw_decode_fallback_scoped<F>(
 where
     F: FnMut(bool, &mut FfmpegCommand),
 {
-    let skip_hw = preferred_hwaccel() == Some("videotoolbox") && videotoolbox_loses_pictures(cache, input).await;
+    let skip_hw = preferred_hwaccel() == Some("videotoolbox")
+        && videotoolbox_loses_pictures(cache, input).await;
     if skip_hw {
         info!("{label}: source switches H.264 parameter sets, decoding in software");
     }
@@ -121,7 +163,7 @@ where
         let mut cmd = crate::ffmpeg::command(Bound::watchdog());
         build(true, &mut cmd);
         match cache.command_output(&mut cmd).await {
-            Ok(output) if output.status.success() && !String::from_utf8_lossy(&output.stderr).contains(HW_PICTURE_FAILED) => {
+            Ok(output) if hw_pass_is_whole(&output) => {
                 info!("{label}: hardware decode succeeded");
                 return Ok(output);
             }
@@ -149,10 +191,10 @@ where
 
     let mut cmd = crate::ffmpeg::command(Bound::watchdog());
     build(false, &mut cmd);
-    if preferred_hwaccel().is_some() && !skip_hw {
-        info!("{label}: software decode fallback");
-    } else {
+    if preferred_hwaccel().is_none() {
         info!("{label}: software decode (no hwaccel on this platform)");
+    } else if !skip_hw {
+        info!("{label}: software decode fallback");
     }
     cache
         .command_output(&mut cmd)
@@ -174,7 +216,33 @@ mod tests {
         assert_eq!(bytes.len(), 25);
         assert_eq!(avcc_parameter_set_counts(&bytes), Some((1, 3)));
         assert_eq!(avcc_parameter_set_counts(&bytes[..9]), None);
-        assert_eq!(avcc_parameter_set_counts(&[0, 0, 0, 1, 0x67, 0x64, 0]), None);
+        assert_eq!(
+            avcc_parameter_set_counts(&[0, 0, 0, 1, 0x67, 0x64, 0]),
+            None
+        );
+        let two = [
+            1, 0x64, 0, 0x33, 0xff, 0xe2, 0, 2, 0x67, 1, 0, 3, 0x67, 2, 3, 1, 0, 1, 0x68,
+        ];
+        assert_eq!(avcc_parameter_set_counts(&two), Some((2, 1)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hardware_pass_that_dropped_pictures_or_lost_its_log_is_not_whole() {
+        use std::os::unix::process::ExitStatusExt;
+        let pass = |code: i32, stderr: Vec<u8>| Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: Vec::new(),
+            stderr,
+        };
+        assert!(hw_pass_is_whole(&pass(0, Vec::new())));
+        let dropped = format!("[h264 @ 0x1] {HW_PICTURE_FAILED}\n").into_bytes();
+        assert!(!hw_pass_is_whole(&pass(0, dropped)));
+        assert!(!hw_pass_is_whole(&pass(
+            0,
+            vec![b'x'; crate::cache::STDERR_CAP]
+        )));
+        assert!(!hw_pass_is_whole(&pass(1, Vec::new())));
     }
 
     #[test]

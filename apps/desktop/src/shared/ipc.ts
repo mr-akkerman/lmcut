@@ -182,6 +182,12 @@ export type PreviewGpuOpenReply = {
 /// and the renderer can't drift on the string.
 export const HW_BUDGET_EXCEEDED = 'hw-budget-exceeded'
 
+/// Prefix of a hardware refusal about one file rather than its format class
+/// (an H.264 file that switches parameter sets on VideoToolbox,
+/// docs/platform-codecs.md §13). A probe verdict carrying it is never cached for
+/// the class. Twin of the decode crate's `HW_FILE_REFUSAL`.
+export const HW_FILE_REFUSAL = 'file-specific: '
+
 /// The native session opened at dimensions different from the coded size main
 /// reserved. Treat this as a transient admission mismatch for THIS open: main
 /// closes the native session and releases its lease, and the renderer falls to

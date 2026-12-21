@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { spawn as spawnChild } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDecodeProbeProcess } from './decodeProbeProcess'
+import { HW_FILE_REFUSAL } from '../shared/ipc'
 
 class Child extends EventEmitter {
   pid = 123
@@ -21,6 +22,16 @@ const request = { path: '/fixture.mp4', lane: 'videotoolbox' as const, device: n
 afterEach(() => vi.useRealTimers())
 
 describe('isolated decode probe lifetime', () => {
+  it('never lets a refusal about one file stand for its format class', async () => {
+    const f = fixture()
+    const pending = f.probe.probe(request)
+    f.child.emit('message', { type: 'ready' })
+    const reason = `${HW_FILE_REFUSAL}H.264 with 1 SPS and 6 PPS`
+    f.child.emit('message', { type: 'result', verdict: { ok: false, reason } })
+    f.child.emit('exit', 0)
+    expect(await pending).toEqual({ ok: false, reason, cacheable: false })
+  })
+
   it('waits for exit before returning a verdict and releasing admission', async () => {
     const f = fixture()
     const done = vi.fn()
