@@ -25,5 +25,17 @@ describe("SourceMedia.ensureReady", () => {
     await expect(ready).rejects.toThrow(/disposed/);
     expect(opened.dispose).toHaveBeenCalledTimes(1);
     expect(opened.videoTrack.getDecoderConfig).not.toHaveBeenCalled();
+    // Disposed, it never opens again.
+    await expect(media.ensureReady()).rejects.toThrow(/disposed/);
+  });
+
+  it("closes the input when reading its decoder config fails", async () => {
+    opened.dispose.mockClear();
+    opened.videoTrack.getDecoderConfig.mockRejectedValueOnce(new Error("bad header"));
+    const media = new SourceMedia("m2", "lmcut-media://u/clip.mp4");
+    const ready = media.ensureReady();
+    release();
+    await expect(ready).rejects.toThrow(/bad header/);
+    expect(opened.dispose).toHaveBeenCalledTimes(1);
   });
 });

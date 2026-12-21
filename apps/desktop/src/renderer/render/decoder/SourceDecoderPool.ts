@@ -47,11 +47,12 @@ export class SourceMedia {
   private config: VideoDecoderConfig | null = null;
   private clock = DecodeClock.fromOrigin(0);
   /// Cached in-flight `ensureReady` promise so concurrent handles share
-  /// one open + getDecoderConfig. Cleared on dispose so a re-acquire
-  /// after dispose re-opens rather than re-awaiting a stale resolved
-  /// promise (whose `Input` is gone).
+  /// one open + getDecoderConfig. A disposed SourceMedia is never opened
+  /// again: the pool makes a new one.
   private readyP: Promise<VideoDecoderConfig> | null = null;
   private _disposed = false;
+  /// Aborted by `dispose`: closes an input still opening and its Range reads.
+  private readonly opening = new AbortController();
 
   get disposed(): boolean {
     return this._disposed;
@@ -95,23 +96,22 @@ export class SourceMedia {
   /// callers. `getDecoderConfig()` produces the WebCodecs `description`
   /// directly.
   async ensureReady(): Promise<VideoDecoderConfig> {
+    if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed`);
     if (this.config) return this.config;
     if (this.readyP) return this.readyP;
     this.readyP = (async () => {
-      const opened = await openMediaInput(this.proxyAssetUrl);
-      // A dispose during the open would leave this input, and its Range
-      // reads, open with nothing left to close it.
-      const disposed = () => {
-        if (!this._disposed) return false;
+      // Until the input is this media's, nothing else can close it: a dispose
+      // aborts it through the signal, and a failure closes it here.
+      const opened = await openMediaInput(this.proxyAssetUrl, this.opening.signal);
+      let config: VideoDecoderConfig | null;
+      try {
+        if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
+        config = await opened.videoTrack.getDecoderConfig();
+        if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
+        if (!config) throw new Error(`SourceMedia ${this.mediaId}: no decoder config`);
+      } catch (e) {
         opened.dispose();
-        return true;
-      };
-      if (disposed()) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
-      const config = await opened.videoTrack.getDecoderConfig();
-      if (disposed()) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
-      if (!config) {
-        opened.dispose();
-        throw new Error(`SourceMedia ${this.mediaId}: no decoder config`);
+        throw e;
       }
       this.opened = opened;
       // Always derive the PTS offset from the file we are actually decoding.
@@ -145,6 +145,7 @@ export class SourceMedia {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.opening.abort();
     this.opened?.dispose(); // disposes the Input + aborts in-flight Range reads
     this.opened = null;
     this.config = null;

@@ -347,7 +347,8 @@ mod tests {
             profile("hvc1", "yuv420p10le"),
             Some(VtProfile::Hevc)
         ));
-        // 10-bit H.264, 4:2:2 and other codecs are software work.
+        // No measured claim for 10-bit H.264, 4:2:2 or other codecs: their
+        // proxy claims the task-thread limit.
         assert!(profile("h264", "yuv420p10le").is_none());
         assert!(profile("hevc", "yuv422p10le").is_none());
         assert!(profile("prores", "yuv422p10le").is_none());
