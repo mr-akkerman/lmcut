@@ -1,6 +1,6 @@
 {
   "name": "lmcut",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "license": "MIT",
   "description": "Electron desktop video editor with an MCP tool surface for external AI agents",
