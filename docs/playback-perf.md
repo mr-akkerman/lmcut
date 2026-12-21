@@ -14,8 +14,8 @@ meaningless, so it never runs in CI.
 
 ## Running it
 
-Windows for the ffmpeg-hardware route; software and WebCodecs routes are
-cross-platform. From `apps/desktop`:
+Windows for the d3d11va route (`hw`), macOS for the VideoToolbox route (`vt`);
+software and WebCodecs routes are cross-platform. From `apps/desktop`:
 
 ```bash
 npm run napi:build && npm run napi:build:decode   # close the dev app first; it locks the .node
@@ -32,7 +32,8 @@ The bench drives the built bundle in `out/`, not the dev server: rebuild
 |---|---|---|
 | `--codec h264,hevc,prores,hi10p` | `h264` | fixture is `<codec>-<resolution>` from `BENCH_MATRIX` |
 | `--resolution 1080,2160` | both | composition is created at this size |
-| `--route hw,sw,webcodecs` | all | see route pinning |
+| `--fixture a,b` | — | fixture rows by name in place of codec × resolution; the composition takes the row's size and rate (the camera-shaped rows run at 25 and 60 fps) |
+| `--route hw,sw,webcodecs` | the platform's | `vt,sw,webcodecs` on macOS, `hw,sw,webcodecs` elsewhere; see route pinning |
 | `--max-tracks N` | 8 | sweeps 1..N, stops after 2 consecutive non-smooth cells |
 | `--tracks 1,3,5` | — | explicit list; disables the early stop |
 | `--window-s` / `--warmup-s` | 20 / 5 | measured window and warm-up |
@@ -59,10 +60,11 @@ codec-confounded:
 | route | `decode_engine` | env | expected `sourceKind` |
 |---|---|---|---|
 | ffmpeg hardware | `ffmpeg` | `LMCUT_FORCE_HW_LANE=d3d11va` | `native-gpu` |
+| ffmpeg VideoToolbox (macOS) | `ffmpeg` | `LMCUT_FORCE_HW_LANE=videotoolbox` | `native-gpu`, `hwLane` `videotoolbox` |
 | ffmpeg software | `ffmpeg` | `LMCUT_FORCE_HW_LANE=nvdec` | `sw` |
 | WebCodecs | `webcodecs` | — | `webcodecs` |
 
-Windows never advertises `nvdec`, so naming it resolves software before any
+Neither Windows nor macOS advertises `nvdec`, so naming it resolves software before any
 probe or `decode_capability.json` write. Every layer is verified through
 `activeClipProbe` before and after the window (`sourceKind`, `hwLane`,
 `builtFromKey` carrying `:original:`); drift is reported, never published under
@@ -173,3 +175,13 @@ Traps that have produced wrong conclusions:
   `stageNow()`/`stageAdd()`, add to `HOT` in `playback-perf.mjs` to print it.
   Never call `performance.now()` directly in an instrumented hot path; probes that
   allocate or post tasks belong in the harness.
+
+## Proxy build time
+
+`apps/desktop/e2e/scripts/proxy-perf.mjs` (`npm run bench:proxy` from `e2e/`)
+times what an editor waits for after an import: from the import call to the
+quick proxy, and to the full proxy for a `proxied` route, through the app's
+real derivative-job queue. `--fixture a,b` names rows; `--batch` imports them
+all at once, as one drag does. One app launch per run over a throwaway
+`--user-data-dir`; reports go to `e2e/bench-results/proxy-perf-*.json`.
+Results: [macOS findings](notes/playback-perf-macos-2026-12-21.md).

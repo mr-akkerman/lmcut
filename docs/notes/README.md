@@ -16,6 +16,7 @@ goes where.
 
 ## Preview, playback and export
 - `playback-perf-findings-2026-07.md` — max smooth tracks per decode leg and the measured non-levers.
+- `playback-perf-macos-2026-12-21.md` — first macOS run: VideoToolbox copy-back vs WebCodecs on camera-shaped 4K, proxy build times.
 - `preview-thread-split-2026-10-26.md` — moving decode or Pixi into a Worker does not help; the stall is in the GPU process.
 - `edit-latency-diagnosis-2026-10-13.md` — causes of the post-drag stall.
 - `performance-calibration-observations-2026-10-05.md` — why the computer test was fixed and experimental (the test is removed).
