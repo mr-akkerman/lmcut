@@ -544,8 +544,20 @@ async fn drain_bounded<R: tokio::io::AsyncRead + Unpin>(
 /// zero-byte file, which a worker would then skip and leave broken.
 /// Validate container framing without decoding or reading the media payload.
 /// A truncated mdat/moov must never be adopted as a completed derivative.
+/// Whether `hash` is a BLAKE3 content hash, the only thing a cache file name
+/// may be built from: a project file is untrusted, and its `file_hash_blake3`
+/// names paths under the cache.
+pub fn is_content_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 pub fn valid_mp4(path: &Path) -> bool {
     use std::io::{Read, Seek, SeekFrom};
+    // A derivative is a regular file the app wrote: a link out of the cache
+    // or a FIFO (whose open would block) is never one.
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
     let Ok(mut file) = fs::File::open(path) else {
         return false;
     };

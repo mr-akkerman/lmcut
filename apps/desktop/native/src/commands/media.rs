@@ -377,13 +377,6 @@ pub async fn get_filmstrip_tile(
     })
 }
 
-/// Whether `hash` is a finished BLAKE3 content hash, the only form a cache
-/// file name may be built from: a project file is untrusted, and its
-/// `file_hash_blake3` names the master's path under the cache.
-fn is_content_hash(hash: &str) -> bool {
-    hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 /// Build the export master for `item`, first moving a DirectExport source
 /// the machine cannot decode onto the proxy route. `route_only` stops after
 /// the move: the import sweep's correction, which builds nothing (ADR 0011).
@@ -398,7 +391,7 @@ pub async fn ensure_full_proxy(
     }
     // A pending hash is a file still hashing at import: its master waits for
     // the hash (the export asks again), and nothing names a path from it.
-    if !is_content_hash(&item.file_hash_blake3) {
+    if !crate::cache::is_content_hash(&item.file_hash_blake3) {
         return Err(format!("ensure_full_proxy {id}: no content hash yet"));
     }
     // Only a real move is written: the patch replaces the whole route with
@@ -635,7 +628,7 @@ mod mirror_tests {
 
     #[test]
     fn only_a_finished_lowercase_blake3_hash_names_a_cache_file() {
-        assert!(super::is_content_hash(&"0f".repeat(32)));
+        assert!(crate::cache::is_content_hash(&"0f".repeat(32)));
         for bad in [
             "",
             "pending-0b7a",
@@ -644,7 +637,7 @@ mod mirror_tests {
             &"ab".repeat(31),
             &format!("{}/", "a".repeat(63)),
         ] {
-            assert!(!super::is_content_hash(bad), "{bad}");
+            assert!(!crate::cache::is_content_hash(bad), "{bad}");
         }
     }
 

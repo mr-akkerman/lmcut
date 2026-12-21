@@ -278,7 +278,23 @@ fn route_needs_decision(cache: &CacheLayout, media: &MediaItem) -> bool {
     };
     proxy_decision::route_needs_decision(&media.decode_route, || {
         let named = |kind, path: Option<&std::path::Path>| {
-            path.is_some_and(|p| cached_derivative(cache, media, kind).as_deref() == Some(p))
+            // Only a file named for this hash is worth validating.
+            let Some(p) = path.filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(media.file_hash_blake3.as_str()))
+            }) else {
+                return false;
+            };
+            cached_derivative(cache, media, kind).is_some_and(|cached| {
+                // The same file reached by another spelling (a linked
+                // workspace, a drive letter's case) still names it.
+                cached == p
+                    || matches!(
+                        (std::fs::canonicalize(&cached), std::fs::canonicalize(p)),
+                        (Ok(a), Ok(b)) if a == b
+                    )
+            })
         };
         named(JobKind::QuickProxy, quick) || named(JobKind::Proxy, full)
     })
@@ -290,6 +306,9 @@ fn cached_derivative(
     kind: JobKind,
 ) -> Option<std::path::PathBuf> {
     let hash = &media.file_hash_blake3;
+    if !crate::cache::is_content_hash(hash) {
+        return None;
+    }
     match kind {
         JobKind::Conform => conform::cached_path(cache, media),
         JobKind::Thumbnails => {
@@ -478,7 +497,9 @@ pub fn enqueue_for_media(
     cache: CacheLayout,
     media: MediaItem,
 ) {
-    if media.file_hash_blake3.starts_with("pending-") {
+    // A hash still pending has nothing to derive yet; one that is no content
+    // hash (an untrusted project's) would name paths outside the cache.
+    if !crate::cache::is_content_hash(&media.file_hash_blake3) {
         return;
     }
     let cache = cache.snapshot();
@@ -508,9 +529,7 @@ pub fn enqueue_for_media(
     if matches!(media.kind, MediaKind::Video) {
         // Hydrate a preview artifact before a cold master or GOP probe can
         // encounter playback/pressure admission. Route selection is separate.
-        if route_needs_decision(&cache, &media)
-            && cached_derivative(&cache, &media, JobKind::QuickProxy).is_some()
-        {
+        if decision_pending && cached_derivative(&cache, &media, JobKind::QuickProxy).is_some() {
             spawn_quick_proxy(
                 events.clone(),
                 log_slot.clone(),
@@ -519,7 +538,7 @@ pub fn enqueue_for_media(
                 None,
             );
         }
-        if route_needs_decision(&cache, &media) {
+        if decision_pending {
             spawn_proxy_decision(events, log_slot, cache, media);
         } else if !matches!(media.decode_route, DecodeRoute::Bypass) {
             // The master is not rebuilt here: an export asks for it.
@@ -1495,7 +1514,7 @@ mod tests {
             "waveform_path": null,
             "conform_path": null,
             "thumbnails_dir": null,
-            "file_hash_blake3": "h",
+            "file_hash_blake3": "0f".repeat(32),
             "file_size": 0,
             "file_mtime": 0,
             "imported_at": chrono::Utc::now(),
@@ -1519,9 +1538,16 @@ mod tests {
         // Fresh import of a file whose quick proxy is cached: still undecided.
         media.decode_route = route(None);
         assert!(route_needs_decision(&cache, &media));
-        // A project naming some other existing file proves nothing.
-        media.decode_route = route(Some(dir.path().to_path_buf()));
+        // A project naming some other valid file proves nothing.
+        let elsewhere = dir.path().join("elsewhere.mp4");
+        std::fs::copy(&quick, &elsewhere).unwrap();
+        media.decode_route = route(Some(elsewhere));
         assert!(route_needs_decision(&cache, &media));
+        // Nor does a hash that is no content hash, whatever it joins to.
+        let mut forged = media.clone();
+        forged.file_hash_blake3 = "../elsewhere".into();
+        forged.decode_route = route(Some(quick.clone()));
+        assert!(route_needs_decision(&cache, &forged));
         media.decode_route = route(Some(quick));
         assert!(!route_needs_decision(&cache, &media));
     }
@@ -1591,7 +1617,8 @@ mod tests {
         let cache = CacheLayout::new(dir.path().to_path_buf());
         cache.ensure_dirs().unwrap();
         let sink = Arc::new(VecEventSink::new());
-        for hash in ["cached-audio-a", "cached-audio-b"] {
+        for hash in ["a".repeat(64), "b".repeat(64)] {
+            let hash = hash.as_str();
             let mut media = media_named(None, "/nonexistent/source.wav");
             media.kind = MediaKind::Audio;
             media.file_hash_blake3 = hash.into();
