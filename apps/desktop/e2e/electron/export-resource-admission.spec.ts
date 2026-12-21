@@ -85,18 +85,20 @@ test('cancelling bounded production releases export leases and permits a subsequ
       ;(globalThis as any).__cancelExportLeases = leases
       ipcMain._invokeHandlers.set('resources:acquire', async (event: any, request: any) => {
         const result = await acquire(event, request)
-        leases.add(request.id)
+        // Only what the export takes (see the cancel below).
+        if ((globalThis as any).__trackExportLeases) { leases.add(request.id); (globalThis as any).__trackedExportLeases++ }
         return result
       })
       const plan = ipcMain._invokeHandlers.get('resources:plan-export')!
       ipcMain._invokeHandlers.set('resources:plan-export', async (event: any, request: any) => {
         const selected = await plan(event, request)
-        leases.add(request.id)
+        if ((globalThis as any).__trackExportLeases) { leases.add(request.id); (globalThis as any).__trackedExportLeases++ }
         return selected
       })
       ipcMain.on('resources:release', (_event, id: string) => leases.delete(id))
     })
     const outDir = tmpDir('lmcut-bounded-cancel-output-')
+    await app.evaluate(() => { (globalThis as any).__trackExportLeases = true; (globalThis as any).__trackedExportLeases = 0 })
     await page.evaluate(outputAbsPath => {
       const w = window as any
       w.__cancelExportDone = false
@@ -110,7 +112,12 @@ test('cancelling bounded production releases export leases and permits a subsequ
       state.onCancel()
       return true
     })
+    // Cancelled: nothing the export takes from here on is new work, and the
+    // preview takes its decoder back as the export winds down.
+    await app.evaluate(() => { (globalThis as any).__trackExportLeases = false })
     await page.waitForFunction(() => (window as any).__cancelExportDone)
+    // The export did take leases, so the release below is not vacuous.
+    expect(await app.evaluate(() => (globalThis as any).__trackedExportLeases)).toBeGreaterThan(0)
     await expect.poll(() => app.evaluate(() => (globalThis as any).__cancelExportLeases.size)).toBe(0)
     const result = await driveExport(page, { outputAbsPath: path.join(outDir, 'completed.mp4'), settings: { decodeEngine: 'webcodecs', audio: { include: false } } }, { hook: 'exportTimeline' })
     expect(result.done.ok, result.done.error).toBe(true)
