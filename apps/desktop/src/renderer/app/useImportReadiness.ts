@@ -46,8 +46,8 @@ import { type MediaReadiness, mediaReadiness } from '../panels/mediaReadiness';
 /// Owns the import pipeline + per-media preview readiness: the import queue,
 /// the copying/proxy lifecycle maps, the session decodability probe memo, the
 /// import-time decodability sweep, and the pool-wide optimization classification
-/// the Media Pool badges read. The `proxyStateRef` + `decodeProbeMemo` refs it
-/// returns are also consumed by useExportFlow; `summary`/`run`/`previewRef`
+/// the Media Pool badges read. The `decodeProbeMemo` ref it returns is also
+/// consumed by useExportFlow; `summary`/`run`/`previewRef`
 /// arrive from App via `deps`.
 export function useImportReadiness(deps: {
   summary: ProjectSummary | null;
@@ -58,7 +58,6 @@ export function useImportReadiness(deps: {
   readinessById: ReadonlyMap<string, MediaReadiness>;
   readinessOf: (id: string) => MediaReadiness;
   previewDecodableOf: (id: string) => boolean;
-  proxyStateRef: React.MutableRefObject<Map<string, ProxyState>>;
   decodeProbeMemo: React.MutableRefObject<Map<string, ProbeState>>;
   optimizeById: ReadonlyMap<string, OptimizeInfo>;
   importMediaFiles: () => Promise<void>;
@@ -390,7 +389,6 @@ export function useImportReadiness(deps: {
     readinessById,
     readinessOf,
     previewDecodableOf,
-    proxyStateRef,
     decodeProbeMemo,
     optimizeById,
     importMediaFiles,

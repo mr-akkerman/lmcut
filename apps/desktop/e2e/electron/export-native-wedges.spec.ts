@@ -564,6 +564,19 @@ test.describe('native export 10-bit ramp precision gates (Electron)', () => {
     assertRampPrecision(ramp, 'hevc10')
   })
 
+  // Gate (g2): under `auto` a source whose route would read an export master
+  // (a 10-bit H.264 imports as `proxied`) decodes its original natively.
+  // Import builds no master (ADR 0011), so the old path would first wait for
+  // one; the ramp's step count proves the original, not a lossy 8-bit master,
+  // fed the encoder.
+  test('auto: a proxied 10-bit source exports from its original through the native route', async () => {
+    test.setTimeout(420_000)
+    const OUT = path.join(tmpDir('lmcut-e2e-nw-out-'), 'ramp10-auto.mp4')
+    await exportRampNative('e2e-nw-ramp10-auto-', OUT, { ...RAMP10_HEVC_SETTINGS, decodeEngine: 'auto' }, 400_000)
+    const ramp = analyzeGradientRow({ output: OUT, sample: 10, inMatrix: 'bt709', inRange: 'tv' })
+    assertRampPrecision(ramp, 'auto hevc10')
+  })
+
   // Gate (h): the same ramp to the second 10-bit target, AV1 (the software
   // encoder is probe-picked — see encoder_registry.rs software_adapters). No
   // profile assertion — AV1's "Main" profile covers 10-bit, so pix_fmt is the

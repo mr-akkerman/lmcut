@@ -24,7 +24,6 @@ import {
   type ProjectSummary,
 } from "../ipc";
 import { type ExportState } from "../panels/ExportPanel";
-import { type ProxyState } from "../panels/mediaReadiness";
 import { type PreviewSurfaceHandle } from "../preview/PreviewSurface";
 import { hasVisibleContent, referencedVideoMediaIds } from "../render/activeVideoLayers";
 import { classifyWebcodecsDecodability } from "../render/decoder/probeSourceDecodable";
@@ -137,7 +136,6 @@ export function queuedMuxMessage(t: TFunction, holders: ExportResourceBlock["hol
 
 export function createExportRunner(deps: {
   previewRef: React.RefObject<PreviewSurfaceHandle | null>;
-  proxyStateRef: React.MutableRefObject<Map<string, ProxyState>>;
   decodeProbeMemo: React.MutableRefObject<Map<string, ProbeState>>;
   t: TFunction;
   onState: (state: ExportState | null) => void;
@@ -146,7 +144,7 @@ export function createExportRunner(deps: {
   /// The host renderer's capability; the shared query unless a test injects one.
   capability?: () => Promise<RendererCapability>;
 }) {
-  const { previewRef, proxyStateRef, decodeProbeMemo, t } = deps;
+  const { previewRef, decodeProbeMemo, t } = deps;
   const capability = deps.capability ?? rendererCapability;
   /// The UI sentence for a refusal: renderer and the features, in the UI's words.
   const cannotDrawDetail = (r: RendererCannotDraw) => t("export.renderer_cannot_draw", {
@@ -240,14 +238,9 @@ export function createExportRunner(deps: {
     const prep = await prepareExportMedia(proxyWaitScope(referencedMedia, decodeRouting), {
       probe: (url) => classifyWebcodecsDecodability(url),
       ensureFullProxy: (id) => ensureFullProxy(id),
-      proxyStateOf: (id) => proxyStateRef.current.get(id),
       urlForOriginal: (m) => convertFileSrc(m.path),
       memo: decodeProbeMemo.current,
     });
-    if (prep.failed.length > 0) {
-      const labels = prep.failed.map((id) => store.mediaById.get(id)?.label ?? id).join(", ");
-      return { ok: false, detail: t("export.failed_prepare", { labels }) };
-    }
     if (prep.waiting.length > 0) {
       onWaiting(prep.waiting.map((id) => store.mediaById.get(id)?.label ?? id));
       try {

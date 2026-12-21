@@ -99,14 +99,17 @@ function routeFor(
   if (setting === "ffmpeg") {
     return { engine: "native", sourcePath: m.path };
   }
-  // auto: decodable sources keep the zero-transport in-worker WebCodecs path;
-  // WebCodecs-blind sources decode native on the original — no full-proxy
-  // wait; sources neither engine opens ("proxied") fall back to their full
-  // proxy. "Blind-spot" here is the PERSISTED import-time verdict
-  // ("native-sw"), not the gate's runtime probe: a source that fails its
-  // probe on this machine is route-corrected to "proxied" by the readiness
-  // gate (which runs after this resolve) and exports via proxy.
-  return m.decode_route.route === "native-sw"
+  // auto: sources the export Worker decodes keep the zero-transport in-worker
+  // WebCodecs path; every source whose route reads a master for export
+  // ("native-sw", "proxied") decodes native on the original instead, so the
+  // export neither waits for a master nor loses a generation to one. Import
+  // builds no master (ADR 0011): ffmpeg made the master from this original,
+  // so reading the original is never the weaker path. The route is the
+  // PERSISTED verdict: a direct-export source that fails the readiness gate's
+  // probe (which runs after this resolve) exports via its master this time,
+  // and natively from the next export on.
+  return m.decode_route.route === "native-sw" ||
+    m.decode_route.route === "proxied"
     ? { engine: "native", sourcePath: m.path }
     : { engine: "webcodecs" };
 }

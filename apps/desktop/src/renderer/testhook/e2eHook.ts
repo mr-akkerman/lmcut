@@ -1052,8 +1052,10 @@ export function installMotifTestHooks(): void {
 }
 
 /// Resolve once the just-imported media has a decided export route in the UI
-/// store — i.e. `resolveDecode(media).exportPath != null`, the EXACT condition
-/// the export-readiness gate reads.
+/// store: an export path, or a route that reads a master with its preview in
+/// place. Import builds no master (ADR 0011): the export gate asks for one
+/// when the routing table needs it and waits there, so waiting for it here
+/// would never end.
 ///
 /// `importMedia`/`addMediaLayer` mutate the actor and reach this store
 /// asynchronously (via the `project:changed` bridge), so a hook that fires
@@ -1062,7 +1064,12 @@ export function installMotifTestHooks(): void {
 function waitForMediaExportReady(mediaId: string, timeoutMs: number): Promise<void> {
   const ready = () => {
     const m = useProjectStore.getState().mediaById.get(mediaId);
-    return m != null && resolveDecode(m).exportPath != null;
+    if (m == null) return false;
+    const d = resolveDecode(m);
+    return (
+      d.exportPath != null ||
+      ((d.route === "proxied" || d.route === "native-sw") && d.previewPath != null)
+    );
   };
   if (ready()) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {

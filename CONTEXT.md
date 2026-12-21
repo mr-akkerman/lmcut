@@ -72,7 +72,8 @@ A small short-GOP scrub copy of a source; a preview source only.
 _Avoid_: preview proxy, proxy (unqualified)
 
 **Export master**:
-A source-resolution copy WebCodecs can decode; an export source only.
+A source-resolution copy WebCodecs can decode; an export source only, built
+when an export first needs it.
 _Avoid_: full proxy, proxy (unqualified)
 
 **Decode engine**:

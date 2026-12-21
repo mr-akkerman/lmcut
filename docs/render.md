@@ -492,8 +492,9 @@ runs once at export start (`app/useExportFlow.ts`) from the project's
 `decodeEngine` setting, native-component presence, composite bit depth and
 each medium's persisted Decode Route, and the table rides into the Worker.
 Nothing re-resolves mid-run; a native session error aborts the export (ADR
-0033). `auto`: WebCodecs-decodable sources stay in-worker, `native-sw` routes
-decode the original natively. `ffmpeg`: every source native. `webcodecs`:
+0033). `auto`: WebCodecs-decodable sources stay in-worker, `native-sw` and
+`proxied` routes decode the original natively (import builds no master, ADR
+0011). `ffmpeg`: every source native. `webcodecs`:
 every source in-worker. Without the component, `ffmpeg` degrades to `auto`
 and nothing routes native. The dialog's "N from originals, M from lossy proxy"
 line comes from the same table (`routingSourceCounts`), and native-routed
@@ -502,7 +503,8 @@ media skip proxy readiness (`proxyWaitScope`).
 **WebCodecs readiness** (`exportReadiness.ts`). WebCodecs-routed clips read
 their export source from the Decode Route (`resolveDecode`): the original for
 DirectExport/bypassed sources, otherwise the full export master — never the
-quick preview proxy. DirectExport originals (`sourcesNeedingPreflight`) get a
+quick preview proxy. Import builds no master: `prepareExportMedia` asks for a
+missing one with `ensure_full_proxy` and the export waits for it. DirectExport originals (`sourcesNeedingPreflight`) get a
 main-thread pre-flight (`probeSourceDecodable`): configure, decode one key
 packet, race against the error callback and a deadline (WebCodecs can stall
 silently). A failure aborts before the Worker starts and calls

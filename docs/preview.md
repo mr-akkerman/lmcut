@@ -371,7 +371,8 @@ missing quick proxy on demand. It does nothing for `Bypass`, which has no
 
 - **Quick proxy** (`quick_proxy_path`): the only proxy preview reads.
 - **Export master** (`proxy_path`): the full proxy, read only by export, for
-  sources that export does not decode natively. Preview never reads it, and the
+  sources that export does not decode natively; built when such an export
+  first asks for it, never at import. Preview never reads it, and the
   preview toggles do not affect export. See
   [ADR 0011](adr/0011-export-master-vs-preview-proxy.md).
 

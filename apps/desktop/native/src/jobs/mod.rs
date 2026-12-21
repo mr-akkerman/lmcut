@@ -416,10 +416,11 @@ fn emit_job_error_named(
     });
 }
 
-/// Enqueue ONLY the full export proxy for a media item (no quick proxy, no
-/// decision). Used by the export decode-failure recovery (`ensure_full_proxy`
-/// command) when a DirectExport original turns out to be undecodable on this
-/// machine. Returns immediately; the job runs on tokio::spawn.
+/// Enqueue ONLY the full export master for a media item (no quick proxy, no
+/// decision). The `ensure_full_proxy` command is its one caller: an export that
+/// reads a source through its master asks for it, since import builds none
+/// (ADR 0011), and so does the recovery for a DirectExport original this
+/// machine cannot decode. Returns immediately; the job runs on tokio::spawn.
 pub fn enqueue_full_proxy(
     events: Arc<dyn EventSink>,
     log_slot: LogBusSlot,
@@ -430,8 +431,7 @@ pub fn enqueue_full_proxy(
 }
 
 /// On-demand quick-proxy build (per-clip "Generate proxy" / global Prefer
-/// Proxies gap-fill). `then_full: false` — this never chains a full proxy.
-/// `source_gop_secs: None` forces a transcode (safe scrub-proxy path); the
+/// Proxies gap-fill). `source_gop_secs: None` forces a transcode (safe scrub-proxy path); the
 /// import fan-out probes the gap for its own build, on-demand keeps it simple.
 #[cfg(feature = "jobs")]
 pub fn enqueue_quick_proxy(
@@ -441,7 +441,7 @@ pub fn enqueue_quick_proxy(
     media: MediaItem,
     source_gop_secs: Option<f64>,
 ) {
-    spawn_quick_proxy(events, log_slot, cache, media, false, source_gop_secs);
+    spawn_quick_proxy(events, log_slot, cache, media, source_gop_secs);
 }
 
 /// Look at a freshly imported `MediaItem` and fan out the appropriate
@@ -471,12 +471,6 @@ pub fn enqueue_for_media(
         && !matches!(media.decode_route, DecodeRoute::Bypass)
     {
         planned.push("quick_proxy");
-        if matches!(
-            media.decode_route,
-            DecodeRoute::Proxied { .. } | DecodeRoute::NativeSw { .. }
-        ) {
-            planned.push("proxy");
-        }
     }
     diagnostics::plan(&events, media.id, &planned, decision_pending);
     spawn_decorations(
@@ -496,25 +490,14 @@ pub fn enqueue_for_media(
                 log_slot.clone(),
                 cache.clone(),
                 media.clone(),
-                false,
                 None,
             );
         }
         if proxy_decision::route_needs_decision(&media.decode_route) {
             spawn_proxy_decision(events, log_slot, cache, media);
         } else if !matches!(media.decode_route, DecodeRoute::Bypass) {
-            if matches!(
-                media.decode_route,
-                DecodeRoute::Proxied { .. } | DecodeRoute::NativeSw { .. }
-            ) {
-                spawn_proxy(
-                    events.clone(),
-                    log_slot.clone(),
-                    cache.clone(),
-                    media.clone(),
-                );
-            }
-            spawn_quick_proxy(events, log_slot, cache, media, false, None);
+            // The master is not rebuilt here: an export asks for it.
+            spawn_quick_proxy(events, log_slot, cache, media, None);
         }
     }
 }
@@ -746,7 +729,7 @@ fn spawn_proxy_decision(
                 // full build. `None` GOP forces the safe transcode path,
                 // matching the on-demand build.
                 diagnostics::plan(&events, media_id, &["quick_proxy"], false);
-                spawn_quick_proxy(events, log_slot, cache, media, false, None);
+                spawn_quick_proxy(events, log_slot, cache, media, None);
                 return;
             }
         }
@@ -787,7 +770,7 @@ fn spawn_proxy_decision(
         let planned: &[&str] = match proxy_decision::job_for(route) {
             proxy_decision::ProxyJob::None => &[],
             proxy_decision::ProxyJob::QuickOnly => &["quick_proxy"],
-            proxy_decision::ProxyJob::QuickThenFull => &["quick_proxy", "proxy"],
+            proxy_decision::ProxyJob::QuickMasterOnDemand => &["quick_proxy"],
         };
         diagnostics::plan(&events, media_id, planned, false);
         // Commit the authoritative initial route FIRST, then spawn the jobs the
@@ -843,10 +826,11 @@ fn spawn_proxy_decision(
                 // Thumbnails + waveform off the original; preview proxy in the
                 // background WITHOUT chaining a full proxy.
 
-                spawn_quick_proxy(events, log_slot, cache, media, false, source_gop_secs);
+                spawn_quick_proxy(events, log_slot, cache, media, source_gop_secs);
             }
-            proxy_decision::ProxyJob::QuickThenFull => {
-                spawn_quick_proxy(events, log_slot, cache, media, true, source_gop_secs);
+            // The export master waits until an export asks for it (ADR 0011).
+            proxy_decision::ProxyJob::QuickMasterOnDemand => {
+                spawn_quick_proxy(events, log_slot, cache, media, source_gop_secs);
             }
         }
     });
@@ -926,7 +910,6 @@ fn spawn_quick_proxy(
     log_slot: LogBusSlot,
     cache: CacheLayout,
     media: MediaItem,
-    then_full: bool,
     source_gop_secs: Option<f64>,
 ) {
     let cache = cache.snapshot();
@@ -988,12 +971,6 @@ fn spawn_quick_proxy(
                     format!("{e:#}"),
                 );
             }
-        }
-
-        if then_full {
-            // Full proxy chains after the quick proxy. The media's hash is real
-            // (baked at enqueue — hash-first import), so no re-read is needed.
-            spawn_proxy(events, log_slot, cache, media);
         }
     });
 }

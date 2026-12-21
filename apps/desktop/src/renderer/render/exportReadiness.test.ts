@@ -51,7 +51,6 @@ describe("prepareExportMedia", () => {
   const deps = (over: Partial<Parameters<typeof prepareExportMedia>[1]> = {}) => ({
     probe: vi.fn().mockResolvedValue("ok"),
     ensureFullProxy: vi.fn().mockResolvedValue(undefined),
-    proxyStateOf: () => undefined,
     urlForOriginal: (m: any) => `lmcut-media://${m.id}`,
     memo: new Map<string, ProbeState>(),
     ...over,
@@ -63,14 +62,14 @@ describe("prepareExportMedia", () => {
       [vid({ id: "p", decode_route: proxied({ full_proxy: "/p.mp4" }) }), vid({ id: "b", decode_route: bypass })] as any,
       d,
     );
-    expect(r).toEqual({ waiting: [], failed: [] });
+    expect(r).toEqual({ waiting: [] });
     expect(d.probe).not.toHaveBeenCalled();
   });
 
   it("decodable DirectExport source probes once and proceeds (export from original)", async () => {
     const d = deps({ probe: vi.fn().mockResolvedValue("ok") });
     const r = await prepareExportMedia([vid({ id: "ok", decode_route: directExport() })] as any, d);
-    expect(r).toEqual({ waiting: [], failed: [] });
+    expect(r).toEqual({ waiting: [] });
     expect(d.probe).toHaveBeenCalledTimes(1);
     expect(d.memo.get("ok")).toBe("ok");
   });
@@ -79,15 +78,14 @@ describe("prepareExportMedia", () => {
     const memo = new Map<string, ProbeState>([["ok", "ok"]]);
     const d = deps({ memo, probe: vi.fn() });
     const r = await prepareExportMedia([vid({ id: "ok", decode_route: directExport() })] as any, d);
-    expect(r).toEqual({ waiting: [], failed: [] });
+    expect(r).toEqual({ waiting: [] });
     expect(d.probe).not.toHaveBeenCalled();
   });
 
   it("definitively unsupported DirectExport source route-corrects and waits", async () => {
     const d = deps({ probe: vi.fn().mockResolvedValue("unsupported") });
     const r = await prepareExportMedia([vid({ id: "bad", decode_route: directExport() })] as any, d);
-    expect(r.waiting).toEqual(["bad"]);
-    expect(r.failed).toEqual([]);
+    expect(r).toEqual({ waiting: ["bad"] });
     expect(d.ensureFullProxy).toHaveBeenCalledWith("bad");
   });
 
@@ -97,19 +95,20 @@ describe("prepareExportMedia", () => {
   it("transient 'unknown' verdict exports the original and leaves no memo", async () => {
     const d = deps({ probe: vi.fn().mockResolvedValue("unknown") });
     const r = await prepareExportMedia([vid({ id: "busy", decode_route: directExport() })] as any, d);
-    expect(r).toEqual({ waiting: [], failed: [] });
+    expect(r).toEqual({ waiting: [] });
     expect(d.ensureFullProxy).not.toHaveBeenCalled();
     expect(d.memo.has("busy")).toBe(false); // next export re-probes
   });
 
-  it("encoding-in-flight source (Proxied, no master, proxyState pending) waits; failed source fails", async () => {
-    const d = deps({ proxyStateOf: (id: string) => (id === "f" ? "failed" : "pending") });
+  it("a Proxied source with no master asks for it and waits", async () => {
+    const d = deps();
     const r = await prepareExportMedia(
       [vid({ id: "w" }), vid({ id: "f" })] as any, // both: Proxied with no master yet
       d,
     );
-    expect(r.waiting).toEqual(["w"]);
-    expect(r.failed).toEqual(["f"]);
+    expect(r.waiting).toEqual(["w", "f"]);
+    expect(d.ensureFullProxy).toHaveBeenCalledWith("w");
+    expect(d.ensureFullProxy).toHaveBeenCalledWith("f");
     expect(d.probe).not.toHaveBeenCalled();
   });
 });
