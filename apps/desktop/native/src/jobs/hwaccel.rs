@@ -1,12 +1,73 @@
 //! Platform hardware decode helpers for ffmpeg proxy jobs: the per-OS
 //! `-hwaccel` selection and the runner that falls back to software decode.
 
-use std::process::Output;
+use std::path::Path;
+use std::process::{Output, Stdio};
 
 use anyhow::{Context, Result};
 use tracing::{info, warn};
 
 use crate::ffmpeg::{Bound, FfmpegCommand};
+
+/// What libavcodec logs for each picture a hardware decoder drops. ffmpeg
+/// still exits 0, so a transcode that printed it is missing frames.
+const HW_PICTURE_FAILED: &str = "hardware accelerator failed to decode picture";
+
+/// SPS and PPS counts of an `avcC` record, or `None` for anything else. Twin of
+/// `avcc_parameter_set_counts` in the decode crate (`preview_sw/decoder.rs`),
+/// which owns the reason it matters; keep the two parsing alike.
+fn avcc_parameter_set_counts(avcc: &[u8]) -> Option<(usize, usize)> {
+    if avcc.len() < 7 || avcc[0] != 1 {
+        return None;
+    }
+    let sps = usize::from(avcc[5] & 0x1f);
+    let mut at = 6;
+    for _ in 0..sps {
+        let len = u16::from_be_bytes([*avcc.get(at)?, *avcc.get(at + 1)?]);
+        at += 2 + usize::from(len);
+    }
+    Some((sps, usize::from(*avcc.get(at)?)))
+}
+
+/// The bytes of ffprobe's `-show_data` hex dump (`00000000: 0164 0033 ...  .d.3`).
+fn parse_hex_dump(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for line in text.lines() {
+        let Some((offset, rest)) = line.trim_start().split_once(": ") else { continue };
+        if offset.len() != 8 || !offset.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let hex: String = rest.split("  ").next().unwrap_or("").split_whitespace().collect();
+        for pair in hex.as_bytes().chunks(2) {
+            match std::str::from_utf8(pair).ok().and_then(|p| u8::from_str_radix(p, 16).ok()) {
+                Some(b) if pair.len() == 2 => bytes.push(b),
+                _ => break,
+            }
+        }
+    }
+    bytes
+}
+
+/// Whether ffmpeg's VideoToolbox hwaccel would drop pictures of `input`: an
+/// H.264 stream whose `avcC` carries more than one SPS or PPS (see the decode
+/// crate's `videotoolbox_loses_pictures` for why). Unknown reads as `false`;
+/// the stderr check in the runner still catches a lossy hardware pass.
+async fn videotoolbox_loses_pictures(cache: &crate::cache::CacheLayout, input: &Path) -> bool {
+    let mut command = FfmpegCommand::ffprobe(Bound::Timeout(std::time::Duration::from_secs(30)));
+    command
+        .args(["-threads", "1", "-v", "error", "-select_streams", "v:0", "-show_data"])
+        .args(["-show_entries", "stream=codec_name,extradata", "-of", "default=nw=1"])
+        .arg(input)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let Ok(output) = cache.command_output(&mut command).await else { return false };
+    let text = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || !text.lines().any(|l| l == "codec_name=h264") {
+        return false;
+    }
+    avcc_parameter_set_counts(&parse_hex_dump(&text)).is_some_and(|(sps, pps)| sps > 1 || pps > 1)
+}
 
 /// Native ffmpeg `-hwaccel` name for the current OS, if any.
 pub fn preferred_hwaccel() -> Option<&'static str> {
@@ -40,21 +101,27 @@ pub fn push_hwaccel_args(cmd: &mut FfmpegCommand) {
     }
 }
 
-/// Run an ffmpeg transcode command, trying hardware decode first when
-/// available. `build` receives `use_hw=true` for the first attempt.
+/// Run an ffmpeg transcode of `input`, trying hardware decode first when
+/// available. `build` receives `use_hw=true` for the first attempt. A hardware
+/// pass that dropped pictures counts as failed: its output is missing frames.
 pub async fn output_with_hw_decode_fallback_scoped<F>(
     cache: &crate::cache::CacheLayout,
     label: &str,
+    input: &Path,
     mut build: F,
 ) -> Result<Output>
 where
     F: FnMut(bool, &mut FfmpegCommand),
 {
-    if preferred_hwaccel().is_some() {
+    let skip_hw = preferred_hwaccel() == Some("videotoolbox") && videotoolbox_loses_pictures(cache, input).await;
+    if skip_hw {
+        info!("{label}: source switches H.264 parameter sets, decoding in software");
+    }
+    if preferred_hwaccel().is_some() && !skip_hw {
         let mut cmd = crate::ffmpeg::command(Bound::watchdog());
         build(true, &mut cmd);
         match cache.command_output(&mut cmd).await {
-            Ok(output) if output.status.success() => {
+            Ok(output) if output.status.success() && !String::from_utf8_lossy(&output.stderr).contains(HW_PICTURE_FAILED) => {
                 info!("{label}: hardware decode succeeded");
                 return Ok(output);
             }
@@ -82,7 +149,7 @@ where
 
     let mut cmd = crate::ffmpeg::command(Bound::watchdog());
     build(false, &mut cmd);
-    if preferred_hwaccel().is_some() {
+    if preferred_hwaccel().is_some() && !skip_hw {
         info!("{label}: software decode fallback");
     } else {
         info!("{label}: software decode (no hwaccel on this platform)");
@@ -96,6 +163,19 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_an_ffprobe_hex_dump_into_avcc_parameter_set_counts() {
+        // One 4-byte SPS and three 2-byte PPS, as ffprobe prints it.
+        let dump = "codec_name=h264\nextradata=\n\
+            00000000: 0164 0033 ffe1 0004 6701 0203 0300 0268  .d.3....g......h\n\
+            00000010: 0000 0268 0100 0268 02                   ...h...h.\n";
+        let bytes = parse_hex_dump(dump);
+        assert_eq!(bytes.len(), 25);
+        assert_eq!(avcc_parameter_set_counts(&bytes), Some((1, 3)));
+        assert_eq!(avcc_parameter_set_counts(&bytes[..9]), None);
+        assert_eq!(avcc_parameter_set_counts(&[0, 0, 0, 1, 0x67, 0x64, 0]), None);
+    }
 
     #[test]
     fn preferred_hwaccel_is_set_on_supported_platforms() {

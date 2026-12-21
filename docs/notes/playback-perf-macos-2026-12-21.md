@@ -64,6 +64,27 @@ softer chroma at saturated edges (its chroma upsampling, against the owned
 ingest's point sampling); the chart's whole-frame PSNR drops from 53–58 dB to
 37–46 dB on that alone.
 
+## Sony XAVC on VideoToolbox
+
+A 4K25 clip from a Sony camera (H.264 High L5.1, 100 Mbit/s, open GOP of 12).
+Its `avcC` holds one SPS and six PPS; slices name PPS 0–3, changing within a
+GOP. ffmpeg's VideoToolbox hwaccel puts only the active set in its session.
+
+| decoder, first 20 s (500 frames) | frames out | speed |
+|---|---|---|
+| ffmpeg `-hwaccel videotoolbox` | 452, 41 "failed to decode picture" | 58 fps |
+| ffmpeg software | 500 | 237 fps |
+| AVFoundation (VideoToolbox, the file's own `avcC`) | 500 | 243 fps |
+
+The lost frames are the pictures whose slices name a PPS other than the
+session's, plus the pictures that reference them. A quick proxy built with
+the hardware pass missed 82 of 1,308 frames, and ffmpeg exited 0. In the
+preview bench the Standard VideoToolbox route dropped 6.4% of frames at one
+track. WebCodecs and Standard software played smooth, and after the fix the
+Standard route lands on software and plays smooth at one and two tracks. The
+quick proxy of the same cut now has every frame. The synthetic `xavc-2160p25`
+fixture cannot show this: x264 writes one PPS.
+
 ## Proxy build time
 
 Wall seconds from the import call to the proxy landing, 60 s of media.

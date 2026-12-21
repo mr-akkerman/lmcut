@@ -133,7 +133,7 @@ pub async fn run(cache: &CacheLayout, media: &MediaItem) -> Result<PathBuf> {
     let color_args = source_color_args(media);
     let tmp = tmp.clone();
 
-    let output = hwaccel::output_with_hw_decode_fallback_scoped(cache, "full proxy", |hw, cmd| {
+    let output = hwaccel::output_with_hw_decode_fallback_scoped(cache, "full proxy", &input, |hw, cmd| {
         cmd.args(["-y", "-hide_banner", "-nostats", "-loglevel", "error"]);
         if hw {
             hwaccel::push_hwaccel_args(cmd);

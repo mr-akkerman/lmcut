@@ -120,7 +120,7 @@ async fn run_fast_transcode(cache: &CacheLayout, media: &MediaItem, tmp: &Path) 
     let input = media.path_abs.clone();
 
     let color_args = crate::jobs::proxy::source_color_args(media);
-    let output = hwaccel::output_with_hw_decode_fallback_scoped(cache, "quick proxy", |hw, cmd| {
+    let output = hwaccel::output_with_hw_decode_fallback_scoped(cache, "quick proxy", &input, |hw, cmd| {
         cmd.args(["-y", "-hide_banner", "-nostats", "-loglevel", "error"]);
         if hw {
             hwaccel::push_hwaccel_args(cmd);

@@ -480,6 +480,7 @@ fn session_thread(
     shutdown: Arc<AtomicBool>,
     flow: Arc<PreviewFlow>,
 ) {
+    let videotoolbox = accel == DecodeAccel::VideoToolbox;
     let mut stream = match SwVideoStream::open_with_accel(&path, out_format, accel, out_scale) {
         Ok(s) => s,
         Err(e) => {
@@ -487,6 +488,15 @@ fn session_thread(
             return;
         }
     };
+    // Refused per file at session open, never in the one-frame probe: the
+    // probe's verdict is cached for the whole format class, and only this file
+    // is affected. The renderer moves the clip to the software lane.
+    if videotoolbox {
+        if let Some(reason) = stream.videotoolbox_loses_pictures() {
+            let _ = init_tx.send(Err(reason));
+            return;
+        }
+    }
     stream.set_output_cadence(output_cadence);
     let info = PreviewSwOpenInfo {
         width: stream.out_width,

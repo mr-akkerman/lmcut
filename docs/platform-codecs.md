@@ -194,6 +194,21 @@ bug in `ExportFrameStore.waitForPts`, not Worker AV1 decode. On machines that
 cannot decode an admitted codec, the pre-flight probe route-corrects the source
 ([render.md](render.md#export-source-resolution)).
 
+### 13. ffmpeg's VideoToolbox drops pictures of H.264 that switches parameter sets
+
+libavcodec's VideoToolbox hwaccel gives the session only the active SPS and
+PPS. Sony XAVC S (H.264 High L5.1, 4K) carries six PPS and switches them per
+slice. Every picture that names another PPS fails ("hardware accelerator
+failed to decode picture"), so do the pictures that reference it, and ffmpeg
+still exits 0. On a 52 s clip, 82 of 1,308 frames went missing from a quick
+proxy, and preview dropped 6.4% of frames. The same stream decodes whole
+through AVFoundation and WebCodecs. An H.264 source whose `avcC` holds more
+than one SPS or PPS therefore never gets ffmpeg's VideoToolbox: the preview
+session refuses it at open, per file and not in the class-cached probe, so the
+clip moves to the software lane. Proxy jobs decode it in software, and a
+hardware pass that logged a failed picture is redone in software.
+[Findings](notes/playback-perf-macos-2026-12-21.md#sony-xavc-on-videotoolbox).
+
 ## Unmeasured and deferred
 
 - **Open defect:** macOS window restoration.

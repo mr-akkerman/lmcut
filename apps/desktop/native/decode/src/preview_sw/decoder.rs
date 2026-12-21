@@ -533,7 +533,52 @@ impl Drop for SwVideoStream {
     }
 }
 
+/// SPS and PPS counts of an `avcC` record (ISO 14496-15 §5.3.3.1), or `None`
+/// for anything that is not one (Annex B extradata, truncated bytes).
+pub fn avcc_parameter_set_counts(avcc: &[u8]) -> Option<(usize, usize)> {
+    if avcc.len() < 7 || avcc[0] != 1 {
+        return None;
+    }
+    let sps = usize::from(avcc[5] & 0x1f);
+    let mut at = 6;
+    for _ in 0..sps {
+        let len = u16::from_be_bytes([*avcc.get(at)?, *avcc.get(at + 1)?]);
+        at += 2 + usize::from(len);
+    }
+    Some((sps, usize::from(*avcc.get(at)?)))
+}
+
 impl SwVideoStream {
+    /// Why libavcodec's VideoToolbox hwaccel cannot decode this stream whole,
+    /// or `None` when it can.
+    ///
+    /// LANDMINE: the hwaccel builds its session's `avcC` from only the ACTIVE
+    /// SPS and PPS (libavcodec `ff_videotoolbox_avcc_extradata_create`). An
+    /// H.264 stream that switches parameter sets mid-stream — Sony XAVC S
+    /// carries six PPS and changes them per slice — loses every picture whose
+    /// slices name another one, and the pictures that reference it, while
+    /// decode keeps going. Remove once the bundled ffmpeg writes every set.
+    pub fn videotoolbox_loses_pictures(&self) -> Option<String> {
+        let stream = self.ictx.stream(self.stream_index)?;
+        let params = stream.parameters();
+        if params.id() != ffmpeg_next::codec::Id::H264 {
+            return None;
+        }
+        // SAFETY: `params` borrows the open input's live codecpar; extradata
+        // is `extradata_size` bytes or null.
+        let extradata = unsafe {
+            let raw = params.as_ptr();
+            if (*raw).extradata.is_null() || (*raw).extradata_size <= 0 {
+                return None;
+            }
+            std::slice::from_raw_parts((*raw).extradata, (*raw).extradata_size as usize)
+        };
+        let (sps, pps) = avcc_parameter_set_counts(extradata)?;
+        (sps > 1 || pps > 1).then(|| {
+            format!("H.264 with {sps} SPS and {pps} PPS: VideoToolbox would drop the pictures that switch parameter sets")
+        })
+    }
+
     /// Open `path` for pure-software decode into NV12 at full resolution (probes
     /// and tests; the preview session passes its own [`OutScale`]).
     pub fn open(path: &str) -> Result<SwVideoStream, String> {
@@ -1206,6 +1251,21 @@ mod scale_bench {
 #[cfg(test)]
 mod tests {
     use super::{OutScale, OutputCadence, SwOutFormat, SwVideoStream};
+
+    #[test]
+    fn avcc_parameter_set_counts_reads_every_set_and_rejects_what_is_not_avcc() {
+        use super::avcc_parameter_set_counts;
+        // One 4-byte SPS, then three 2-byte PPS (a camera that switches them).
+        let mut avcc = vec![1, 0x64, 0, 0x33, 0xff, 0xe1, 0, 4, 0x67, 1, 2, 3, 3];
+        for id in 0..3u8 {
+            avcc.extend([0, 2, 0x68, id]);
+        }
+        assert_eq!(avcc_parameter_set_counts(&avcc), Some((1, 3)));
+        assert_eq!(avcc_parameter_set_counts(&[1, 0x64, 0, 0x33, 0xff, 0xe1, 0, 1, 0x67, 1, 0, 1, 0x68]), Some((1, 1)));
+        // Annex B start code, and a record cut inside its SPS.
+        assert_eq!(avcc_parameter_set_counts(&[0, 0, 0, 1, 0x67, 0x64, 0]), None);
+        assert_eq!(avcc_parameter_set_counts(&avcc[..9]), None);
+    }
 
     #[test]
     fn output_cadence_clamps_ships_first_and_every_other_frame_then_resets() {
