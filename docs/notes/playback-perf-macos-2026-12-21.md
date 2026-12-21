@@ -140,24 +140,30 @@ playback, so the saved CPU would not smooth playback either.
 `e2e/scripts/playback-perf.mjs --effects none|crop|look|both`, HEVC 10-bit
 2160p60 through WebCodecs, 20 s per cell. `look` is an Adjustment layer over
 the whole timeline with exposure, contrast, saturation, white balance and
-vignette; `crop` crops every clip to 80 %. GPU load is the mean of
-`ioreg` "Renderer Utilization %" sampled once a second (CPU timers do not see
-GPU time on macOS). Every cell played at 120 fps with no drops; the load is
-what is left for a slower GPU.
+vignette, each off its neutral value; `crop` crops every clip to 80 %. GPU
+load is the mean of `ioreg` "Renderer Utilization %" sampled once a second
+(CPU timers do not see GPU time on macOS). Every cell played at 120 fps with
+no drops; the load is what is left for a slower GPU. "Unfused" draws each
+effect as its own pass, "fused" draws the look's per-pixel run as one
+(`FusedPointFilter`, [render.md](../render.md)); both builds are the same
+commit with fusion switched off by hand for the first.
 
-| Effects | 1 track before | 1 track after | 3 tracks before | 3 tracks after |
+| Effects | 1 track unfused | 1 track fused | 3 tracks unfused | 3 tracks fused |
 |---|---|---|---|---|
-| none | 33 % | 36 % | 43 % | 35 % |
-| crop | 38 % | — | 47 % | — |
-| look | 46 % | 36 % | 47 % | 40 % |
-| look + crop | 47 % | 38 % | 46 % | 41 % |
+| none | 32 % | 34 % | 34 % | 34 % |
+| look | 33 % | 37 % | 42 % | 41 % |
+| look + crop | 34 % | 35 % | 43 % | 43 % |
 
-"After" draws adjacent per-pixel effects as one pass (`FusedPointFilter`,
-[render.md](../render.md)). The look's cost over no effects falls from about
-12 points to 0–5; repeat runs of one cell differ by up to 8 points, so the
-small differences are noise. Crop costs 3–5 points per 4K clip; it stays a
-filter: its antialiased fractional edge is not a texture frame, and a crop in
-the NV12 pass would not cover WebCodecs frames.
+On the M4 Max the look costs 0–8 points either way and fusing it changes
+nothing measurable: repeat runs of one cell differ by up to 8 points (an
+earlier session measured the look at 46 % unfused, with its grades at their
+neutral values, and did not reproduce). The pass count is what fusion
+removes: four full-frame passes over 4096² intermediates, about 0.5 GB of
+memory traffic a frame, which this GPU's bandwidth hides and a base Apple
+Silicon chip's would not. That machine was not measured. Crop costs 3–5
+points per 4K clip; it stays a filter: its antialiased fractional edge is not
+a texture frame, and a crop in the NV12 pass would not cover WebCodecs
+frames.
 
 ## Proxy build time
 
@@ -181,5 +187,6 @@ Wall seconds from the import call to the proxy landing, 60 s of media.
 
 ## Not measured here
 
-A base Apple Silicon machine with 8 GB, playback with effects or an Adjustment
-layer, the software route, and proxied playback.
+A base Apple Silicon machine with 8 GB (and with it what fusing effects saves
+there), spatial effects (blur, glow) and masks, the software route, and
+proxied playback.

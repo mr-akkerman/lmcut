@@ -495,7 +495,17 @@ finalColor = vec4(c * a, a); }`;
               if (d > maxDiff) { maxDiff = d; worst = i; }
               moved = Math.max(moved, Math.abs(want.data[i] - sourceImage.data[i]));
             }
-            return { maxDiff, moved, worst, glError: gl.getError() };
+            // Every member at its identity: the input passes bit for bit.
+            const idTarget = RenderTexture.create({ width: IW, height: IH, format: "rgba16float" });
+            sprite.filters = [new Filter({
+              glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: CO.sources.fusedFragGl(members), name: "shader-op-gate-fused" }),
+              resources: { shaderOpUniforms: new UniformGroup(CO.fusedUniforms(true)) },
+            })];
+            renderer.render({ container: stage, target: idTarget });
+            const idGot = readImage(idTarget);
+            let identityMaxDiff = 0;
+            for (let i = 0; i < sourceImage.data.length; i++) identityMaxDiff = Math.max(identityMaxDiff, Math.abs(idGot.data[i] - sourceImage.data[i]));
+            return { maxDiff, moved, worst, identityMaxDiff, glError: gl.getError() };
           });
 
           // Glow (render/effects/filters/BloomFilter): the bright pass, Pixi's

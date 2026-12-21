@@ -545,8 +545,7 @@ rgb = cm;`;
 /// its own pixel, unpremultiplied) or the colour matrix.
 export function fusableMember(member: string): boolean {
   if (member === COLOR_MATRIX_MEMBER) return true;
-  const op = SHADER_OPS[member];
-  return op !== undefined && op.mode !== "premultiplied";
+  return Object.hasOwn(SHADER_OPS, member) && SHADER_OPS[member]!.mode !== "premultiplied";
 }
 
 /// The uniforms member `index` of a fused run declares, each `u_<index>_<name>`
@@ -563,17 +562,31 @@ export function fusedUniformNames(members: readonly string[]): string[] {
 }
 
 /// One pass for a run of straight ops: each member's body in its own block, in
-/// order, skipped at its identity and clamped after, as the separate passes it
-/// replaces would clamp on reading their input. Its own uniforms are renamed
-/// `u_<index>_…` so two members of one kind do not share them.
+/// order, skipped at its identity. Each block bounds `rgb` as the separate pass
+/// it replaces would: a shader op clamps what it reads and what it writes, the
+/// colour matrix (pixi's ColorMatrixFilter) does neither, so a float target
+/// keeps its out-of-range values as it would between separate passes. Its own
+/// uniforms are renamed `u_<index>_…` so two members of one kind do not share
+/// them.
 function fusedBody(members: readonly string[]): string {
   return members.map((member, i) => {
-    const body = member === COLOR_MATRIX_MEMBER ? COLOR_MATRIX_BODY : SHADER_OPS[member]!.body;
+    const own = (body: string) => body.replace(/\bu_(\w+)/g, `u_${i}_$1`);
+    if (member === COLOR_MATRIX_MEMBER) return `if (u_${i}_identity < 0.5) {
+${own(COLOR_MATRIX_BODY)}
+}`;
     return `if (u_${i}_identity < 0.5) {
-${body.replace(/\bu_(\w+)/g, `u_${i}_$1`)}
+rgb = clamp(rgb, vec3(0.0), vec3(1.0));
+${own(SHADER_OPS[member]!.body)}
 rgb = clamp(rgb, vec3(0.0), vec3(1.0));
 }`;
   }).join("\n");
+}
+
+/// The condition under which every member is at its identity, when the pass
+/// returns its input untouched as each separate pass would.
+function fusedIdentity(members: readonly string[]): string {
+  if (members.length === 0) throw new Error("a fused pass needs members");
+  return members.map((_, i) => `u_${i}_identity > 0.5`).join(" && ");
 }
 
 export function fusedFragGl(members: readonly string[]): string {
@@ -591,11 +604,11 @@ ${GL_HELPERS}
 void main() {
   vec2 uv = vTextureCoord;
   vec4 src = textureLod(uTexture, uv, 0.0);
-  if (src.a < 0.0001) { finalColor = src; return; }
+  if (src.a < 0.0001 || (${fusedIdentity(members)})) { finalColor = src; return; }
   vec2 px = uv * uInputSize.xy;
   vec2 res = uOutputFrame.zw;
   vec2 fuv = px / max(res, vec2(1.0));
-  vec3 rgb = clamp(src.rgb / src.a, vec3(0.0), vec3(1.0));
+  vec3 rgb = src.rgb / src.a;
 ${fusedBody(members)}
   finalColor = vec4(rgb * src.a, src.a);
 }
@@ -636,11 +649,11 @@ fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
 @fragment
 fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
   let src = textureSampleLevel(uTexture, uSampler, uv, 0.0);
-  if (src.a < 0.0001) { return src; }
+  if (src.a < 0.0001 || (${toWgsl(fusedIdentity(members))})) { return src; }
   let px = uv * gfu.uInputSize.xy;
   let res = gfu.uOutputFrame.zw;
   let fuv = px / max(res, vec2<f32>(1.0));
-  var rgb = clamp(src.rgb / src.a, vec3<f32>(0.0), vec3<f32>(1.0));
+  var rgb = src.rgb / src.a;
 ${toWgsl(fusedBody(members))}
   return vec4<f32>(rgb * src.a, src.a);
 }

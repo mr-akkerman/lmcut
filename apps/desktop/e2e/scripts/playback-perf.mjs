@@ -125,7 +125,16 @@ if (!["none", "crop", "look", "both"].includes(EFFECTS)) {
   console.error(`[playback-perf] --effects must be none, crop, look or both, not ${EFFECTS}`);
   process.exit(2);
 }
-const LOOK_KINDS = ["exposure", "contrast", "saturation", "white_balance", "vignette"];
+/// The look `--effects look` lays over the timeline: five grades away from
+/// their neutral values, so each one's maths runs (at its neutral an effect is
+/// skipped and would measure nothing).
+const LOOK = [
+  { kind: "exposure", params: { stops: 0.4 } },
+  { kind: "contrast", params: { amount: 15 } },
+  { kind: "saturation", params: { amount: -10 } },
+  { kind: "white_balance", params: { temperature: 12, tint: -5 } },
+  { kind: "vignette", params: { amount: -30 } },
+];
 const TRACE = argv.includes("--trace");
 const TRACE_S = Number(arg("trace-s", "8"));
 const UI_PROBE = argv.includes("--ui-probe");
@@ -772,7 +781,11 @@ async function runCell(leg, tracks) {
                 await invoke("update_layer_params", { layerId, patch: { kind: "VideoClip", crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } } });
             if (lookKinds.length) {
               const adj = await invoke("add_adjustment_layer", { tStartUs: 0, durationUs: 600_000_000 });
-              for (const kind of lookKinds) await invoke("add_effect", { layerId: adj, kind });
+              for (const { kind, params } of lookKinds) {
+                const effectId = await invoke("add_effect", { layerId: adj, kind });
+                const patch = { params: Object.fromEntries(Object.entries(params).map(([k, value]) => [k, { mode: "Static", value }])) };
+                await invoke("update_effect", { layerId: adj, effectId, patch });
+              }
             }
             return { ok: true };
           } catch (e) {
@@ -780,7 +793,7 @@ async function runCell(leg, tracks) {
           }
         },
         { layerIds: placed.layerIds, crop: EFFECTS === "crop" || EFFECTS === "both",
-          lookKinds: EFFECTS === "look" || EFFECTS === "both" ? LOOK_KINDS : [] },
+          lookKinds: EFFECTS === "look" || EFFECTS === "both" ? LOOK : [] },
       );
       if (!applied.ok) throw new InvalidRun(`effects (${EFFECTS}) not applied: ${applied.error}`);
     }
@@ -1216,7 +1229,7 @@ async function runCell(leg, tracks) {
         videoDecodeMax: max(gpu.videoDecode),
         gpu3dMean: mean(gpu.gpu3d),
         gpu3dMax: max(gpu.gpu3d),
-        samples: gpu.videoDecode.length,
+        samples: Math.max(gpu.videoDecode.length, gpu.gpu3d.length),
       },
     };
   } finally {

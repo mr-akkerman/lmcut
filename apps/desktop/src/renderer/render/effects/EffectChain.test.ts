@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlphaFilter, BlurFilter, ColorMatrixFilter } from "pixi.js";
-import { FusedPointFilter } from "./filters/shaderOps/FusedPointFilter";
+import { FUSED_MEMBER_LIMIT, FusedPointFilter } from "./filters/shaderOps/FusedPointFilter";
+import { heldFilterPrograms } from "./filters/customPrograms";
 import type { EffectView } from "../../ipc";
 import { EffectChain } from "./EffectChain";
 import { HEAVY_EFFECTS_PER_LAYER } from "../../../shared/effects/params";
@@ -162,6 +163,47 @@ describe("EffectChain × effectOverrides", () => {
       expect(u.u_0_stops).toBe(1.5);
       expect(u.u_1_m0).toBeCloseTo(1.2, 9);
       chain.dispose();
+    });
+
+    it("splits a run longer than one pass may hold", () => {
+      const chain = new EffectChain();
+      const views = Array.from({ length: FUSED_MEMBER_LIMIT + 3 }, (_, i) => view(`x${i}`, "exposure", { stops: 0.1 }));
+      const filters = chain.sync(views, 0) as FusedPointFilter[];
+      expect(filters.map((f) => f.members.length)).toEqual([FUSED_MEMBER_LIMIT, 3]);
+      chain.dispose();
+    });
+
+    it("keys a run by position, so a project's duplicate effect ids do not share a pass", () => {
+      const chain = new EffectChain();
+      const views = [view("d", "exposure", { stops: 1 }), view("d", "contrast", { amount: 10 }), blur("b", 2),
+        view("d", "contrast", { amount: 10 }), view("d", "exposure", { stops: 1 })];
+      const filters = chain.sync(views, 0);
+      expect((filters[0] as FusedPointFilter).members).toEqual(["exposure", "color_matrix"]);
+      expect((filters[2] as FusedPointFilter).members).toEqual(["color_matrix", "exposure"]);
+      chain.dispose();
+    });
+
+    it("skips a colour matrix at the identity or gone non-finite", () => {
+      const chain = new EffectChain();
+      const [pass] = chain.sync([view("e", "exposure", { stops: 1 }), view("c", "contrast", { amount: 0 })], 0) as [FusedPointFilter];
+      pass.syncMembers();
+      const u = (pass.resources as { shaderOpUniforms: { uniforms: Record<string, number> } }).shaderOpUniforms.uniforms;
+      expect(u.u_1_identity).toBe(1);
+      const matrix = (chain.sync([view("e", "exposure", { stops: 1 }), view("c", "contrast", { amount: 0 })], 0)[0] as unknown as { sources: ColorMatrixFilter[] }).sources[1]!;
+      matrix.matrix = [Infinity, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+      pass.syncMembers();
+      expect(u.u_1_identity).toBe(1);
+      expect(u.u_1_m0).toBe(1);
+      chain.dispose();
+    });
+
+    it("frees a run's programs with the last pass drawing it", () => {
+      const before = heldFilterPrograms();
+      const chain = new EffectChain();
+      chain.sync(look(), 0);
+      expect(heldFilterPrograms()).toBe(before + 1);
+      chain.dispose();
+      expect(heldFilterPrograms()).toBe(before);
     });
 
     it("leaves out a frozen member and draws a captured input unfused", () => {

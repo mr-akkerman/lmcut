@@ -45,15 +45,21 @@ Motif capture and caching: [`motifs.md`](motifs.md).
   straight shader ops and the brightness, contrast and saturation matrices
   (the matrix applied whole: a partial `alpha` or a non-identity alpha row
   keeps it alone). Each member's body runs in its own block, skipped at its
-  identity and clamped after, as its own pass would clamp on reading its
-  input; the pass copies the members' uniforms on every draw, so params,
-  colour-pick overrides and timed noise are applied to the members as
-  before. An effect that reads neighbours (blur, sharpen, bloom, the
-  premultiplied ops, a masked effect) ends the run, as does the uniform
-  budget (`FUSED_UNIFORM_LIMIT`). A captured effect input draws unfused. The
-  run skips the intermediate textures, so it no longer rounds between members
-  to the pool's format; the f16 parity gate compares it with its members
-  applied one at a time.
+  identity, and bounds the colour as its own pass would: a shader op clamps
+  what it reads and writes, the matrix clamps nothing, so a float export keeps
+  a matrix's out-of-range values between members as separate passes do. In
+  the 8-bit preview separate passes clamped at every intermediate texture;
+  the fused pass clamps only where its members do, which is what the export
+  draws. With every member at its identity the pass returns its input
+  untouched. The pass copies the members' uniforms on every draw, so params,
+  colour-pick overrides and timed noise reach the members as before. Any
+  other effect ends the run (one that reads neighbours, such as blur, sharpen
+  or bloom; a premultiplied op; a masked effect; highlights, chroma key, a
+  LUT or a custom filter), as do the uniform budget (`FUSED_UNIFORM_LIMIT`)
+  and the member bound (`FUSED_MEMBER_LIMIT`, 8). A captured effect input
+  draws unfused. Each distinct run is a program shared through
+  `customPrograms.ts` and freed with the last pass drawing it. The f16
+  parity gate compares a run with its members applied one at a time.
 - **Crop** is the last filter on a video sprite: after the effect chain,
   before transition capture, and applied even when preview effects are
   bypassed. One cached `CropFilter` per layer (`render/CropFilter.ts`,

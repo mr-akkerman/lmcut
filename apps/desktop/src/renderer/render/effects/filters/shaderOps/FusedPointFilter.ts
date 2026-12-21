@@ -1,4 +1,6 @@
-import { ColorMatrixFilter, defaultFilterVert, Filter, GlProgram, GpuProgram, UniformGroup } from "pixi.js";
+import { ColorMatrixFilter, Filter, UniformGroup } from "pixi.js";
+import type { FilterSystem, RenderSurface, Texture } from "pixi.js";
+import { acquireFilterPrograms } from "../customPrograms";
 import { ShaderOpFilter } from "./ShaderOpFilter";
 import {
   COLOR_MATRIX_MEMBER,
@@ -15,6 +17,17 @@ import { pinUniformBuffer, releaseUniformBuffer } from "../uniformBufferResidenc
 /// uniform vectors and a float may take a whole one; the rest is headroom for
 /// the globals and the driver.
 export const FUSED_UNIFORM_LIMIT = 160;
+
+/// Members one fused pass may hold. Each distinct run is a program of its own,
+/// compiled when first drawn; a bound keeps one compile short and the number
+/// of distinct programs a project can ask for small.
+export const FUSED_MEMBER_LIMIT = 8;
+
+/// The largest matrix coefficient a fused pass takes, as `ShaderOpFilter`
+/// bounds its params: f32 stays finite, so no product turns into NaN.
+const MATRIX_BOUND = 1e6;
+
+const IDENTITY_ROWS = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0];
 
 /// What a fused run calls `filter`, or null when it cannot join one: a
 /// straight shader op, or a colour matrix whose alpha row is the identity and
@@ -37,12 +50,14 @@ export function fusedMemberCost(member: string): number {
 }
 
 /// One pass drawing a run of per-pixel effects that would each take a full
-/// pass of their own (docs/render.md § Effect chain). The members stay the
-/// effect chain's own filters: their params are applied to them as before, and
-/// this pass copies their uniforms on every draw, so a member's identity,
-/// colour-pick overrides and timed noise read exactly as they would alone.
+/// pass of their own (docs/render.md § Boundaries, per-layer effects). The
+/// members stay the effect chain's own filters: their params are applied to
+/// them as before, and this pass copies their uniforms on every draw, so a
+/// member's identity, colour-pick overrides and timed noise read exactly as
+/// they would alone.
 export class FusedPointFilter extends Filter {
   private readonly fusedUniforms: UniformGroup;
+  private readonly programs: ReturnType<typeof acquireFilterPrograms>;
   readonly members: readonly string[];
 
   constructor(private readonly sources: readonly Filter[]) {
@@ -53,18 +68,22 @@ export class FusedPointFilter extends Filter {
     });
     const uniforms: Record<string, { value: number; type: "f32" }> = {};
     for (const name of fusedUniformNames(members)) uniforms[name] = { value: 0, type: "f32" };
+    if (members.length < 2 || members.length > FUSED_MEMBER_LIMIT) {
+      throw new Error(`a fused pass takes 2 to ${FUSED_MEMBER_LIMIT} members`);
+    }
     const fusedUniforms = new UniformGroup(uniforms);
-    const name = `fused-${members.join("-")}`;
+    // Shared per run and freed with the last pass drawing it: through Pixi's
+    // `from` every run a project ever drew would stay compiled for the page's
+    // life (see the landmine in customPrograms.ts).
+    const programs = acquireFilterPrograms({ wgsl: fusedWgsl(members), glsl: fusedFragGl(members) });
     super({
-      gpuProgram: GpuProgram.from({
-        vertex: { source: fusedWgsl(members), entryPoint: "mainVertex" },
-        fragment: { source: fusedWgsl(members), entryPoint: "mainFragment" },
-      }),
-      glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: fusedFragGl(members), name }),
+      gpuProgram: programs.gpu,
+      glProgram: programs.gl,
       // The binding name the shared WGSL shell reads.
       resources: { shaderOpUniforms: fusedUniforms },
     });
     this.fusedUniforms = fusedUniforms;
+    this.programs = programs;
     this.members = members;
   }
 
@@ -76,8 +95,11 @@ export class FusedPointFilter extends Filter {
       if (member === COLOR_MATRIX_MEMBER) {
         const cm = filter as ColorMatrixFilter;
         const m = cm.matrix;
-        u[`u_${i}_identity`] = cm.alpha === 0 ? 1 : 0;
-        for (let k = 0; k < 15; k++) u[`u_${i}_m${k}`] = m[k]!;
+        // Off, the identity, or a matrix gone non-finite (a runaway param)
+        // passes its input on, as the single filter would at its neutral.
+        const skip = cm.alpha === 0 || IDENTITY_ROWS.every((v, k) => m[k] === v) || !IDENTITY_ROWS.every((_, k) => Number.isFinite(m[k]));
+        u[`u_${i}_identity`] = skip ? 1 : 0;
+        for (let k = 0; k < 15; k++) u[`u_${i}_m${k}`] = skip ? IDENTITY_ROWS[k]! : Math.min(MATRIX_BOUND, Math.max(-MATRIX_BOUND, m[k]!));
         return;
       }
       const own = (filter as ShaderOpFilter).uniformValues;
@@ -85,14 +107,17 @@ export class FusedPointFilter extends Filter {
     });
   }
 
-  override apply(...args: Parameters<Filter["apply"]>): void {
+  override apply(filterManager: FilterSystem, input: Texture, output: RenderSurface, clearMode: boolean): void {
     this.syncMembers();
-    super.apply(...args);
+    this.programs.drawnBy(filterManager.renderer);
+    super.apply(filterManager, input, output, clearMode);
     pinUniformBuffer(this.fusedUniforms);
   }
 
-  override destroy(destroyPrograms = false): void {
+  override destroy(): void {
     releaseUniformBuffer(this.fusedUniforms);
-    super.destroy(destroyPrograms);
+    // The programs are the shared store's: released, never destroyed here.
+    super.destroy(false);
+    this.programs.release();
   }
 }

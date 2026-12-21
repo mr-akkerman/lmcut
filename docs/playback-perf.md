@@ -40,6 +40,7 @@ The bench drives the built bundle in `out/`, not the dev server: rebuild
 | `--replay-after-warmup` | off | pause, seek to 2 s, replay; counters reset only after every ring brackets the playhead for four 250 ms polls (30 s miss = invalid). Use for heavy spill cells |
 | `--barrier MODE` | shipped | hardware read barrier (`HwBarrierMode` in `src/shared/ipc.ts`) |
 | `--playback-resolution` | `full` | diagnostic only, never a comparison axis |
+| `--effects none,crop,look,both` | `none` | `crop`: every clip cropped to 80 %; `look`: an Adjustment layer over the timeline with five grades off their neutral values; `both`: the two |
 | `--trace` / `--ui-probe` | off | Chromium trace (read with `trace-gaps.mjs`) / input-latency probe; perturb the cell, diagnostic only |
 | `--tag NAME` | — | suffixes the report file |
 | `--report PATH` | — | re-render tables from a saved report |
@@ -113,8 +114,10 @@ once `positionUs` is observed advancing, and counters reset after warm-up.
   wall-second, `fence forced waits` and spin cost. Do not difference a
   `readback` p50 against a deferred mode's.
 - **Resources**: per-process CPU/memory from `app.getAppMetrics()` at 2 Hz;
-  Windows `typeperf` `VideoDecode`/`3D` engine counters at 1 Hz (machine-wide,
-  empty off Windows).
+  Windows `typeperf` `VideoDecode`/`3D` engine counters at 1 Hz, and on macOS
+  `ioreg` "Renderer Utilization %" as the 3D load at 1 Hz (machine-wide;
+  empty elsewhere). CPU timers do not see GPU time on macOS, so effect cost
+  shows only here.
 - **Motif reads**: per-Motif rows and the `perf.motifReader` snapshot (lane
   reads, misses, fallbacks, `scaleDiv`, median stage times). Motif frames are
   read at Playback Resolution

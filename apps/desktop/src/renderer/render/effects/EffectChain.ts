@@ -11,7 +11,7 @@ import { customFilterId } from "../../../shared/filters/contract";
 import { MASK_DEFAULTS, MASK_FIELDS } from "../../../shared/effects/mask";
 import { HEAVY_EFFECT_KINDS, HEAVY_EFFECTS_PER_LAYER } from "../../../shared/effects/params";
 import { MaskFilter, type MaskTarget, type MaskValues } from "./filters/MaskFilter";
-import { FUSED_UNIFORM_LIMIT, FusedPointFilter, fusedMemberCost, fusedMemberOf } from "./filters/shaderOps/FusedPointFilter";
+import { FUSED_MEMBER_LIMIT, FUSED_UNIFORM_LIMIT, FusedPointFilter, fusedMemberCost, fusedMemberOf } from "./filters/shaderOps/FusedPointFilter";
 
 interface Instance { id: string; kind: string; descriptor: EffectDescriptor; filter: Filter; }
 
@@ -25,8 +25,10 @@ export class EffectChain {
   /// An effect with a mask draws through its MaskFilter (ADR 0176), kept by
   /// effect id while the effect keeps a mask.
   private masks = new Map<string, MaskFilter>();
-  /// One pass per run of adjacent per-pixel effects, keyed by the run's effect
-  /// ids; a run that no longer draws is destroyed.
+  /// One pass per run of adjacent per-pixel effects, keyed by the run's
+  /// positions in `instances` (emptied with every structural rebuild, so a
+  /// position names one filter; effect ids from a project need not be unique);
+  /// a run that no longer draws is destroyed.
   private fused = new Map<string, FusedPointFilter>();
 
   /** Returns the ordered, param-updated filter list for the current frame. */
@@ -93,7 +95,7 @@ export class EffectChain {
     const out = (i: Instance): Filter => this.masks.get(i.id) ?? i.filter;
     // Color-pick freeze: an override-disabled effect is excluded from THIS
     // frame's filter list but keeps its instance (no destroy/recompile churn).
-    if (!input) return this.fuse(this.instances.flatMap(i => isEffectDisabled(i.id) ? [] : [{ id: i.id, filter: out(i) }]));
+    if (!input) return this.fuse(this.instances.flatMap((i, at) => isEffectDisabled(i.id) ? [] : [{ at, filter: out(i) }]));
     const filters = new Map(this.instances.map(i => [i.id, out(i)]));
     return views.flatMap(view => {
       const filter = filters.get(view.id);
@@ -108,15 +110,15 @@ export class EffectChain {
   /// Draw each run of two or more adjacent per-pixel effects in one pass. A
   /// captured input (`sync`'s `input`) is drawn unfused: it reads the picture
   /// between two effects, which a fused pass never writes.
-  private fuse(list: Array<{ id: string; filter: Filter }>): Filter[] {
+  private fuse(list: Array<{ at: number; filter: Filter }>): Filter[] {
     const out: Filter[] = [];
     const used = new Set<string>();
-    let run: Array<{ id: string; filter: Filter }> = [];
+    let run: Array<{ at: number; filter: Filter }> = [];
     let cost = 0;
     const flush = () => {
       if (run.length === 1) out.push(run[0]!.filter);
       if (run.length > 1) {
-        const key = run.map((r) => r.id).join("\u0000");
+        const key = run.map((r) => r.at).join(",");
         let pass = this.fused.get(key);
         if (!pass) { pass = new FusedPointFilter(run.map((r) => r.filter)); this.fused.set(key, pass); }
         used.add(key);
@@ -129,7 +131,7 @@ export class EffectChain {
       const member = fusedMemberOf(entry.filter);
       if (member === null) { flush(); out.push(entry.filter); continue; }
       const c = fusedMemberCost(member);
-      if (cost + c > FUSED_UNIFORM_LIMIT) flush();
+      if (cost + c > FUSED_UNIFORM_LIMIT || run.length === FUSED_MEMBER_LIMIT) flush();
       run.push(entry);
       cost += c;
     }
