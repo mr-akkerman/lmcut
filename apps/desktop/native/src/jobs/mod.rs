@@ -258,12 +258,29 @@ fn discard_artifact(path: &std::path::Path) {
     }
 }
 
-/// Whether `media`'s route is still to be decided, judging a derivative by
-/// the cache layout (`cached_derivative`), not by a path the project names.
+/// Whether `media`'s route is still to be decided. A derivative settles it
+/// only when the route names it and the cache layout holds it there: a path
+/// the project names alone proves nothing, and a derivative cached for an
+/// identical file does not decide this import's route.
 fn route_needs_decision(cache: &CacheLayout, media: &MediaItem) -> bool {
+    let (quick, full) = match &media.decode_route {
+        DecodeRoute::Proxied {
+            quick_proxy,
+            full_proxy,
+            ..
+        }
+        | DecodeRoute::NativeSw {
+            quick_proxy,
+            full_proxy,
+            ..
+        } => (quick_proxy.as_deref(), full_proxy.as_deref()),
+        _ => (None, None),
+    };
     proxy_decision::route_needs_decision(&media.decode_route, || {
-        cached_derivative(cache, media, JobKind::QuickProxy).is_some()
-            || cached_derivative(cache, media, JobKind::Proxy).is_some()
+        let named = |kind, path: Option<&std::path::Path>| {
+            path.is_some_and(|p| cached_derivative(cache, media, kind).as_deref() == Some(p))
+        };
+        named(JobKind::QuickProxy, quick) || named(JobKind::Proxy, full)
     })
 }
 
@@ -1484,6 +1501,29 @@ mod tests {
             "imported_at": chrono::Utc::now(),
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_route_is_decided_only_by_the_cached_derivative_it_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = CacheLayout::new(dir.path().to_path_buf());
+        cache.ensure_dirs().unwrap();
+        let mut media = media_named(None, "/nonexistent/source.mp4");
+        let quick = cache.quick_proxy(&media.file_hash_blake3);
+        std::fs::write(&quick, include_bytes!("../../../fixtures/media/tiny.mp4")).unwrap();
+        let route = |quick_proxy: Option<std::path::PathBuf>| DecodeRoute::Proxied {
+            quick_proxy,
+            full_proxy: None,
+            format_version: 0,
+        };
+        // Fresh import of a file whose quick proxy is cached: still undecided.
+        media.decode_route = route(None);
+        assert!(route_needs_decision(&cache, &media));
+        // A project naming some other existing file proves nothing.
+        media.decode_route = route(Some(dir.path().to_path_buf()));
+        assert!(route_needs_decision(&cache, &media));
+        media.decode_route = route(Some(quick));
+        assert!(!route_needs_decision(&cache, &media));
     }
 
     #[tokio::test]
