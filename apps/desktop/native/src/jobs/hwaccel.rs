@@ -73,6 +73,25 @@ fn hw_pass_is_whole(output: &Output) -> bool {
         && !String::from_utf8_lossy(&output.stderr).contains(HW_PICTURE_FAILED)
 }
 
+/// CPU threads a quick proxy needs when VideoToolbox decodes it. Measured on
+/// an M4 Max (docs/notes/playback-perf-macos-2026-12-21.md#quick-proxy-concurrency):
+/// 4K H.264 ran as fast on one thread as on four, and 10-bit HEVC needed two
+/// for its pixel-format conversion. Four such jobs side by side took half the
+/// time of four in a row at four threads each.
+const VIDEOTOOLBOX_PROXY_THREADS: u32 = 2;
+
+/// The thread claim of a quick proxy of `input` when the hardware decodes it:
+/// `Some` only for VideoToolbox, the one hardware path measured, on a source
+/// it keeps whole. `None` claims the task-thread limit, as software needs.
+pub async fn quick_proxy_hardware_threads(
+    cache: &crate::cache::CacheLayout,
+    input: &Path,
+) -> Option<u32> {
+    (preferred_hwaccel() == Some("videotoolbox")
+        && !videotoolbox_loses_pictures(cache, input).await)
+        .then_some(VIDEOTOOLBOX_PROXY_THREADS)
+}
+
 /// Whether ffmpeg's VideoToolbox hwaccel would drop pictures of `input`: an
 /// H.264 stream whose `avcC` carries more than one SPS or PPS (see the decode
 /// crate's `videotoolbox_loses_pictures` for why). Unknown reads as `false`;

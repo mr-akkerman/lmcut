@@ -154,8 +154,28 @@ async fn run_derivative(
             };
             (Some(permit), None)
         } else {
+            // What the editor shows goes before bulk work, and a quick proxy
+            // the hardware decodes claims the few threads it uses, so several
+            // run side by side instead of one at a time.
+            let claim = match kind {
+                JobKind::QuickProxy => crate::resources::BackgroundClaim {
+                    threads: hwaccel::quick_proxy_hardware_threads(cache, &media.path_abs).await,
+                    priority: crate::resources::Priority::Preview,
+                },
+                // Ten single-frame seeks at 320 px: a frame's decode gains
+                // little from more threads than two.
+                JobKind::Thumbnails => crate::resources::BackgroundClaim {
+                    threads: Some(2),
+                    priority: crate::resources::Priority::Preview,
+                },
+                JobKind::Proxy => crate::resources::BackgroundClaim {
+                    threads: None,
+                    priority: crate::resources::Priority::Bulk,
+                },
+                _ => crate::resources::BackgroundClaim::default(),
+            };
             let permit = tokio::select! {
-                permit = ffmpeg_sem().acquire() => permit?,
+                permit = ffmpeg_sem().acquire_for(claim) => permit?,
                 _ = cache.cancelled() => anyhow::bail!("workspace cancelled"),
             };
             (None, Some(permit))

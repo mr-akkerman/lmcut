@@ -71,7 +71,7 @@ Retry; telemetry failure never blocks editing.
 
 | Lane | Rule |
 | --- | --- |
-| Background | Leaves one interactive slot when more than one exists. A 32-slot entry gate keeps fan-out below the native 256-waiter queue limit; waits are cancellable. |
+| Background | Leaves one interactive slot when more than one exists. A 32-slot entry gate keeps fan-out below the native 256-waiter queue limit; waits are cancellable. What the editor shows (quick proxies, thumbnails) is `Priority::Preview`: while one waits, no new full proxy (`Priority::Bulk`) is admitted. A quick proxy that VideoToolbox decodes claims 2 threads, thumbnails 2; other derivatives claim the task-thread limit ([measured](notes/playback-perf-macos-2026-12-21.md#queue-and-claims)). |
 | Import preparation | Serial, one thread / 128 MiB; uses the interactive reserve, so metadata, hashing, GOP probes, conforms and waveforms proceed during playback. Long transcodes and thumbnails stay background. |
 | Import lookahead | The renderer keeps at most `max(1, min(cpu_threads, floor(work_mib / 128)))` paths in flight; pressure pauses submission, setting changes resize it. Bounds request buildup, not execution concurrency. |
 | Workspace copy | Separate serial queue, one thread / 8 MiB; does not wait for transcode slots or the preparation lane. |

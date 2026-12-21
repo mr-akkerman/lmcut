@@ -123,6 +123,10 @@ struct State {
     /// Exports queued for admission. The same rule as `user_waiting`: while
     /// non-zero, no new background claim is admitted.
     export_waiting: u32,
+    /// Background work the editor shows (a quick proxy, thumbnails) queued
+    /// for admission. While non-zero, no new bulk background claim (a full
+    /// proxy) is admitted, so a clip becomes playable before another's master.
+    preview_waiting: u32,
     playing: bool,
     pressured: bool,
     critical: bool,
@@ -165,6 +169,7 @@ impl Governor {
                 waiting: 0,
                 finalization_waiting: 0,
                 user_waiting: 0,
+                preview_waiting: 0,
                 export_waiting: 0,
                 playing: false,
                 pressured: false,
@@ -532,13 +537,26 @@ impl Governor {
         mib: u64,
         threads: Option<u32>,
     ) -> Result<Permit, String> {
+        self.acquire_ranked(background, mib, threads, Priority::Normal)
+            .await
+    }
+    async fn acquire_ranked(
+        self: &Arc<Self>,
+        background: bool,
+        mib: u64,
+        threads: Option<u32>,
+        priority: Priority,
+    ) -> Result<Permit, String> {
         let waiting = {
             let mut s = self.state.lock().unwrap();
             if s.waiting >= 256 {
                 return Err("resource-capacity-exceeded: Too many queued tasks; retry when current work finishes".into());
             }
             s.waiting += 1;
-            Waiting(self.clone())
+            if priority == Priority::Preview {
+                s.preview_waiting += 1;
+            }
+            Waiting(self.clone(), priority)
         };
         loop {
             // Register before checking to avoid losing a concurrent release.
@@ -550,11 +568,21 @@ impl Governor {
                 if mib > s.limits.work_mib {
                     return Err(budget_refusal(mib, s.limits.work_mib));
                 }
-                threads.unwrap_or(s.limits.task_threads).min(if background {
-                    s.limits.cpu_threads.saturating_sub(1).max(1)
-                } else {
-                    s.limits.cpu_threads
+                // Bulk work yields to queued preview work. Checked apart from
+                // `reserve`, so a bulk claim racing a preview one that begins
+                // to wait at this instant can still win once.
+                let yields = priority == Priority::Bulk && s.preview_waiting > 0;
+                (!yields).then(|| {
+                    threads.unwrap_or(s.limits.task_threads).min(if background {
+                        s.limits.cpu_threads.saturating_sub(1).max(1)
+                    } else {
+                        s.limits.cpu_threads
+                    })
                 })
+            };
+            let Some(threads) = threads else {
+                notified.await;
+                continue;
             };
             if let Some(id) = self.reserve(Claim {
                 threads,
@@ -587,11 +615,35 @@ impl Drop for FinalizationWaiting {
         self.0.notify_change();
     }
 }
-struct Waiting(Arc<Governor>);
+struct Waiting(Arc<Governor>, Priority);
 impl Drop for Waiting {
     fn drop(&mut self) {
-        self.0.state.lock().unwrap().waiting -= 1;
+        let mut s = self.0.state.lock().unwrap();
+        s.waiting -= 1;
+        if self.1 == Priority::Preview {
+            s.preview_waiting -= 1;
+            drop(s);
+            // A bulk claim held back by this one may go now.
+            self.0.notify_change();
+        }
     }
+}
+/// Where a background claim stands in the queue.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Priority {
+    #[default]
+    Normal,
+    /// What the editor shows: admitted ahead of bulk work.
+    Preview,
+    /// Long work nobody watches (a full proxy): waits while preview work does.
+    Bulk,
+}
+/// What a background derivative asks the governor for.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BackgroundClaim {
+    /// Threads to claim; `None` for the task-thread limit.
+    pub threads: Option<u32>,
+    pub priority: Priority,
 }
 pub struct Permit {
     governor: Arc<Governor>,
@@ -693,6 +745,17 @@ impl Governor {
 }
 impl BackgroundGate {
     pub async fn acquire(&self) -> anyhow::Result<Permit> {
+        self.acquire_ranked(None, Priority::Normal).await
+    }
+    /// A derivative's claim: its threads and where it stands in the queue.
+    pub async fn acquire_for(&self, claim: BackgroundClaim) -> anyhow::Result<Permit> {
+        self.acquire_ranked(claim.threads, claim.priority).await
+    }
+    async fn acquire_ranked(
+        &self,
+        threads: Option<u32>,
+        priority: Priority,
+    ) -> anyhow::Result<Permit> {
         // Bound pressure on the authority. Excess background work waits here;
         // queue capacity is backpressure, never a permanent task failure.
         static DISPATCH: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
@@ -701,7 +764,7 @@ impl BackgroundGate {
             .acquire()
             .await?;
         governor()
-            .acquire(true, 128)
+            .acquire_ranked(true, 128, threads, priority)
             .await
             .map_err(anyhow::Error::msg)
     }
@@ -1737,6 +1800,48 @@ mod tests {
         // smallest live one bounds it.
         assert_eq!(threads_here(), 1);
         held_by(Holder::new("idle"), async { assert_eq!(threads_here(), 1) }).await;
+    }
+    #[tokio::test]
+    async fn bulk_background_work_waits_while_preview_work_does() {
+        let g = Governor::new();
+        g.configure(Limits {
+            cpu_threads: 8,
+            task_threads: 4,
+            background_jobs: 4,
+            ..Limits::default()
+        })
+        .unwrap();
+        async fn settle() {
+            for _ in 0..50 {
+                tokio::task::yield_now().await;
+            }
+        }
+        // Background may use 7 of 8 threads; 4 are taken, 3 are free.
+        let busy = g.acquire_threads(true, 128, Some(4)).await.unwrap();
+        let preview = tokio::spawn({
+            let g = g.clone();
+            async move {
+                g.acquire_ranked(true, 128, Some(6), Priority::Preview)
+                    .await
+            }
+        });
+        settle().await;
+        assert_eq!(g.state.lock().unwrap().preview_waiting, 1);
+        // A bulk claim that would fit the free threads still waits.
+        let bulk = tokio::spawn({
+            let g = g.clone();
+            async move { g.acquire_ranked(true, 128, Some(2), Priority::Bulk).await }
+        });
+        settle().await;
+        assert!(!bulk.is_finished());
+        // A claim of normal priority is not held back.
+        let normal = g.acquire_threads(true, 128, Some(1)).await.unwrap();
+        drop((busy, normal));
+        let preview = preview.await.unwrap().unwrap();
+        assert_eq!(g.state.lock().unwrap().preview_waiting, 0);
+        // The bulk claim then waits only for room, as any claim does.
+        drop(preview);
+        bulk.await.unwrap().unwrap();
     }
     #[tokio::test]
     async fn the_ledger_names_what_holds_it_largest_first() {

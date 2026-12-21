@@ -85,6 +85,37 @@ Standard route lands on software and plays smooth at one and two tracks. The
 quick proxy of the same cut now has every frame. The synthetic `xavc-2160p25`
 fixture cannot show this: x264 writes one PPS.
 
+## Queue and claims
+
+Six clips imported at once (the three fixtures and three 4K25 Sony clips),
+M4 Max, balanced processing: `cpu_threads` 8, so background work may hold 7
+threads. Every derivative claimed the task-thread limit (4), so only one ran at
+a time beside the import's one-thread preparation, whatever `background_jobs`
+said; the quick proxies waited 41–85 s each for 8–37 s of work.
+
+Measured outside the app, four quick proxies of 4K sources:
+
+| decode | four in a row, 4 threads each | four at once, 1 / 2 / 4 threads each |
+|---|---|---|
+| VideoToolbox | 57.6 s | 28.2 / 28.2 / 28.3 s |
+| software | 53.6 s | 65.1 / 34.5 / 25.6 s |
+
+One VideoToolbox quick proxy took as long on one thread as on four for H.264
+(21.8 s), and 10-bit HEVC needed two (14.8 s on one, 8.2 s on two). So a
+VideoToolbox quick proxy now claims 2 threads, thumbnails 2, and preview work
+goes before full proxies. Time until each clip's quick proxy was ready, same
+six clips:
+
+| | ready, sorted (s) |
+|---|---|
+| before | 25, 55, 61, 77, 94, 131 |
+| after | 29, 38, 40, 53, 90 (one more at 30) |
+
+The last clip is a Sony one: its parameter-set switching keeps it off
+VideoToolbox, so it decodes in software at 4 threads (37 s of work).
+Thumbnails stay a 4K seek per frame: 0–5 s of work each, so building them from
+the quick proxy would not pay for the wait on it.
+
 ## Proxy build time
 
 Wall seconds from the import call to the proxy landing, 60 s of media.
