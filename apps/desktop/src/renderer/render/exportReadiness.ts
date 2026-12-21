@@ -62,8 +62,6 @@ export interface PrepareDeps {
   probe: (assetUrl: string) => Promise<WebcodecsDecodeVerdict>;
   /// Route-correct + enqueue the full proxy (`ensure_full_proxy` backend command).
   ensureFullProxy: (mediaId: string) => Promise<void>;
-  /// Session proxy-job state for a media id (App `proxyState`).
-  proxyStateOf: (mediaId: string) => ProxyJobState | undefined;
   /// lmcut-media:// URL for a source's ORIGINAL file.
   urlForOriginal: (m: MediaSummary) => string;
   /// Shared session probe memo (App-owned ref).
@@ -72,22 +70,34 @@ export interface PrepareDeps {
 
 export interface PrepareResult {
   /// Referenced sources whose full proxy is in flight — export must wait.
+  /// A build that fails surfaces in that wait (`waitForProxies`).
   waiting: string[];
-  /// Referenced sources whose proxy generation has failed — export errors.
-  failed: string[];
+  /// The subset this gate asked a master for. Each is ready only once its
+  /// master is: a DirectExport source moved onto the proxy route still reads
+  /// as DirectExport (export path the original) until the move reaches the
+  /// store, and must not pass the wait on that stale path (`masterReady`).
+  masters: string[];
+}
+
+/// Whether a source this gate asked a master for has it: off the DirectExport
+/// route, with an export path.
+export function masterReady(m: Parameters<typeof resolveDecode>[0] | undefined): boolean {
+  if (m == null) return false;
+  const d = resolveDecode(m);
+  return d.route !== "direct-export" && d.exportPath != null;
 }
 
 /// For each referenced VIDEO source, confirm an export-decode path exists.
 /// Mirrors `resolveDecode(m).exportPath`: a non-null export path (Bypass
 /// original, or a landed Proxied master) is ready; a DirectExport route is
 /// "ready" only if the original actually decodes (probe); otherwise the source
-/// is mid-proxy (wait) or failed.
+/// waits for the master it asks for.
 export async function prepareExportMedia(
   referencedMedia: MediaSummary[],
   deps: PrepareDeps,
 ): Promise<PrepareResult> {
   const waiting: string[] = [];
-  const failed: string[] = [];
+  const masters: string[] = [];
   // Sequential: keeps the probe from competing with preview/quick-proxy
   // decoders for the WebCodecs buffer pool (see webcodecs-buffer-pool).
   for (const m of referencedMedia) {
@@ -133,16 +143,20 @@ export async function prepareExportMedia(
       if (verdict === "unsupported") {
         await deps.ensureFullProxy(m.id);
         waiting.push(m.id);
+        masters.push(m.id);
       }
       continue;
     }
     if (exportPath != null) continue; // Bypass / landed Proxied master — export path ready
-    // Proxied with no master yet ⇒ resolveDecode exportPath null: the source
-    // was route-corrected and its proxy is in flight, or failed.
-    if (deps.proxyStateOf(m.id) === "failed") failed.push(m.id);
-    else waiting.push(m.id);
+    // Proxied with no master yet ⇒ resolveDecode exportPath null. Import
+    // builds no master (ADR 0011), so ask for it, also after an earlier
+    // build failed; the build is single-flight, so asking again while one
+    // runs only waits for it.
+    await deps.ensureFullProxy(m.id);
+    waiting.push(m.id);
+    masters.push(m.id);
   }
-  return { waiting, failed };
+  return { waiting, masters };
 }
 
 export interface WaitDeps {

@@ -1227,7 +1227,7 @@ const enUS = {
     proxy_pending_hint: "Preview is being prepared…",
     optimizing: "Optimizing in background",
     optimizing_hint:
-      "Editable now · optimized media is building in the background; export waits for it automatically.",
+      "Editable now · a preview proxy is building in the background.",
     card_ready_hint: "Drag onto a track to add · right-click for media actions",
     drop_to_import: "Drop files to import",
     proxy_mode_auto: "Auto",
@@ -2037,7 +2037,7 @@ const enUS = {
       "Preparing optimized media for {{labels}} — export will start automatically.",
     preparing_cancel: "Cancel",
     failed_prepare:
-      "Couldn't prepare {{labels}} for export — the file may be corrupt or unsupported. Re-import it and try again.",
+      "Couldn't prepare {{labels}} for export — the file may be corrupt or unsupported. Try the export again.",
     failed_audio_fx:
       'audio effect "{{effect}}" on "{{layer}}": {{message}}',
     failed_audio_fx_chain: 'audio effects on "{{layer}}": {{message}}',
@@ -2565,7 +2565,7 @@ const enUS = {
     decode_engine_ffmpeg_desc: "Decodes every format, accurate colors",
     decode_engine_webcodecs: "Lite",
     decode_engine_webcodecs_tag: "webcodecs",
-    decode_engine_webcodecs_desc: "Lighter; fewer formats, slight color shift",
+    decode_engine_webcodecs_desc: "Lighter; fewer formats, softer color edges",
     decode_engine_unavailable: "Standard engine unavailable: {{reason}}",
     decode_engine_unavailable_suffix: "unavailable",
     playback_resolution: "Playback resolution",

@@ -41,6 +41,25 @@ Motif capture and caching: [`motifs.md`](motifs.md).
   can spread past the layer's edge.
   `EffectChain` caches filters per layer. See
   [ADR 0027](adr/0027-per-layer-effects-pixi-filter-chains.md).
+  Adjacent per-pixel effects draw as one pass (`FusedPointFilter`): the
+  straight shader ops and the brightness, contrast and saturation matrices
+  (the matrix applied whole: a partial `alpha` or a non-identity alpha row
+  keeps it alone). Each member's body runs in its own block, skipped at its
+  identity, and bounds the colour as its own pass would: a shader op clamps
+  what it reads and writes, the matrix clamps nothing, so a float export keeps
+  a matrix's out-of-range values between members as separate passes do. In
+  the 8-bit preview separate passes clamped at every intermediate texture;
+  the fused pass clamps only where its members do, which is what the export
+  draws. With every member at its identity the pass returns its input
+  untouched. The pass copies the members' uniforms on every draw, so params,
+  colour-pick overrides and timed noise reach the members as before. Any
+  other effect ends the run (one that reads neighbours, such as blur, sharpen
+  or bloom; a premultiplied op; a masked effect; highlights, chroma key, a
+  LUT or a custom filter), as do the uniform budget (`FUSED_UNIFORM_LIMIT`)
+  and the member bound (`FUSED_MEMBER_LIMIT`, 8). A captured effect input
+  draws unfused. Each distinct run is a program shared through
+  `customPrograms.ts` and freed with the last pass drawing it. The f16
+  parity gate compares a run with its members applied one at a time.
 - **Crop** is the last filter on a video sprite: after the effect chain,
   before transition capture, and applied even when preview effects are
   bypassed. One cached `CropFilter` per layer (`render/CropFilter.ts`,
@@ -153,6 +172,9 @@ applies. With nothing beneath it, no enabled effect (`adjustment-empty` in
 the audit) or an opacity of 0 the layer is skipped and nothing nests. At most
 16 Adjustment passes run per composition per frame (`MAX_ADJUSTMENT_PASSES`);
 a further one is skipped, in preview and export alike.
+Clips' crop and effect filters run nested inside that pass; Pixi would clip
+them to the canvas measured at the pass's resolution rather than the preview's,
+so `nestedFilterViewport.ts` corrects the viewport it clips to.
 
 ### Effect masks
 
@@ -489,8 +511,9 @@ runs once at export start (`app/useExportFlow.ts`) from the project's
 `decodeEngine` setting, native-component presence, composite bit depth and
 each medium's persisted Decode Route, and the table rides into the Worker.
 Nothing re-resolves mid-run; a native session error aborts the export (ADR
-0033). `auto`: WebCodecs-decodable sources stay in-worker, `native-sw` routes
-decode the original natively. `ffmpeg`: every source native. `webcodecs`:
+0033). `auto`: WebCodecs-decodable sources stay in-worker, `native-sw` and
+`proxied` routes decode the original natively (import builds no master, ADR
+0011). `ffmpeg`: every source native. `webcodecs`:
 every source in-worker. Without the component, `ffmpeg` degrades to `auto`
 and nothing routes native. The dialog's "N from originals, M from lossy proxy"
 line comes from the same table (`routingSourceCounts`), and native-routed
@@ -499,11 +522,15 @@ media skip proxy readiness (`proxyWaitScope`).
 **WebCodecs readiness** (`exportReadiness.ts`). WebCodecs-routed clips read
 their export source from the Decode Route (`resolveDecode`): the original for
 DirectExport/bypassed sources, otherwise the full export master — never the
-quick preview proxy. DirectExport originals (`sourcesNeedingPreflight`) get a
+quick preview proxy. Import builds no master: `prepareExportMedia` asks for a
+missing one with `ensure_full_proxy` and the export waits for it. DirectExport originals (`sourcesNeedingPreflight`) get a
 main-thread pre-flight (`probeSourceDecodable`): configure, decode one key
 packet, race against the error callback and a deadline (WebCodecs can stall
-silently). A failure aborts before the Worker starts and calls
-`ensure_full_proxy`, so a retry succeeds from the master. The probe memo is
+silently). A failure moves the source onto the proxy route with
+`ensure_full_proxy`, and the export waits for its master: it passes the wait
+only off the DirectExport route (`masterReady`), so the original it could not
+decode is never read on a store that has not yet seen the move. A master that
+fails ends the export with that error; the next export asks again. The probe memo is
 shared with the import sweep, so an in-flight probe is awaited rather than
 duplicated — concurrent probes contend for the decoder pool and false-negative.
 

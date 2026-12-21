@@ -83,7 +83,9 @@ export function derivativeStates(item: MediaItem): DerivativeStates {
     out.thumbnails = item.thumbnails_dir ? 'ready' : fromJobs(item.id, 'thumbnails')
     const r = item.decode_route
     if (r.route === 'direct-export') out.proxy = r.quick_proxy ? 'ready' : fromJobs(item.id, 'quick_proxy')
-    else if (r.route !== 'bypass') out.proxy = r.full_proxy ? 'ready' : fromJobs(item.id, 'proxy', 'quick_proxy')
+    // The proxy a source plays from. Import builds no export master (ADR
+    // 0011): an export asks for it, so its absence leaves nothing pending.
+    else if (r.route !== 'bypass') out.proxy = r.quick_proxy || r.full_proxy ? 'ready' : fromJobs(item.id, 'quick_proxy')
   }
   return out
 }
@@ -104,7 +106,8 @@ export function withDerivativeState(err: { message: string; data?: unknown }): {
   const d = err.data as { error?: unknown; media_id?: unknown; derivative?: unknown } | undefined
   if (d?.error !== 'DerivativeNotReady' || typeof d.media_id !== 'string' || typeof d.derivative !== 'string') return err
   const derivative = READER_NAME[d.derivative] ?? d.derivative
-  const kinds = derivative === 'proxy' ? ['proxy', 'quick_proxy'] : [derivative]
+  // The proxy a reader asks for is the preview one (see `derivativeStates`).
+  const kinds = derivative === 'proxy' ? ['quick_proxy'] : [derivative]
   // The file is missing, so a job that reported complete made a file that is
   // gone since (a cache sweep): pending, like one never run.
   const state = fromJobs(d.media_id, ...kinds)

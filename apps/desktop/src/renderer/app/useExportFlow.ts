@@ -11,7 +11,6 @@ import { useTranslation } from "react-i18next";
 import { isResourceCapacityError } from "../../shared/resource-policy";
 import { isFfmpegStallError } from "../../shared/ffmpeg-stall";
 import { type ExportState } from "../panels/ExportPanel";
-import { type ProxyState } from "../panels/mediaReadiness";
 import { type PreviewSurfaceHandle } from "../preview/PreviewSurface";
 import {
   type ProbeState
@@ -27,7 +26,6 @@ import { createExportLogMirror } from "./exportLog";
 /// controller owns renderer readiness and delegates work to exportRunner.
 export function useExportFlow(deps: {
   previewRef: React.RefObject<PreviewSurfaceHandle | null>;
-  proxyStateRef: React.MutableRefObject<Map<string, ProxyState>>;
   decodeProbeMemo: React.MutableRefObject<Map<string, ProbeState>>;
 }): {
   exportState: ExportState | null;
@@ -157,7 +155,7 @@ export function useExportFlow(deps: {
     controllerRef.current = controller;
     void controller.mount().catch(error => setExportState({ kind: 'error', detail: String(error) }));
     return () => { controllerRef.current = null; void controller.dispose(); };
-  }, [deps.previewRef, deps.proxyStateRef, deps.decodeProbeMemo, exportLog]);
+  }, [deps.previewRef, deps.decodeProbeMemo, exportLog]);
   const runExportWithSettings = useCallback(async (settings: ExportSettings, path: string, range?: { startUs: number; endUs: number }, overwrite = false) => {
     try {
       const job = await invoke<import('../../shared/exportJob').ExportJob>('export_job_start', { settings, output_path: path, ...(range ? { range } : {}), on_conflict: overwrite ? 'overwrite' : 'fail' });

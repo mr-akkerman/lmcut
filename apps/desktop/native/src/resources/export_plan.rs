@@ -66,6 +66,7 @@ impl Governor {
             if let std::collections::hash_map::Entry::Vacant(entry) = s.leases.entry(id) {
                 entry.insert(claim);
                 Self::name_lease(s, id, current_holder("export"));
+                own_lease(s, id);
                 return id;
             }
         }

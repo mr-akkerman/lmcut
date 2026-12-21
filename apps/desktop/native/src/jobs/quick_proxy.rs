@@ -120,60 +120,61 @@ async fn run_fast_transcode(cache: &CacheLayout, media: &MediaItem, tmp: &Path) 
     let input = media.path_abs.clone();
 
     let color_args = crate::jobs::proxy::source_color_args(media);
-    let output = hwaccel::output_with_hw_decode_fallback_scoped(cache, "quick proxy", |hw, cmd| {
-        cmd.args(["-y", "-hide_banner", "-nostats", "-loglevel", "error"]);
-        if hw {
-            hwaccel::push_hwaccel_args(cmd);
-        }
-        // Decoded frames keep the coded orientation on every path, and the
-        // compositor turns them by the media's rotation; a proxy ffmpeg had
-        // turned upright would be turned twice.
-        cmd.arg("-noautorotate");
-        cmd.arg("-i")
-            .arg(&input)
-            .args(["-map", "0:v:0"])
-            .args(crate::ffmpeg::PROBED_AUDIO_MAP)
-            .args([
-                "-vf",
-                &scale_filter,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-crf",
-                "30",
-                "-profile:v",
-                "high",
-                "-level:v",
-                "4.2",
-                "-g",
-                &gop,
-                "-keyint_min",
-                &gop,
-                "-bf",
-                "0",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-movflags",
-                "+faststart+write_colr",
-                "-f",
-                "mp4",
-            ]);
-        // Source color tags → VUI AND (with +write_colr) the mp4 colr atom;
-        // see `proxy::source_color_args`.
-        cmd.args(&color_args);
-        cmd.args(["-threads", &crate::resources::task_threads().to_string()])
-            .arg(tmp)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-    })
-    .await
-    .context("quick proxy transcode")?;
+    let output =
+        hwaccel::output_with_hw_decode_fallback_scoped(cache, "quick proxy", &input, |hw, cmd| {
+            cmd.args(["-y", "-hide_banner", "-nostats", "-loglevel", "error"]);
+            if hw {
+                hwaccel::push_hwaccel_args(cmd);
+            }
+            // Decoded frames keep the coded orientation on every path, and the
+            // compositor turns them by the media's rotation; a proxy ffmpeg had
+            // turned upright would be turned twice.
+            cmd.arg("-noautorotate");
+            cmd.arg("-i")
+                .arg(&input)
+                .args(["-map", "0:v:0"])
+                .args(crate::ffmpeg::PROBED_AUDIO_MAP)
+                .args([
+                    "-vf",
+                    &scale_filter,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-crf",
+                    "30",
+                    "-profile:v",
+                    "high",
+                    "-level:v",
+                    "4.2",
+                    "-g",
+                    &gop,
+                    "-keyint_min",
+                    &gop,
+                    "-bf",
+                    "0",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "96k",
+                    "-movflags",
+                    "+faststart+write_colr",
+                    "-f",
+                    "mp4",
+                ]);
+            // Source color tags → VUI AND (with +write_colr) the mp4 colr atom;
+            // see `proxy::source_color_args`.
+            cmd.args(&color_args);
+            cmd.args(["-threads", &crate::resources::task_threads().to_string()])
+                .arg(tmp)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+        })
+        .await
+        .context("quick proxy transcode")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

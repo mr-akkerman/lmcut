@@ -6,12 +6,13 @@
 // crowding the ffmpeg module with a webcodecs concern.
 
 /// Sticky per-media "WebCodecs cannot decode this original this session"
-/// marker. Set ONLY on a DEFINITIVE codec/config-unsupported verdict from the
+/// marker. Set on a DEFINITIVE codec/config-unsupported verdict from the
 /// import-time decodability sweep (`classifyWebcodecsDecodability` →
 /// "unsupported": no WebCodecs codec mapping for the track, or
-/// `isConfigSupported` declines BOTH the hardware and software config) — NEVER
-/// on a transient stall/deadline, so a genuinely decodable source is never
-/// wrongly condemned. Consumed by `PixiPreview.resolveSource`, which owns what
+/// `isConfigSupported` declines BOTH the hardware and software config), and
+/// when an original's decoder dies past its software downgrade
+/// (`SourceHandle.onFatalError`) — NEVER on a transient stall/deadline, so a
+/// genuinely decodable source is never wrongly condemned. Consumed by `PixiPreview.resolveSource`, which owns what
 /// the mark means for source resolution. Mirrors ffmpegCapability's
 /// `markFfmpegUnusable`/`isFfmpegUnusable`.
 import { notifyDecodeCapabilityChange } from './capabilityChanges';

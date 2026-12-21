@@ -10,7 +10,7 @@ import { resolveDecode } from "../render/decodeRoute";
 import type { ProbeState, ProxyJobState } from "../render/exportReadiness";
 
 export type OptimizeStatus =
-  | "ready" // export proxy already on disk
+  | "ready" // a proxy to play from (or the export master) is on disk
   | "direct" // exports without a proxy (H.264 bypass); not shown
   | "checking" // probe in flight, or routing not yet decided
   | "bridged" // decodable here → previewable NOW; a proxy builds in the background
@@ -28,21 +28,23 @@ export interface OptimizeDeps {
 
 export function importOptimizeStatus(m: MediaSummary, deps: OptimizeDeps): OptimizeStatus {
   if (m.kind !== "Video") return "direct";
-  const { route, exportPath } = resolveDecode(m);
+  const { route, exportPath, previewPath } = resolveDecode(m);
   // Bypass: the H.264 original decodes everywhere — nothing to optimize.
   if (route === "bypass") return "direct";
-  // Full export master on disk: optimization is complete. `native-sw` resolves
-  // identically to `proxied` (see resolveDecode) and must settle the same way —
-  // omitting it strands ProRes/10-bit sources on the terminal `checking` fall-
-  // through below, where no later branch can ever release them.
-  if ((route === "proxied" || route === "native-sw") && exportPath) return "ready";
+  // A proxy to play from, or the export master, on disk: optimization is
+  // complete, since import builds no master (ADR 0011) and an export asks for
+  // one. `native-sw` resolves identically to `proxied` (see resolveDecode) and
+  // must settle the same way — omitting it strands ProRes/10-bit sources on the
+  // terminal `checking` fall-through below, where no later branch can ever
+  // release them.
+  if ((route === "proxied" || route === "native-sw") && (exportPath || previewPath)) return "ready";
   // DirectExport whose preview (quick) proxy has landed: optimization is
   // complete (export reads the original, preview reads the quick proxy), so
   // settle to silent — otherwise a decodable DirectExport source would be
   // terminally "bridged" and keep the import dialog open forever. The FULL
   // export master (Proxied) still waits for `exportPath` (handled above), so it
   // correctly stays "bridged" until its master lands.
-  if (route === "direct-export" && resolveDecode(m).previewPath) return "direct";
+  if (route === "direct-export" && previewPath) return "direct";
   const decodable = deps.memo.get(m.id) === "ok";
   const ps = deps.proxyStateOf(m.id);
   if (ps === "failed") return "failed";

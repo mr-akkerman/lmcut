@@ -38,8 +38,10 @@ describe("importOptimizeStatus (frozen behavior, route-driven)", () => {
   // native-sw must settle like proxied — see importOptimize.ts.
   it("native-sw + full ready ⇒ ready (not a terminal checking)", () =>
     expect(importOptimizeStatus(V({ route: "native-sw", quick_proxy: "q", full_proxy: "f", format_version: 7 }), depsT())).toBe("ready"));
-  it("native-sw without its master keeps reporting work in flight", () =>
-    expect(importOptimizeStatus(V({ route: "native-sw", quick_proxy: "q", full_proxy: null, format_version: 7 }), depsT({ ps: "pending" }))).toBe("transcoding"));
+  it("native-sw with its quick proxy and no master is ready: the export asks for the master", () =>
+    expect(importOptimizeStatus(V({ route: "native-sw", quick_proxy: "q", full_proxy: null, format_version: 7 }), depsT({ ps: "pending" }))).toBe("ready"));
+  it("native-sw with nothing on disk yet keeps reporting work in flight", () =>
+    expect(importOptimizeStatus(V({ route: "native-sw", quick_proxy: null, full_proxy: null, format_version: 0 }), depsT({ ps: "pending" }))).toBe("transcoding"));
   it("bypass ⇒ direct", () =>
     expect(importOptimizeStatus(V({ route: "bypass" }), depsT())).toBe("direct"));
   it("direct-export + quick ready ⇒ direct", () =>
@@ -53,13 +55,13 @@ describe("importOptimizeStatus (frozen behavior, route-driven)", () => {
 
   it("keeps a decodable DirectExport source checking while its probe is in flight (memo pending)", () =>
     expect(importOptimizeStatus(V({ route: "direct-export", quick_proxy: null }), depsT({ memo: new Map([["m1", "pending"]]) }))).toBe("checking"));
-  it("keeps a decodable full-proxy (10-bit) source bridged when only the quick proxy has landed", () =>
-    // QuickThenFull: the quick proxy lands first, but the full master is the real
-    // terminal. The DirectExport early-settle must NOT fire — stays bridged.
+  it("settles a full-proxy (10-bit) source once its quick proxy has landed", () =>
+    // Import builds no master (ADR 0011): the quick proxy is the import's
+    // terminal, and an export asks for the master.
     expect(importOptimizeStatus(
       V({ route: "proxied", quick_proxy: "q", full_proxy: null, format_version: 0 }, { pix_fmt: "yuv420p10le" }),
       depsT({ memo: new Map([["m1", "ok"]]), ps: "pending" }),
-    )).toBe("bridged"));
+    )).toBe("ready"));
   it("checking in the pre-decision window (proxied, nothing ready, no memo/proxyState)", () =>
     expect(importOptimizeStatus(V({ route: "proxied", quick_proxy: null, full_proxy: null, format_version: 0 }), depsT())).toBe("checking"));
   it("direct for non-video media", () =>

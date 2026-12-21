@@ -81,7 +81,7 @@ import { readPooledLut } from './luts/lutFile.js'
 import { compiledProjectFilter } from './filters/compileFilter.js'
 import { stageGeneratedFile } from './luts/createLut.js'
 import { collectMetrics } from './metrics.js'
-import { isAllowed } from './fsGuard.js'
+import { assertLocalMediaFile, isAllowed } from './fsGuard.js'
 import { applyDerivativesEvent, applyWorkspacePathsEvent } from './state/jobs-writeback.js'
 import { ComputeCancelledError, ComputeJobs } from './compute/jobs.js'
 import { COMPUTE_CANCELLED_FIELD, COMPUTE_JOB_CANCEL_CHANNEL, COMPUTE_JOBS_SNAPSHOT_CHANNEL, COMPUTE_REQUEST_ID_ARG } from '../shared/compute-jobs.js'
@@ -2289,7 +2289,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('previewSw:open', (e, a: { streamId: string; path: string; lane?: string | null; device?: string | null; scaleDiv?: number | null; cadenceDiv?: number | null; outFormat?: string | null }) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win) throw new Error('previewSw:open — no window for sender')
-    return openPreviewSw(ndBackend(), win, a.streamId, a.path, a.lane ?? null, a.device ?? null, a.scaleDiv ?? null, a.cadenceDiv ?? null, a.outFormat ?? null)
+    return openPreviewSw(ndBackend(), win, a.streamId, assertLocalMediaFile(a.path), a.lane ?? null, a.device ?? null, a.scaleDiv ?? null, a.cadenceDiv ?? null, a.outFormat ?? null)
   })
   ipcMain.on('previewSw:requestFrameAt', (_e, a: { streamId: string; targetUs: number; requestId?: number }) => {
     // napi can throw Err (e.g. an unknown/already-closed streamId from a renderer
@@ -2315,7 +2315,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('exportSw:open', (e, a: { finalizationToken?: string; sessionId: string; path: string; outFormat: 'NV12' | 'I420P10'; creditWindow: number }) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win) throw new Error('exportSw:open — no window for sender')
-    return openExportSw(ndBackend(), win, a.sessionId, a.path, a.outFormat, a.creditWindow, resolveExportFinalization(e.sender.id, a.finalizationToken))
+    return openExportSw(ndBackend(), win, a.sessionId, assertLocalMediaFile(a.path), a.outFormat, a.creditWindow, resolveExportFinalization(e.sender.id, a.finalizationToken))
   })
   ipcMain.on('exportSw:decodeRange', (_e, a: { sessionId: string; aUs: number; bUs: number }) => {
     // Fire-and-forget .on: napi can throw Err (unknown/already-closed sessionId

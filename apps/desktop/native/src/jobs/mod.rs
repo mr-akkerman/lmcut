@@ -154,8 +154,28 @@ async fn run_derivative(
             };
             (Some(permit), None)
         } else {
+            // What the editor shows goes before bulk work, and a quick proxy
+            // the hardware decodes claims the few threads it uses, so several
+            // run side by side instead of one at a time.
+            let claim = match kind {
+                JobKind::QuickProxy => crate::resources::BackgroundClaim {
+                    threads: hwaccel::quick_proxy_hardware_threads(cache, media).await?,
+                    priority: crate::resources::Priority::Preview,
+                },
+                // Ten single-frame seeks at 320 px: a frame's decode gains
+                // little from more threads than two.
+                JobKind::Thumbnails => crate::resources::BackgroundClaim {
+                    threads: Some(2),
+                    priority: crate::resources::Priority::Preview,
+                },
+                JobKind::Proxy => crate::resources::BackgroundClaim {
+                    threads: None,
+                    priority: crate::resources::Priority::Bulk,
+                },
+                _ => crate::resources::BackgroundClaim::default(),
+            };
             let permit = tokio::select! {
-                permit = ffmpeg_sem().acquire() => permit?,
+                permit = ffmpeg_sem().acquire_for(claim) => permit?,
                 _ = cache.cancelled() => anyhow::bail!("workspace cancelled"),
             };
             (None, Some(permit))
@@ -238,12 +258,57 @@ fn discard_artifact(path: &std::path::Path) {
     }
 }
 
+/// Whether `media`'s route is still to be decided. A derivative settles it
+/// only when the route names it and the cache layout holds it there: a path
+/// the project names alone proves nothing, and a derivative cached for an
+/// identical file does not decide this import's route.
+fn route_needs_decision(cache: &CacheLayout, media: &MediaItem) -> bool {
+    let (quick, full) = match &media.decode_route {
+        DecodeRoute::Proxied {
+            quick_proxy,
+            full_proxy,
+            ..
+        }
+        | DecodeRoute::NativeSw {
+            quick_proxy,
+            full_proxy,
+            ..
+        } => (quick_proxy.as_deref(), full_proxy.as_deref()),
+        _ => (None, None),
+    };
+    proxy_decision::route_needs_decision(&media.decode_route, || {
+        let named = |kind, path: Option<&std::path::Path>| {
+            // Only a file named for this hash is worth validating.
+            let Some(p) = path.filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(media.file_hash_blake3.as_str()))
+            }) else {
+                return false;
+            };
+            cached_derivative(cache, media, kind).is_some_and(|cached| {
+                // The same file reached by another spelling (a linked
+                // workspace, a drive letter's case) still names it.
+                cached == p
+                    || matches!(
+                        (std::fs::canonicalize(&cached), std::fs::canonicalize(p)),
+                        (Ok(a), Ok(b)) if a == b
+                    )
+            })
+        };
+        named(JobKind::QuickProxy, quick) || named(JobKind::Proxy, full)
+    })
+}
+
 fn cached_derivative(
     cache: &CacheLayout,
     media: &MediaItem,
     kind: JobKind,
 ) -> Option<std::path::PathBuf> {
     let hash = &media.file_hash_blake3;
+    if !crate::cache::is_content_hash(hash) {
+        return None;
+    }
     match kind {
         JobKind::Conform => conform::cached_path(cache, media),
         JobKind::Thumbnails => {
@@ -396,10 +461,11 @@ fn emit_job_error_named(
     });
 }
 
-/// Enqueue ONLY the full export proxy for a media item (no quick proxy, no
-/// decision). Used by the export decode-failure recovery (`ensure_full_proxy`
-/// command) when a DirectExport original turns out to be undecodable on this
-/// machine. Returns immediately; the job runs on tokio::spawn.
+/// Enqueue ONLY the full export master for a media item (no quick proxy, no
+/// decision). The `ensure_full_proxy` command is its one caller: an export that
+/// reads a source through its master asks for it, since import builds none
+/// (ADR 0011), and so does the recovery for a DirectExport original this
+/// machine cannot decode. Returns immediately; the job runs on tokio::spawn.
 pub fn enqueue_full_proxy(
     events: Arc<dyn EventSink>,
     log_slot: LogBusSlot,
@@ -410,8 +476,7 @@ pub fn enqueue_full_proxy(
 }
 
 /// On-demand quick-proxy build (per-clip "Generate proxy" / global Prefer
-/// Proxies gap-fill). `then_full: false` — this never chains a full proxy.
-/// `source_gop_secs: None` forces a transcode (safe scrub-proxy path); the
+/// Proxies gap-fill). `source_gop_secs: None` forces a transcode (safe scrub-proxy path); the
 /// import fan-out probes the gap for its own build, on-demand keeps it simple.
 #[cfg(feature = "jobs")]
 pub fn enqueue_quick_proxy(
@@ -421,7 +486,7 @@ pub fn enqueue_quick_proxy(
     media: MediaItem,
     source_gop_secs: Option<f64>,
 ) {
-    spawn_quick_proxy(events, log_slot, cache, media, false, source_gop_secs);
+    spawn_quick_proxy(events, log_slot, cache, media, source_gop_secs);
 }
 
 /// Look at a freshly imported `MediaItem` and fan out the appropriate
@@ -432,7 +497,9 @@ pub fn enqueue_for_media(
     cache: CacheLayout,
     media: MediaItem,
 ) {
-    if media.file_hash_blake3.starts_with("pending-") {
+    // A hash still pending has nothing to derive yet; one that is no content
+    // hash (an untrusted project's) would name paths outside the cache.
+    if !crate::cache::is_content_hash(&media.file_hash_blake3) {
         return;
     }
     let cache = cache.snapshot();
@@ -444,19 +511,13 @@ pub fn enqueue_for_media(
     if media.metadata.audio.is_some() {
         planned.extend(["conform", "waveform"]);
     }
-    let decision_pending = matches!(media.kind, MediaKind::Video)
-        && proxy_decision::route_needs_decision(&media.decode_route);
+    let decision_pending =
+        matches!(media.kind, MediaKind::Video) && route_needs_decision(&cache, &media);
     if matches!(media.kind, MediaKind::Video)
         && !decision_pending
         && !matches!(media.decode_route, DecodeRoute::Bypass)
     {
         planned.push("quick_proxy");
-        if matches!(
-            media.decode_route,
-            DecodeRoute::Proxied { .. } | DecodeRoute::NativeSw { .. }
-        ) {
-            planned.push("proxy");
-        }
     }
     diagnostics::plan(&events, media.id, &planned, decision_pending);
     spawn_decorations(
@@ -468,33 +529,20 @@ pub fn enqueue_for_media(
     if matches!(media.kind, MediaKind::Video) {
         // Hydrate a preview artifact before a cold master or GOP probe can
         // encounter playback/pressure admission. Route selection is separate.
-        if proxy_decision::route_needs_decision(&media.decode_route)
-            && cached_derivative(&cache, &media, JobKind::QuickProxy).is_some()
-        {
+        if decision_pending && cached_derivative(&cache, &media, JobKind::QuickProxy).is_some() {
             spawn_quick_proxy(
                 events.clone(),
                 log_slot.clone(),
                 cache.clone(),
                 media.clone(),
-                false,
                 None,
             );
         }
-        if proxy_decision::route_needs_decision(&media.decode_route) {
+        if decision_pending {
             spawn_proxy_decision(events, log_slot, cache, media);
         } else if !matches!(media.decode_route, DecodeRoute::Bypass) {
-            if matches!(
-                media.decode_route,
-                DecodeRoute::Proxied { .. } | DecodeRoute::NativeSw { .. }
-            ) {
-                spawn_proxy(
-                    events.clone(),
-                    log_slot.clone(),
-                    cache.clone(),
-                    media.clone(),
-                );
-            }
-            spawn_quick_proxy(events, log_slot, cache, media, false, None);
+            // The master is not rebuilt here: an export asks for it.
+            spawn_quick_proxy(events, log_slot, cache, media, None);
         }
     }
 }
@@ -726,7 +774,7 @@ fn spawn_proxy_decision(
                 // full build. `None` GOP forces the safe transcode path,
                 // matching the on-demand build.
                 diagnostics::plan(&events, media_id, &["quick_proxy"], false);
-                spawn_quick_proxy(events, log_slot, cache, media, false, None);
+                spawn_quick_proxy(events, log_slot, cache, media, None);
                 return;
             }
         }
@@ -767,7 +815,7 @@ fn spawn_proxy_decision(
         let planned: &[&str] = match proxy_decision::job_for(route) {
             proxy_decision::ProxyJob::None => &[],
             proxy_decision::ProxyJob::QuickOnly => &["quick_proxy"],
-            proxy_decision::ProxyJob::QuickThenFull => &["quick_proxy", "proxy"],
+            proxy_decision::ProxyJob::QuickMasterOnDemand => &["quick_proxy"],
         };
         diagnostics::plan(&events, media_id, planned, false);
         // Commit the authoritative initial route FIRST, then spawn the jobs the
@@ -823,10 +871,11 @@ fn spawn_proxy_decision(
                 // Thumbnails + waveform off the original; preview proxy in the
                 // background WITHOUT chaining a full proxy.
 
-                spawn_quick_proxy(events, log_slot, cache, media, false, source_gop_secs);
+                spawn_quick_proxy(events, log_slot, cache, media, source_gop_secs);
             }
-            proxy_decision::ProxyJob::QuickThenFull => {
-                spawn_quick_proxy(events, log_slot, cache, media, true, source_gop_secs);
+            // The export master waits until an export asks for it (ADR 0011).
+            proxy_decision::ProxyJob::QuickMasterOnDemand => {
+                spawn_quick_proxy(events, log_slot, cache, media, source_gop_secs);
             }
         }
     });
@@ -906,7 +955,6 @@ fn spawn_quick_proxy(
     log_slot: LogBusSlot,
     cache: CacheLayout,
     media: MediaItem,
-    then_full: bool,
     source_gop_secs: Option<f64>,
 ) {
     let cache = cache.snapshot();
@@ -968,12 +1016,6 @@ fn spawn_quick_proxy(
                     format!("{e:#}"),
                 );
             }
-        }
-
-        if then_full {
-            // Full proxy chains after the quick proxy. The media's hash is real
-            // (baked at enqueue — hash-first import), so no re-read is needed.
-            spawn_proxy(events, log_slot, cache, media);
         }
     });
 }
@@ -1472,12 +1514,42 @@ mod tests {
             "waveform_path": null,
             "conform_path": null,
             "thumbnails_dir": null,
-            "file_hash_blake3": "h",
+            "file_hash_blake3": "0f".repeat(32),
             "file_size": 0,
             "file_mtime": 0,
             "imported_at": chrono::Utc::now(),
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_route_is_decided_only_by_the_cached_derivative_it_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = CacheLayout::new(dir.path().to_path_buf());
+        cache.ensure_dirs().unwrap();
+        let mut media = media_named(None, "/nonexistent/source.mp4");
+        let quick = cache.quick_proxy(&media.file_hash_blake3);
+        std::fs::write(&quick, include_bytes!("../../../fixtures/media/tiny.mp4")).unwrap();
+        let route = |quick_proxy: Option<std::path::PathBuf>| DecodeRoute::Proxied {
+            quick_proxy,
+            full_proxy: None,
+            format_version: 0,
+        };
+        // Fresh import of a file whose quick proxy is cached: still undecided.
+        media.decode_route = route(None);
+        assert!(route_needs_decision(&cache, &media));
+        // A project naming some other valid file proves nothing.
+        let elsewhere = dir.path().join("elsewhere.mp4");
+        std::fs::copy(&quick, &elsewhere).unwrap();
+        media.decode_route = route(Some(elsewhere));
+        assert!(route_needs_decision(&cache, &media));
+        // Nor does a hash that is no content hash, whatever it joins to.
+        let mut forged = media.clone();
+        forged.file_hash_blake3 = "../elsewhere".into();
+        forged.decode_route = route(Some(quick.clone()));
+        assert!(route_needs_decision(&cache, &forged));
+        media.decode_route = route(Some(quick));
+        assert!(!route_needs_decision(&cache, &media));
     }
 
     #[tokio::test]
@@ -1545,7 +1617,8 @@ mod tests {
         let cache = CacheLayout::new(dir.path().to_path_buf());
         cache.ensure_dirs().unwrap();
         let sink = Arc::new(VecEventSink::new());
-        for hash in ["cached-audio-a", "cached-audio-b"] {
+        for hash in ["a".repeat(64), "b".repeat(64)] {
+            let hash = hash.as_str();
             let mut media = media_named(None, "/nonexistent/source.wav");
             media.kind = MediaKind::Audio;
             media.file_hash_blake3 = hash.into();

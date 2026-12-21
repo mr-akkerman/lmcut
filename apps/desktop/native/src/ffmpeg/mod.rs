@@ -46,6 +46,12 @@ pub(crate) fn command(bound: Bound) -> FfmpegCommand {
     command_with_threads(crate::resources::task_threads(), bound)
 }
 
+/// The usual builder for a command `permit` admits: its threads follow the
+/// permit's own claim, whatever other tasks hold.
+pub(crate) fn command_for(permit: &crate::resources::Permit, bound: Bound) -> FfmpegCommand {
+    command_with_threads(permit.command_threads(), bound)
+}
+
 /// Use the CPU claim of a narrower admission lane rather than the default
 /// multi-thread transcode allocation. Output encoders still need their own cap.
 pub(crate) fn command_with_threads(threads: u32, bound: Bound) -> FfmpegCommand {

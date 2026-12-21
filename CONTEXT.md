@@ -72,7 +72,8 @@ A small short-GOP scrub copy of a source; a preview source only.
 _Avoid_: preview proxy, proxy (unqualified)
 
 **Export master**:
-A source-resolution copy WebCodecs can decode; an export source only.
+A source-resolution copy WebCodecs can decode; an export source only, built
+when an export first needs it.
 _Avoid_: full proxy, proxy (unqualified)
 
 **Decode engine**:
@@ -94,7 +95,8 @@ _Avoid_: webcodecs lane, browser decoder
 
 **Automatic**:
 The default setting (`auto`): Standard when its component is loaded and has
-not failed for the source, else Lite. A resolution rule, not an engine.
+not failed for the source, else Lite; on macOS Lite first for what WebCodecs
+decodes. A resolution rule, not an engine.
 _Avoid_: auto engine
 
 **Unsupported**:

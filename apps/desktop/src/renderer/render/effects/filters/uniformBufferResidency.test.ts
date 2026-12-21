@@ -14,6 +14,7 @@ import { HighlightsFilter } from "./HighlightsFilter";
 import { LutFilter } from "./LutFilter";
 import { SharpenFilter } from "./SharpenFilter";
 import { ShaderOpFilter } from "./shaderOps/ShaderOpFilter";
+import { FusedPointFilter } from "./shaderOps/FusedPointFilter";
 import { BloomFilter } from "./BloomFilter";
 
 const FILTERS: Array<{ name: string; make: () => Filter; resource: string; group?: (f: Filter) => UniformGroup }> = [
@@ -23,6 +24,7 @@ const FILTERS: Array<{ name: string; make: () => Filter; resource: string; group
   { name: "LutFilter", make: () => new LutFilter(), resource: "lutUniforms" },
   { name: "SharpenFilter", make: () => new SharpenFilter(), resource: "sharpenUniforms" },
   { name: "ShaderOpFilter", make: () => new ShaderOpFilter("curves", {}), resource: "shaderOpUniforms" },
+  { name: "FusedPointFilter", make: () => new FusedPointFilter([new ShaderOpFilter("exposure", {}), new ShaderOpFilter("curves", {})]), resource: "shaderOpUniforms" },
   // A multi-pass filter: its groups live on its passes. At strength 0 only the
   // composite runs, so its group is the one a first frame materialises.
   {
@@ -42,6 +44,8 @@ function applyWithMaterializedUniformBuffer(f: Filter, resource: string): Buffer
   let buffer: Buffer | null = null;
   const filterManager = {
     calculateSpriteMatrix: (m: Matrix) => m,
+    // A filter on shared programs records the renderer drawing them.
+    renderer: {},
     applyFilter: () => {
       buffer = new Buffer({
         data: new Float32Array(12),

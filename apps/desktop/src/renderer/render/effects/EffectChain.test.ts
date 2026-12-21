@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AlphaFilter, BlurFilter } from "pixi.js";
+import { AlphaFilter, BlurFilter, ColorMatrixFilter } from "pixi.js";
+import { FUSED_MEMBER_LIMIT, FusedPointFilter } from "./filters/shaderOps/FusedPointFilter";
+import { heldFilterPrograms } from "./filters/customPrograms";
 import type { EffectView } from "../../ipc";
 import { EffectChain } from "./EffectChain";
 import { HEAVY_EFFECTS_PER_LAYER } from "../../../shared/effects/params";
@@ -127,5 +129,95 @@ describe("EffectChain × effectOverrides", () => {
     const filters = chain.sync([chromaView("E1")], 0);
     expect(uKey(filters[0]!)[0]).toBe(0);
     chain.dispose();
+  });
+
+  describe("fusing per-pixel effects", () => {
+    const view = (id: string, kind: string, params: Record<string, number> = {}): EffectView => ({
+      id, kind, enabled: true,
+      params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, { mode: "Static", value: v }])),
+    } as EffectView);
+    const look = () => [view("e", "exposure", { stops: 0.5 }), view("c", "contrast", { amount: 20 }), view("s", "saturation", { amount: -10 })];
+
+    it("draws a run of adjacent per-pixel effects as one pass, and keeps it while the run stays", () => {
+      const chain = new EffectChain();
+      const [pass] = chain.sync(look(), 0);
+      expect(pass).toBeInstanceOf(FusedPointFilter);
+      expect((pass as FusedPointFilter).members).toEqual(["exposure", "color_matrix", "color_matrix"]);
+      expect(chain.sync(look(), 0)).toEqual([pass]);
+      chain.dispose();
+    });
+
+    it("breaks the run at an effect that reads its neighbours", () => {
+      const chain = new EffectChain();
+      const filters = chain.sync([...look().slice(0, 2), blur("b", 4), look()[2]!], 0);
+      expect(filters.map((f) => f.constructor)).toEqual([FusedPointFilter, BlurFilter, ColorMatrixFilter]);
+      chain.dispose();
+    });
+
+    it("copies each member's params into the pass when it draws", () => {
+      const chain = new EffectChain();
+      const [pass] = chain.sync(look(), 0) as [FusedPointFilter];
+      chain.sync([view("e", "exposure", { stops: 1.5 }), ...look().slice(1)], 0);
+      pass.syncMembers();
+      const u = (pass.resources as { shaderOpUniforms: { uniforms: Record<string, number> } }).shaderOpUniforms.uniforms;
+      expect(u.u_0_stops).toBe(1.5);
+      expect(u.u_1_m0).toBeCloseTo(1.2, 9);
+      chain.dispose();
+    });
+
+    it("splits a run longer than one pass may hold", () => {
+      const chain = new EffectChain();
+      const views = Array.from({ length: FUSED_MEMBER_LIMIT + 3 }, (_, i) => view(`x${i}`, "exposure", { stops: 0.1 }));
+      const filters = chain.sync(views, 0) as FusedPointFilter[];
+      expect(filters.map((f) => f.members.length)).toEqual([FUSED_MEMBER_LIMIT, 3]);
+      chain.dispose();
+    });
+
+    it("keys a run by position, so a project's duplicate effect ids do not share a pass", () => {
+      const chain = new EffectChain();
+      const views = [view("d", "exposure", { stops: 1 }), view("d", "contrast", { amount: 10 }), blur("b", 2),
+        view("d", "contrast", { amount: 10 }), view("d", "exposure", { stops: 1 })];
+      const filters = chain.sync(views, 0);
+      expect((filters[0] as FusedPointFilter).members).toEqual(["exposure", "color_matrix"]);
+      expect((filters[2] as FusedPointFilter).members).toEqual(["color_matrix", "exposure"]);
+      chain.dispose();
+    });
+
+    it("skips a colour matrix at the identity or gone non-finite", () => {
+      const chain = new EffectChain();
+      const [pass] = chain.sync([view("e", "exposure", { stops: 1 }), view("c", "contrast", { amount: 0 })], 0) as [FusedPointFilter];
+      pass.syncMembers();
+      const u = (pass.resources as { shaderOpUniforms: { uniforms: Record<string, number> } }).shaderOpUniforms.uniforms;
+      expect(u.u_1_identity).toBe(1);
+      const matrix = (chain.sync([view("e", "exposure", { stops: 1 }), view("c", "contrast", { amount: 0 })], 0)[0] as unknown as { sources: ColorMatrixFilter[] }).sources[1]!;
+      matrix.matrix = [Infinity, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+      pass.syncMembers();
+      expect(u.u_1_identity).toBe(1);
+      expect(u.u_1_m0).toBe(1);
+      chain.dispose();
+    });
+
+    it("frees a run's programs with the last pass drawing it", () => {
+      const before = heldFilterPrograms();
+      const chain = new EffectChain();
+      chain.sync(look(), 0);
+      expect(heldFilterPrograms()).toBe(before + 1);
+      chain.dispose();
+      expect(heldFilterPrograms()).toBe(before);
+    });
+
+    it("leaves out a frozen member and draws a captured input unfused", () => {
+      const chain = new EffectChain();
+      setEffectDisabled("c", true);
+      const frozen = chain.sync(look(), 0);
+      expect(frozen).toHaveLength(1);
+      expect((frozen[0] as FusedPointFilter).members).toEqual(["exposure", "color_matrix"]);
+      resetEffectOverrides();
+      const tap = new AlphaFilter();
+      const captured = chain.sync(look(), 0, { effectId: "c", tap });
+      expect(captured.some((f) => f instanceof FusedPointFilter)).toBe(false);
+      expect(captured).toHaveLength(4);
+      tap.destroy(); chain.dispose();
+    });
   });
 });

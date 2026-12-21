@@ -16,6 +16,7 @@ import { FfmpegSource } from "./FfmpegSource";
 import { pickInitialLane, resetFfmpegCapabilitySession } from "./ffmpegCapability";
 import { resetFfmpegLaneTrail } from "./ffmpegLaneTrail";
 import { RESOURCE_CAPACITY_EXCEEDED } from '../../../shared/resource-policy';
+import { HW_FILE_REFUSAL } from '../../../shared/ipc';
 import {
   HW_BUDGET_EXCEEDED,
   HW_BUDGET_RESERVATION_MISMATCH,
@@ -631,6 +632,21 @@ describe("FfmpegSource — HW open failure: capacity vs capability", () => {
   };
 
   beforeEach(() => resetFfmpegCapabilitySession());
+
+  it('remembers a probe refusal about one file so its reopen never probes again', async () => {
+    const input = { mediaId: 'm-pps', codec: 'h264', pixFmt: 'yuv420p', width: 3840, height: 2160, componentAvailable: true };
+    const reason = `${HW_FILE_REFUSAL}H.264 with 1 SPS and 6 PPS`;
+    const first = await pickInitialLane(input, async () => ({ ok: false, reason }), 'C:/x.mp4');
+    expect(first.lane).toBe('software');
+    expect(await nextOpenLane('m-pps')).toEqual({ lane: 'software', probed: false });
+    expect(await nextOpenLane('m-other')).toEqual({ lane: 'hardware', probed: true });
+  });
+
+  it('leaves a class-wide refusal to main\'s cache', async () => {
+    const input = { mediaId: 'm-class', codec: 'h264', pixFmt: 'yuv420p', width: 3840, height: 2160, componentAvailable: true };
+    await pickInitialLane(input, async () => ({ ok: false, reason: 'hardware decode unavailable' }), 'C:/x.mp4');
+    expect(await nextOpenLane('m-class')).toEqual({ lane: 'hardware', probed: true });
+  });
 
   it.each(['d3d11va', 'nvdec', 'vaapi', 'videotoolbox', 'software'] as const)(
     'recovers %s after global pressure without changing quality or poisoning capability', async lane => {

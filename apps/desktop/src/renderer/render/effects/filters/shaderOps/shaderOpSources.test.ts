@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { VISUAL_EFFECT_PARAMS } from "../../../../../shared/effects/params";
-import { SHADER_OPS, shaderOpFragGl, shaderOpIsIdentity, shaderOpUniformNames, shaderOpWgsl, toWgsl } from "./shaderOpSources";
+import {
+  COLOR_MATRIX_MEMBER, fusableMember, fusedFragGl, fusedUniformNames, fusedWgsl,
+  SHADER_OPS, shaderOpFragGl, shaderOpIsIdentity, shaderOpUniformNames, shaderOpWgsl, toWgsl,
+} from "./shaderOpSources";
 
 const KINDS = Object.keys(SHADER_OPS);
 
@@ -53,5 +56,27 @@ describe("shader-op sources", () => {
       // A bare integer next to an operator would be an int in GLSL ES.
       expect(body.replace(/u_\w+|w_\w+|vec[234]|\d+\.\d+/g, ""), kind).not.toMatch(/[-+*/(,]\s*\d+\s*[-+*/),;]/);
     }
+  });
+
+  it("fuse only the per-pixel kinds, and the colour matrix", () => {
+    expect(fusableMember(COLOR_MATRIX_MEMBER)).toBe(true);
+    for (const kind of KINDS) expect(fusableMember(kind), kind).toBe(SHADER_OPS[kind]!.mode !== "premultiplied");
+    expect(fusableMember("blur")).toBe(false);
+  });
+
+  it("give each member of a fused run its own uniforms, read only in its own block", () => {
+    const members = [...KINDS.filter(fusableMember), COLOR_MATRIX_MEMBER, "exposure"];
+    const names = fusedUniformNames(members);
+    expect(new Set(names).size).toBe(names.length);
+    const gl = fusedFragGl(members), wgsl = fusedWgsl(members);
+    for (const u of names) {
+      expect(gl, u).toContain(`uniform float ${u};`);
+      expect(wgsl, u).toContain(`  ${u}: f32,`);
+    }
+    // Every uniform a body reads carries its member's index.
+    expect(gl.replace(/uniform float u_\d+_\w+;/g, "")).not.toMatch(/\bu_(?!\d+_)\w+/);
+    expect(wgsl.replace(/^ {2}u_\d+_\w+: f32,$/gm, "")).not.toMatch(/(^|[^.])\bu_\w+/m);
+    // Each member is skipped at its identity.
+    members.forEach((_, i) => expect(gl).toContain(`if (u_${i}_identity < 0.5) {`));
   });
 });

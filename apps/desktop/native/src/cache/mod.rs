@@ -86,6 +86,9 @@ impl Clone for CacheLayout {
     }
 }
 
+/// Bytes of a child's stderr that `command_output` keeps; the rest is dropped.
+pub(crate) const STDERR_CAP: usize = 64 * 1024;
+
 impl CacheLayout {
     /// Construct a layout rooted at `root`. Use this for the OS app-cache
     /// fallback at boot. `set_workspace` re-points at a workspace folder
@@ -170,7 +173,7 @@ impl CacheLayout {
         self.check_active()?;
         let mut child = command.spawn()?;
         let output = drain_bounded(child.take_stdout(), 8 * 1024 * 1024);
-        let errors = drain_bounded(child.take_stderr(), 64 * 1024);
+        let errors = drain_bounded(child.take_stderr(), STDERR_CAP);
         let wait = async {
             tokio::select! {
                 status = child.wait() => match status {
@@ -309,14 +312,16 @@ impl CacheLayout {
             .join(format!("{hash}.full-p{FULL_PROXY_FORMAT_VERSION}.mp4"))
     }
 
-    /// Fast preview-first proxy for a hashed media file. The `q4` segment is
-    /// the recipe version — bump it whenever the quick-proxy ffmpeg args
-    /// change, so stale cached proxies are regenerated rather than reused.
+    /// Fast preview-first proxy for a hashed media file. The `q6` segment is
+    /// the recipe version — bump it whenever what the quick-proxy job writes
+    /// changes, so stale cached proxies are regenerated rather than reused
+    /// (q6: macOS proxies of H.264 that switches parameter sets had dropped
+    /// pictures, docs/platform-codecs.md §13).
     /// Current recipe: 720p cap, short scrub GOP (docs/preview.md §Proxies), source color
     /// tags asserted with the mp4 `colr` atom written so proxy decodes aren't
     /// misread as bt709/limited, and the coded orientation kept (no autorotate).
     pub fn quick_proxy(&self, hash: &str) -> PathBuf {
-        self.proxies_dir().join(format!("{hash}.quick-q5.mp4"))
+        self.proxies_dir().join(format!("{hash}.quick-q6.mp4"))
     }
 
     /// Per-media thumbnail directory; individual thumbnails sit inside as
@@ -539,8 +544,20 @@ async fn drain_bounded<R: tokio::io::AsyncRead + Unpin>(
 /// zero-byte file, which a worker would then skip and leave broken.
 /// Validate container framing without decoding or reading the media payload.
 /// A truncated mdat/moov must never be adopted as a completed derivative.
+/// Whether `hash` is a BLAKE3 content hash, the only thing a cache file name
+/// may be built from: a project file is untrusted, and its `file_hash_blake3`
+/// names paths under the cache.
+pub fn is_content_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 pub fn valid_mp4(path: &Path) -> bool {
     use std::io::{Read, Seek, SeekFrom};
+    // A derivative is a regular file the app wrote: a link out of the cache
+    // or a FIFO (whose open would block) is never one.
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
     let Ok(mut file) = fs::File::open(path) else {
         return false;
     };
@@ -837,7 +854,7 @@ mod tests {
         );
         assert_eq!(
             layout.quick_proxy("abc"),
-            tmp.path().join("proxies").join("abc.quick-q5.mp4"),
+            tmp.path().join("proxies").join("abc.quick-q6.mp4"),
         );
         assert_eq!(
             layout.thumbnail("abc", 5),

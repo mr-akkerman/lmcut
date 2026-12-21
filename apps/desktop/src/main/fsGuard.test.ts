@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { isInside, isAllowed } from './fsGuard'
+import { assertLocalMediaFile, isInside, isAllowed } from './fsGuard'
 
 // A host-valid absolute root (C:\app\data on Windows, /app/data on POSIX).
 const ROOT = path.resolve('/app/data')
@@ -79,5 +79,22 @@ describe('isAllowed', () => {
 
   it('rejects against an empty root list', () => {
     expect(isAllowed(path.join(TEMP, 'x'), [])).toBe(false)
+  })
+})
+
+describe('assertLocalMediaFile', () => {
+  const file = { isFile: () => true }
+  const dir = { isFile: () => false }
+  it('takes an absolute path to a regular file', () => {
+    const p = process.platform === 'win32' ? 'C:\\u\\clip.mov' : '/home/u/clip.mov'
+    expect(assertLocalMediaFile(p, () => file)).toBe(p)
+  })
+  it('refuses URLs, shares, relative paths, other file types and missing files', () => {
+    for (const p of ['http://example.test/a.mp4', 'concat:a|b', 'clip.mov', '\\\\host\\share\\a.mov', '//host/share/a.mov', '', 42]) {
+      expect(() => assertLocalMediaFile(p, () => file), String(p)).toThrow()
+    }
+    const abs = process.platform === 'win32' ? 'C:\\u\\fifo' : '/home/u/fifo'
+    expect(() => assertLocalMediaFile(abs, () => dir)).toThrow(/not a regular file/)
+    expect(() => assertLocalMediaFile(abs, () => { throw new Error('ENOENT') })).toThrow(/not found/)
   })
 })

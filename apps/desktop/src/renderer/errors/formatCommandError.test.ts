@@ -121,6 +121,26 @@ describe("formatCommandError — curated tier", () => {
     expect(out.message).not.toContain('minimum speed');
   });
 
+  it("LayerOverlap names a clip still being dropped by its media, on either side of the pair", () => {
+    seedStore();
+    const overlap = (a: string, b: string) => formatCommandError({
+      error: "ValidationFailed",
+      detail: { rule: "LayerOverlap", track: "t-1", a, a_start: 0, a_end: 2_000_000, b, b_start: 1_000_000, b_end: 3_000_000 },
+    }, { newLayer: "Dropped.mov" });
+    const expected = "Can't place “Dropped.mov” there — it would overlap “Interview A” on B-Roll.";
+    expect(overlap("l-a", "l-new").message).toBe(expected);
+    expect(overlap("l-new", "l-a").message).toBe(expected);
+  });
+
+  it("LayerOverlap never gives the dropped clip's name to a clip the mirror has not seen yet", () => {
+    seedStore();
+    const out = formatCommandError({
+      error: "ValidationFailed",
+      detail: { rule: "LayerOverlap", track: "t-1", a: "l-agent", a_start: 0, a_end: 2_000_000, b: "l-new", b_start: 1_000_000, b_end: 3_000_000 },
+    }, { newLayer: "Dropped.mov" });
+    expect(out.message).toBe("Can't place “Dropped.mov” there — it would overlap “#l-agent” on B-Roll.");
+  });
+
   it("LayerOverlap names both clips and the track", () => {
     seedStore();
     const out = formatCommandError({

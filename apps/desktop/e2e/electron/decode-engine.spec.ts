@@ -10,7 +10,10 @@ import { launchApp, newProject, importAndPlaceMedia, invokeCmd, tmpDir, waitForH
 // `{engine: "ffmpeg"|"webcodecs", source: "original"|"proxy", status, reason}`.
 // `auto` prefers ffmpeg (any codec) whenever the native component is loaded
 // and hasn't failed this session; only falls to webcodecs when the component
-// is absent. HW-vs-SW is now INTERNAL to the ffmpeg engine — `FfmpegSource`
+// is absent. On macOS `auto` puts WebCodecs first instead (ADR 0180): an
+// original the decodability sweep decoded plays on webcodecs, anything else on
+// ffmpeg — the macOS-only cell below pins that, and the Standard-lane cells pin
+// `ffmpeg` there. HW-vs-SW is now INTERNAL to the ffmpeg engine — `FfmpegSource`
 // picks its own lane (`currentLane(): "hardware"|"software"`) via
 // `pickInitialLane`'s GPU capability probe; it is never a tier/route the
 // resolver or these tests choose directly. `activeClipProbe().builtFromKey`
@@ -230,6 +233,9 @@ test.describe('decode-engine resolution (Electron)', () => {
   // cell SKIPS (it does not fail), matching the sibling HW specs
   // (preview-gpu-order, preview-hw-conformance). Self-clearing: keyed on the
   // runtime-resolved lane, not a platform string.
+  // On macOS `auto` would hand this WebCodecs-decodable clip to webcodecs, so
+  // the cell pins Standard there: the hardware lane is what it proves.
+  const standardFirst = process.platform === 'darwin' ? 'ffmpeg' : 'auto'
   test('auto + H.264: resolves ffmpeg on the original — hardware lane when the GPU probe passes', async () => {
     test.setTimeout(180_000)
     const { app, page } = await launchApp()
@@ -237,9 +243,9 @@ test.describe('decode-engine resolution (Electron)', () => {
       const projectParent = tmpDir('lmcut-e2e-decode-engine-proj-')
       await newProject(page, { parentFolder: projectParent, name: 'h264-auto', canvas: CANVAS })
       const after = (await invokeCmd(page, 'app_settings_set', {
-        patch: { decode_engine: 'auto', resource_policy: { processing: 'high' } },
+        patch: { decode_engine: standardFirst, resource_policy: { processing: 'high' } },
       })) as { decode_engine: string }
-      expect(after.decode_engine).toBe('auto')
+      expect(after.decode_engine).toBe(standardFirst)
 
       const { layerId, kind } = await importAndPlaceMedia(page, { mediaAbsPath: H264_FIXTURE })
       expect(kind).toBe('Video')
@@ -266,6 +272,27 @@ test.describe('decode-engine resolution (Electron)', () => {
       await hardwareGate(page, layerId, expectedLane, 'h264', evidence)
     } finally {
       await invokeCmd(page, 'app_settings_set', { patch: { decode_engine: 'auto' } }).catch(() => {})
+      await app.close()
+    }
+  })
+
+  // Cell 1b — auto + H.264 on macOS: WebCodecs comes first (ADR 0180). Once
+  // the import sweep has decoded the original, the clip plays on webcodecs —
+  // whether it first resolved there or was held on ffmpeg and swapped.
+  test('auto + H.264 on macOS: plays the original on webcodecs once the sweep has decoded it', async () => {
+    test.skip(process.platform !== 'darwin', 'WebCodecs comes first under auto on macOS only')
+    test.setTimeout(180_000)
+    const { app, page } = await launchApp()
+    try {
+      const projectParent = tmpDir('lmcut-e2e-decode-engine-proj-')
+      await newProject(page, { parentFolder: projectParent, name: 'h264-auto-mac', canvas: CANVAS })
+      await invokeCmd(page, 'app_settings_set', { patch: { decode_engine: 'auto' } })
+      const { layerId } = await importAndPlaceMedia(page, { mediaAbsPath: H264_FIXTURE })
+      await waitForPreviewBridge(page)
+      await seek(page, SEEK_US)
+      const probe = await waitForBuiltKey(page, layerId, 'webcodecs', 'webcodecs:original:')
+      expect(probe.builtFromKey!.startsWith('webcodecs:original:')).toBe(true)
+    } finally {
       await app.close()
     }
   })
@@ -473,11 +500,14 @@ test.describe('decode-engine resolution (Electron)', () => {
       expect(probe.builtFromKey!.startsWith('webcodecs:proxy:')).toBe(true)
       // Repeated source switches must acquire the requested engine, even when
       // the import-copy path change already completed an overlap swap.
+      // The original's engine is `auto`'s: webcodecs on macOS, where the
+      // sweep has long decoded it by now (ADR 0180), ffmpeg elsewhere.
+      const mac = process.platform === 'darwin'
       for (const prefer of [false, true, false, true]) {
         await page.evaluate(v => (window as any).__lmcutTest.setPreferProxies(v), prefer)
-        const next = await waitForBuiltKey(page, layerId, prefer ? 'webcodecs' : null,
-          prefer ? 'webcodecs:proxy:' : 'ffmpeg:original:')
-        if (!prefer) expect(['native-gpu', 'sw']).toContain(next.sourceKind)
+        const next = await waitForBuiltKey(page, layerId, prefer || mac ? 'webcodecs' : null,
+          prefer ? 'webcodecs:proxy:' : mac ? 'webcodecs:original:' : 'ffmpeg:original:')
+        if (!prefer && !mac) expect(['native-gpu', 'sw']).toContain(next.sourceKind)
       }
     } catch (error) {
       const state = await page.evaluate(ids => {

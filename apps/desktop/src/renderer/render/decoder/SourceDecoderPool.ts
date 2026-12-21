@@ -47,11 +47,12 @@ export class SourceMedia {
   private config: VideoDecoderConfig | null = null;
   private clock = DecodeClock.fromOrigin(0);
   /// Cached in-flight `ensureReady` promise so concurrent handles share
-  /// one open + getDecoderConfig. Cleared on dispose so a re-acquire
-  /// after dispose re-opens rather than re-awaiting a stale resolved
-  /// promise (whose `Input` is gone).
+  /// one open + getDecoderConfig. A disposed SourceMedia is never opened
+  /// again: the pool makes a new one.
   private readyP: Promise<VideoDecoderConfig> | null = null;
   private _disposed = false;
+  /// Aborted by `dispose`: closes an input still opening and its Range reads.
+  private readonly opening = new AbortController();
 
   get disposed(): boolean {
     return this._disposed;
@@ -95,14 +96,22 @@ export class SourceMedia {
   /// callers. `getDecoderConfig()` produces the WebCodecs `description`
   /// directly.
   async ensureReady(): Promise<VideoDecoderConfig> {
+    if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed`);
     if (this.config) return this.config;
     if (this.readyP) return this.readyP;
     this.readyP = (async () => {
-      const opened = await openMediaInput(this.proxyAssetUrl);
-      const config = await opened.videoTrack.getDecoderConfig();
-      if (!config) {
+      // Until the input is this media's, nothing else can close it: a dispose
+      // aborts it through the signal, and a failure closes it here.
+      const opened = await openMediaInput(this.proxyAssetUrl, this.opening.signal);
+      let config: VideoDecoderConfig | null;
+      try {
+        if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
+        config = await opened.videoTrack.getDecoderConfig();
+        if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
+        if (!config) throw new Error(`SourceMedia ${this.mediaId}: no decoder config`);
+      } catch (e) {
         opened.dispose();
-        throw new Error(`SourceMedia ${this.mediaId}: no decoder config`);
+        throw e;
       }
       this.opened = opened;
       // Always derive the PTS offset from the file we are actually decoding.
@@ -112,6 +121,7 @@ export class SourceMedia {
       // getKeyPacket seek past EOF, the first-packet fallback decodes at PTS≈0,
       // normalized timestamps go negative, and lookbehind evicts every frame.
       const firstPacket = await opened.packetSink.getFirstPacket();
+      if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
       this.clock = DecodeClock.fromFirstPacket(firstPacket, this.knownStartPtsUs ?? 0);
       // Untagged sources get a resolution-keyed default matrix so preview decode
       // matches the rest of the toolchain (see colorSpaceDefault) — and stays
@@ -135,6 +145,7 @@ export class SourceMedia {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.opening.abort();
     this.opened?.dispose(); // disposes the Input + aborts in-flight Range reads
     this.opened = null;
     this.config = null;
@@ -180,6 +191,9 @@ export class SourceHandle {
   /// 'prefer-software'`. Prevents repeated downgrade attempts when
   /// the software path also errors.
   private downgraded = false;
+  /// Terminal-failure subscriber (`onFatalError`), called at most once.
+  private fatalCb: ((reason: string) => void) | null = null;
+  private fatalReason: string | null = null;
   /// Diagnostic throughput counter: outputs in the current ~1s
   /// window. Logged + reset every 1000ms so we can read actual
   /// decoder fps from the console (vs reasoning about it from
@@ -236,6 +250,16 @@ export class SourceHandle {
       return;
     }
     this.onFirstFrameCb = cb;
+  }
+
+  /// A decoder error nothing here can recover from: the codec closed after the
+  /// one software downgrade, or after frames had already been emitted. The
+  /// Compositor wires it to `markWebcodecsUnusable`, so `auto` re-resolves the
+  /// original onto ffmpeg instead of holding a frozen clip. A failure that
+  /// came before the subscription is reported at once.
+  onFatalError(cb: (reason: string) => void): void {
+    this.fatalCb = cb;
+    if (this.fatalReason !== null) cb(this.fatalReason);
   }
 
   /// Build this handle's decoder + pump on top of the shared media's
@@ -392,6 +416,9 @@ export class SourceHandle {
           this.downgradeToSoftware();
         } else if (action.kind === "inactivity-rebuild") {
           this.rebuildAfterInactivity();
+        } else if (dec.state === "closed" && this.fatalReason === null) {
+          this.fatalReason = err.message;
+          this.fatalCb?.(err.message);
         }
       },
     });

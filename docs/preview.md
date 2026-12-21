@@ -111,7 +111,8 @@ device-loss recovery.
   appears in a resolver input or output.
 
 `resolveDecodeEngine` (`decoder/decodeEngine.ts`) is pure. Its inputs are the
-setting, whether the native-decode component is loaded, the proxy intent and
+setting, the engine `auto` tries first on this platform (`autoPrefers`), whether
+the native-decode component is loaded, the proxy intent and
 whether the proxy is ready, the session's WebCodecs-original verdict, and
 whether ffmpeg has failed terminally for this source. It writes nothing.
 `resolvePreviewSource` gathers these inputs for both playback and
@@ -128,7 +129,7 @@ key }`:
 
 | Setting | Label | Resolves to |
 |---|---|---|
-| `auto` (default) | Automatic | `ffmpeg` when the component is loaded and has not failed for this source, else `webcodecs` |
+| `auto` (default) | Automatic | macOS: `webcodecs` once the decodability sweep has decoded the original; `ffmpeg` while it is untested or if WebCodecs cannot decode it, when the component is loaded and has not failed for this source, else `webcodecs`. Elsewhere: `ffmpeg` when the component is loaded and has not failed for this source, else `webcodecs` |
 | `ffmpeg` | Standard | `ffmpeg`; `unsupported` if the component is missing or has failed for this source |
 | `webcodecs` | Lite | `webcodecs` |
 
@@ -142,8 +143,20 @@ WebCodecs, and HEVC 5 vs ≥5
 ([findings](notes/playback-perf-findings-2026-07.md#max-smooth-tracks)).
 [decode-bench](decode-bench.md) already gave ffmpeg the seek advantage. Picking
 an engine per interaction would cause a visible swap, because the engine is
-part of `key`. Reopening this needs a machine where Standard loses on both
-sustained playback and seek.
+part of `key`.
+
+**On macOS `auto` prefers Lite**
+([ADR 0180](adr/0180-automatic-decode-prefers-webcodecs-on-macos.md)). There
+the Standard hardware lane is VideoToolbox copy-back, and on camera-shaped 4K it
+lost both sustained playback (one 4K60 HEVC 10-bit clip against four or more)
+and seek
+([findings](notes/playback-perf-macos-2026-12-21.md)). An untested original is
+held on Standard until the sweep's verdict, so the engine swaps once per clip
+after a project opens. A probe whose verdict would move a clip to another engine
+runs during playback too. A WebCodecs decoder that fails at runtime past its
+software downgrade marks the media WebCodecs-unusable, and `auto` moves the
+original back to Standard. A swap that fails holds that target off for 2 s,
+doubling to 60 s.
 
 Export uses the same Automatic/Standard/Lite vocabulary through
 `resolveExportDecodeRouting`. The routing table is frozen at export start (see
@@ -165,7 +178,10 @@ Export uses the same Automatic/Standard/Lite vocabulary through
   and VP9 only. VideoToolbox adds ProRes and 10-bit, shipped as I420P10. The
   list encodes seek safety, which a one-frame probe cannot test (MPEG-2 on
   d3d11va decodes forward, then hangs on a backward seek). It narrows the
-  formats that get probed and never overrides a negative probe.
+  formats that get probed and never overrides a negative probe. VideoToolbox
+  refuses, in the probe and at session open, an H.264 file that switches
+  parameter sets, for that file only
+  ([platform-codecs §13](platform-codecs.md#13-ffmpegs-videotoolbox-drops-pictures-of-h264-that-switches-parameter-sets)).
 - **`GpuTransport` (d3d11va).** A pooled shared D3D11 texture reaches the
   compositor with no pixel bytes crossing IPC. The preload builds an
   `ImageBitmap` from the slot and forwards it over a MessagePort.
@@ -289,9 +305,10 @@ sampling, so a software fallback is never counted as hardware coverage (see
 
 WebCodecs over the shared `SourceMedia` (§ [Decode](#decode)). On `original`,
 it consults the session verdict. `ok` decodes the original, `untested` is
-`pending`, and `fail` is `unsupported`. A source is marked `fail` only on a
-definitive codec or config rejection from the import decodability sweep
-(`markWebcodecsUnusable`), never on a timeout.
+`pending`, and `fail` is `unsupported`. A source is marked `fail`
+(`markWebcodecsUnusable`) on a definitive codec or config rejection from the
+import decodability sweep, or when the original's decoder dies past its
+software downgrade; never on a timeout.
 
 ### Unsupported
 
@@ -354,7 +371,8 @@ missing quick proxy on demand. It does nothing for `Bypass`, which has no
 
 - **Quick proxy** (`quick_proxy_path`): the only proxy preview reads.
 - **Export master** (`proxy_path`): the full proxy, read only by export, for
-  sources that export does not decode natively. Preview never reads it, and the
+  sources that export does not decode natively; built when such an export
+  first asks for it, never at import. Preview never reads it, and the
   preview toggles do not affect export. See
   [ADR 0011](adr/0011-export-master-vs-preview-proxy.md).
 

@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 
 // Pure path-containment logic for the fs:* IPC guard (see src/main/index.ts).
@@ -25,4 +26,20 @@ export function isInside(parent: string, child: string): boolean {
 /** True if `child` resolves within ANY of `roots`. */
 export function isAllowed(child: string, roots: readonly string[]): boolean {
   return roots.some((root) => isInside(root, child))
+}
+
+/**
+ * Throws unless `p` names a regular file on a local path: what a native
+ * decoder may open. A project file is untrusted, and libavformat opens
+ * whatever it is handed — a URL, a Windows UNC share, a FIFO or a device —
+ * on the main thread, so a media path from a project is checked here first.
+ */
+export function assertLocalMediaFile(p: unknown, stat: (p: string) => { isFile(): boolean } = fs.statSync): string {
+  if (typeof p !== 'string' || !p || p.includes('\0')) throw new Error('media path must be a non-empty string')
+  if (/^[\\/]{2}/.test(p)) throw new Error(`media path is a network share: ${p}`)
+  if (!path.isAbsolute(p)) throw new Error(`media path must be absolute: ${p}`)
+  let file: boolean
+  try { file = stat(p).isFile() } catch { throw new Error(`media file not found: ${p}`) }
+  if (!file) throw new Error(`media path is not a regular file: ${p}`)
+  return p
 }

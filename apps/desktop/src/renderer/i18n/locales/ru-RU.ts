@@ -1037,7 +1037,7 @@ const ruRU: RussianResources<Resources> = {
     proxy_pending_hint: "Готовится превью…",
     optimizing: "Оптимизация в фоне",
     optimizing_hint:
-      "Можно монтировать уже сейчас · оптимизированные медиа создаются в фоне; экспорт дождётся их автоматически.",
+      "Можно монтировать уже сейчас · прокси для превью создаётся в фоне.",
     card_ready_hint: "Перетащите на дорожку, чтобы добавить · правый клик — действия с медиа",
     drop_to_import: "Отпустите файлы для импорта",
     proxy_mode_auto: "Авто",
@@ -1786,7 +1786,7 @@ const ruRU: RussianResources<Resources> = {
       "Подготовка оптимизированных медиа для {{labels}} — экспорт начнётся автоматически.",
     preparing_cancel: "Отмена",
     failed_prepare:
-      "Не удалось подготовить {{labels}} к экспорту: файл может быть повреждён или не поддерживаться. Импортируйте его заново и повторите.",
+      "Не удалось подготовить {{labels}} к экспорту: файл может быть повреждён или не поддерживаться. Повторите экспорт.",
     failed_audio_fx:
       "аудиоэффект «{{effect}}» на «{{layer}}»: {{message}}",
     failed_audio_fx_chain: "аудиоэффекты на «{{layer}}»: {{message}}",
@@ -2295,7 +2295,7 @@ const ruRU: RussianResources<Resources> = {
     decode_engine_ffmpeg_desc: "Декодирует любые форматы, точные цвета",
     decode_engine_webcodecs: "Облегчённый",
     decode_engine_webcodecs_tag: "webcodecs",
-    decode_engine_webcodecs_desc: "Легче; меньше форматов, возможен сдвиг цвета",
+    decode_engine_webcodecs_desc: "Легче; меньше форматов, мягче цветовые границы",
     decode_engine_unavailable: "Стандартный движок недоступен: {{reason}}",
     decode_engine_unavailable_suffix: "недоступен",
     playback_resolution: "Разрешение воспроизведения",

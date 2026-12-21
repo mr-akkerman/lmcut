@@ -26,9 +26,10 @@ Date: 2026-08-05
   `encoderEngine`. `resolveExportDecodeRouting` is pure (setting × component
   presence × composite bit depth × persisted route) and emits a per-media table
   that rides the Worker init; the Worker is policy-free and nothing re-resolves.
-  `auto` routes only `native-sw` routes native; an `ffmpeg` pin routes every
-  source native as a fidelity promise; a missing component degrades the pin to
-  `auto`.
+  `auto` routes `native-sw` and `proxied` native (every route that would
+  otherwise read a master, which import no longer builds: ADR 0011); an
+  `ffmpeg` pin routes every source native as a fidelity promise; a missing
+  component degrades the pin to `auto`.
 - **A dedicated session API** (`export_sw`: `open`, `decodeRange(a, b)`,
   `close`). Rust owns GOP walking, reorder and EOS drain, and emits the range in
   presentation order.

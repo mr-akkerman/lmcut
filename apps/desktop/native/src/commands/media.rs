@@ -377,23 +377,44 @@ pub async fn get_filmstrip_tile(
     })
 }
 
-pub async fn ensure_full_proxy(backend: &Backend, item: MediaItem) -> Result<(), String> {
+/// Build the export master for `item`, first moving a DirectExport source
+/// the machine cannot decode onto the proxy route. `route_only` stops after
+/// the move: the import sweep's correction, which builds nothing (ADR 0011).
+pub async fn ensure_full_proxy(
+    backend: &Backend,
+    item: MediaItem,
+    route_only: bool,
+) -> Result<(), String> {
     let id = item.id;
-    if matches!(item.decode_route, state::DecodeRoute::Proxied { full_proxy: Some(ref p), .. } if crate::cache::valid_mp4(p))
-    {
+    if !matches!(item.kind, MediaKind::Video) {
+        return Err(format!("ensure_full_proxy {id}: not a video"));
+    }
+    // A pending hash is a file still hashing at import: its master waits for
+    // the hash (the export asks again), and nothing names a path from it.
+    if !crate::cache::is_content_hash(&item.file_hash_blake3) {
+        return Err(format!("ensure_full_proxy {id}: no content hash yet"));
+    }
+    // Only a real move is written: the patch replaces the whole route with
+    // this snapshot, and a derivative that landed since it was taken (the
+    // quick proxy, a fresh decision) must not be written back to empty. A
+    // master already on disk is adopted by the job (`proxy::cached_path`),
+    // which also checks its format version.
+    let corrected = item.decode_route.clone().route_corrected();
+    if corrected != item.decode_route {
+        crate::jobs::commit_media_derivatives(
+            &backend.cache.scoped_events(backend.events.clone()),
+            id,
+            state::MediaDerivativesPatch {
+                set_route: Some(corrected),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|e| format!("route-correct {id}: {e}"))?;
+    }
+    if route_only {
         return Ok(());
     }
-    let corrected = item.decode_route.clone().route_corrected();
-    crate::jobs::commit_media_derivatives(
-        &backend.cache.scoped_events(backend.events.clone()),
-        id,
-        state::MediaDerivativesPatch {
-            set_route: Some(corrected),
-            ..Default::default()
-        },
-    )
-    .await
-    .map_err(|e| format!("route-correct {id}: {e}"))?;
     crate::jobs::enqueue_full_proxy(
         backend.events.clone(),
         backend.log_slot.clone(),
@@ -579,7 +600,7 @@ mod mirror_tests {
             waveform_path: None,
             conform_path: None,
             thumbnails_dir: None,
-            file_hash_blake3: format!("test-{id}"),
+            file_hash_blake3: "ab".repeat(32),
             file_size: 0,
             file_mtime: 0,
             imported_at: Utc::now(),
@@ -605,6 +626,21 @@ mod mirror_tests {
         );
     }
 
+    #[test]
+    fn only_a_finished_lowercase_blake3_hash_names_a_cache_file() {
+        assert!(crate::cache::is_content_hash(&"0f".repeat(32)));
+        for bad in [
+            "",
+            "pending-0b7a",
+            "../../tmp/x",
+            &"AB".repeat(32),
+            &"ab".repeat(31),
+            &format!("{}/", "a".repeat(63)),
+        ] {
+            assert!(!crate::cache::is_content_hash(bad), "{bad}");
+        }
+    }
+
     /// `ensure_full_proxy` routes the derivative write through the seam
     /// (`commit_media_derivatives`), which always emits `media:derivatives` for
     /// the TS host to apply.
@@ -617,8 +653,10 @@ mod mirror_tests {
         );
         b.init().await.unwrap();
         let id = uuid::Uuid::now_v7();
-        let item = mirror_only_item(id);
-        let args = serde_json::json!({ "item": item }).to_string();
+        let mut item = mirror_only_item(id);
+        // A DirectExport source moves; a route already decided writes nothing.
+        item.decode_route = DecodeRoute::DirectExport { quick_proxy: None };
+        let args = serde_json::json!({ "item": item, "routeOnly": true }).to_string();
         b.dispatch("ensure_full_proxy", &args)
             .await
             .expect("ensure_full_proxy must succeed via the seam");

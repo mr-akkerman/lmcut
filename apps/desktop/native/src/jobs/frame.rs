@@ -56,37 +56,38 @@ pub async fn extract(cache: &CacheLayout, media: &MediaItem, t_us: TimeUs) -> Re
     )
     .await
     .map_err(anyhow::Error::msg)?;
-    let output = crate::ffmpeg::command(Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT))
-        .args([
-            "-y",
-            "-hide_banner",
-            "-nostats",
-            "-loglevel",
-            "error",
-            "-ss",
-            &format!("{t_seconds}"),
-            "-i",
-        ])
-        .arg(&media.path_abs)
-        .args([
-            "-frames:v",
-            "1",
-            "-vf",
-            &format!("scale={FRAME_WIDTH}:-2"),
-            "-q:v",
-            "3",
-            "-update",
-            "1",
-            "-f",
-            "image2",
-        ])
-        .arg(&tmp)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .await
-        .context("spawn ffmpeg for frame extract")?;
+    let output =
+        crate::ffmpeg::command_for(&_resources, Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT))
+            .args([
+                "-y",
+                "-hide_banner",
+                "-nostats",
+                "-loglevel",
+                "error",
+                "-ss",
+                &format!("{t_seconds}"),
+                "-i",
+            ])
+            .arg(&media.path_abs)
+            .args([
+                "-frames:v",
+                "1",
+                "-vf",
+                &format!("scale={FRAME_WIDTH}:-2"),
+                "-q:v",
+                "3",
+                "-update",
+                "1",
+                "-f",
+                "image2",
+            ])
+            .arg(&tmp)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .await
+            .context("spawn ffmpeg for frame extract")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

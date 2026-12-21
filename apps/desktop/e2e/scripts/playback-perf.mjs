@@ -48,7 +48,7 @@ import path from "node:path";
 import { spawn, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { benchFixturePath } from "./gen-decode-bench-fixtures.mjs";
+import { BENCH_MATRIX, benchFixturePath } from "./gen-decode-bench-fixtures.mjs";
 import { electronBinPath } from "../lib/electron-bin.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -73,7 +73,13 @@ const arg = (name, dflt) => {
 };
 const CODECS = arg("codec", "h264").split(",");
 const RESOLUTIONS = arg("resolution", "1080,2160").split(",");
-const ROUTES = arg("route", "hw,sw,webcodecs").split(",");
+/// Fixture rows by name, in place of the codec × resolution cross: the
+/// camera-shaped rows (`hevc10-2160p60`, `xavc-2160p25`, …) are not on it.
+const FIXTURES = arg("fixture", "") ? arg("fixture", "").split(",") : null;
+/// The hardware route is the platform's own: d3d11va shared textures on
+/// Windows, VideoToolbox copy-back on macOS.
+const DEFAULT_ROUTES = process.platform === "darwin" ? "vt,sw,webcodecs" : "hw,sw,webcodecs";
+const ROUTES = arg("route", DEFAULT_ROUTES).split(",");
 /// `null` — the single element when the flag is absent — means "launch with
 /// LMCUT_HW_BARRIER unset", which is not the same leg as an explicit
 /// `rendererFence` even though both resolve to it: this is the path the app
@@ -110,6 +116,25 @@ const PLAYBACK_RESOLUTION = arg("playback-resolution", "full");
 ///                 input ack) every 100 ms, and the interval between successive
 ///                 timeline-playhead DOM moves. Both live on the same main thread
 ///                 as the preview loop, so a blocked thread shows in both.
+/// What the preview draws on top of the decode, one value per invocation (the
+/// label carries it): `none`; `crop` — every clip cropped to its centre 80%;
+/// `look` — an Adjustment layer over all of it with a five-effect colour look
+/// (exposure, contrast, saturation, white balance, vignette); `both`.
+const EFFECTS = arg("effects", "none");
+if (!["none", "crop", "look", "both"].includes(EFFECTS)) {
+  console.error(`[playback-perf] --effects must be none, crop, look or both, not ${EFFECTS}`);
+  process.exit(2);
+}
+/// The look `--effects look` lays over the timeline: five grades away from
+/// their neutral values, so each one's maths runs (at its neutral an effect is
+/// skipped and would measure nothing).
+const LOOK = [
+  { kind: "exposure", params: { stops: 0.4 } },
+  { kind: "contrast", params: { amount: 15 } },
+  { kind: "saturation", params: { amount: -10 } },
+  { kind: "white_balance", params: { temperature: 12, tint: -5 } },
+  { kind: "vignette", params: { amount: -30 } },
+];
 const TRACE = argv.includes("--trace");
 const TRACE_S = Number(arg("trace-s", "8"));
 const UI_PROBE = argv.includes("--ui-probe");
@@ -122,7 +147,8 @@ const FAIL_STREAK_STOP = 2;
 const DROP_BUDGET = 0.01;
 /// Presented-fps floor as a fraction of the leg's own 1-track baseline.
 const PRESENT_FLOOR = 0.9;
-const COMP_FPS = 30;
+/// The composition rate when a fixture row names none.
+const DEFAULT_COMP_FPS = 30;
 
 /// Which lane each route must resolve to, and the env that pins it. `sourceKind`
 /// is the discriminator `activeClipProbe` and `getPerfSnapshot` share, so the
@@ -135,7 +161,17 @@ const ROUTE_SPEC = {
     sourceKind: "native-gpu",
     keyPrefix: "ffmpeg:original:",
   },
-  // Windows never advertises nvdec, so main's advertised-lane filter empties and
+  // macOS: VideoToolbox decodes, the frame is copied back to the CPU and ships
+  // as NV12 / I420P10 bytes, the same transport as software.
+  vt: {
+    label: "ffmpeg-vt",
+    setting: "ffmpeg",
+    env: { LMCUT_FORCE_HW_LANE: "videotoolbox" },
+    sourceKind: "native-gpu",
+    hwLane: "videotoolbox",
+    keyPrefix: "ffmpeg:original:",
+  },
+  // Neither Windows nor macOS advertises nvdec, so main's advertised-lane filter empties and
   // `resolveHwLane` reports unavailable BEFORE probing and before any cache
   // write — a clean software resolve that neither costs a probe nor poisons
   // `decode_capability.json`.
@@ -155,7 +191,6 @@ const ROUTE_SPEC = {
   },
 };
 
-const RES_DIMS = { 1080: [1920, 1080], 2160: [3840, 2160] };
 
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
 const max = (a) => (a.length ? Math.max(...a) : NaN);
@@ -204,28 +239,26 @@ if (BARRIER_FLAG && nonHwRoutes.length > 0)
   log(`note: the barrier axis exists on the hw route only — ${nonHwRoutes.join(", ")} run once each with LMCUT_HW_BARRIER unset, not once per --barrier value.`);
 
 const legs = [];
-for (const codec of CODECS) {
-  for (const res of RESOLUTIONS) {
-    const fixture = `${codec}-${res}`;
-    let file;
-    try {
-      file = benchFixturePath(fixture);
-    } catch {
-      console.error(`[playback-perf] unknown fixture ${fixture} — add it to BENCH_MATRIX.`);
+const fixtureNames = FIXTURES ?? CODECS.flatMap((codec) => RESOLUTIONS.map((res) => `${codec}-${res}`));
+for (const fixture of fixtureNames) {
+  const row = BENCH_MATRIX.find((r) => r.name === fixture);
+  if (!row) {
+    console.error(`[playback-perf] unknown fixture ${fixture} — add it to BENCH_MATRIX.`);
+    process.exit(2);
+  }
+  const file = benchFixturePath(fixture);
+  if (!fs.existsSync(file)) {
+    console.error(`[playback-perf] missing fixture ${fixture} at ${file} — run \`npm run bench:decode:fixtures\`.`);
+    process.exit(2);
+  }
+  for (const route of ROUTES) {
+    if (!ROUTE_SPEC[route]) {
+      console.error(`[playback-perf] unknown route ${route} (${Object.keys(ROUTE_SPEC).join("|")})`);
       process.exit(2);
     }
-    if (!fs.existsSync(file)) {
-      console.error(`[playback-perf] missing fixture ${fixture} at ${file} — run \`npm run bench:decode:fixtures\`.`);
-      process.exit(2);
-    }
-    for (const route of ROUTES) {
-      if (!ROUTE_SPEC[route]) {
-        console.error(`[playback-perf] unknown route ${route} (hw|sw|webcodecs)`);
-        process.exit(2);
-      }
-      for (const barrier of route === "hw" ? BARRIERS : [null])
-        legs.push({ codec, res: Number(res), route, fixture, file, barrier });
-    }
+    for (const barrier of route === "hw" ? BARRIERS : [null])
+      legs.push({ codec: row.codec, res: row.height, width: row.width, height: row.height, fps: row.fps ?? DEFAULT_COMP_FPS,
+        route, fixture, file, barrier });
   }
 }
 
@@ -236,6 +269,7 @@ const { _electron: electron } = await import("@playwright/test");
 // every `createImageBitmap` conversion land; `engtype_VideoDecode` is the
 // hardware decoder.
 function startGpuSampler() {
+  if (process.platform === "darwin") return startMacGpuSampler();
   if (process.platform !== "win32") return { stop: () => ({ videoDecode: [], gpu3d: [] }) };
   const counters = [
     "\\GPU Engine(*engtype_VideoDecode)\\Utilization Percentage",
@@ -268,6 +302,27 @@ function startGpuSampler() {
     }
   });
   return { stop: () => { child.kill(); return { videoDecode, gpu3d }; } };
+}
+
+/// macOS: the GPU's "Renderer Utilization %" from the IOAccelerator registry
+/// entry, once a second (machine-wide, as on Windows). It is the 3D column;
+/// the media engine has no counter there, so `videoDecode` stays empty.
+function startMacGpuSampler() {
+  const gpu3d = [];
+  let stopped = false;
+  const sample = () => {
+    if (stopped) return;
+    const child = spawn("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]);
+    let out = "";
+    child.stdout.on("data", (d) => { out += d.toString(); });
+    child.on("error", () => {});
+    child.on("close", () => {
+      const m = out.match(/"Renderer Utilization %"=(\d+)/);
+      if (m && !stopped) gpu3d.push(Number(m[1]));
+    });
+  };
+  const timer = setInterval(sample, 1000);
+  return { stop: () => { stopped = true; clearInterval(timer); return { videoDecode: [], gpu3d }; } };
 }
 
 /// Aggregate `app.getAppMetrics()` samples per process type. Attribution is the
@@ -634,7 +689,7 @@ async function envBlock() {
 /// re-promotes, so a reused app would let one bad cell poison every later one.
 async function runCell(leg, tracks) {
   const spec = ROUTE_SPEC[leg.route];
-  const [width, height] = RES_DIMS[leg.res];
+  const { width, height } = leg;
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "lmcut-pbperf-"));
   const projectParent = fs.mkdtempSync(path.join(os.tmpdir(), "lmcut-pbperf-proj-"));
   const app = await electron.launch({
@@ -686,7 +741,7 @@ async function runCell(leg, tracks) {
     await page.evaluate(
       (o) => window.__lmcutTest.newProjectAndEnter(o),
       { parentFolder: projectParent, name: `pbperf-${leg.fixture}-${leg.route}${leg.barrier ? `-${leg.barrier}` : ""}-${tracks}t`,
-        canvas: { width, height, fpsNum: COMP_FPS, fpsDen: 1 } },
+        canvas: { width, height, fpsNum: leg.fps, fpsDen: 1 } },
     );
     await page.waitForSelector('[data-testid="timeline-ruler"]', { timeout: 60_000 });
     // The editor mounts BEHIND the splash; nothing coordinate-addressed works
@@ -716,6 +771,32 @@ async function runCell(leg, tracks) {
       { file: leg.file, n: tracks },
     );
     if (!placed.ok) throw new InvalidRun(`timeline build failed: ${placed.error}`);
+    if (EFFECTS !== "none") {
+      const applied = await page.evaluate(
+        async ({ layerIds, crop, lookKinds }) => {
+          try {
+            const invoke = (cmd, args) => window.api.backend.invoke(cmd, args);
+            if (crop)
+              for (const layerId of layerIds)
+                await invoke("update_layer_params", { layerId, patch: { kind: "VideoClip", crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } } });
+            if (lookKinds.length) {
+              const adj = await invoke("add_adjustment_layer", { tStartUs: 0, durationUs: 600_000_000 });
+              for (const { kind, params } of lookKinds) {
+                const effectId = await invoke("add_effect", { layerId: adj, kind });
+                const patch = { params: Object.fromEntries(Object.entries(params).map(([k, value]) => [k, { mode: "Static", value }])) };
+                await invoke("update_effect", { layerId: adj, effectId, patch });
+              }
+            }
+            return { ok: true };
+          } catch (e) {
+            return { ok: false, error: String(e) };
+          }
+        },
+        { layerIds: placed.layerIds, crop: EFFECTS === "crop" || EFFECTS === "both",
+          lookKinds: EFFECTS === "look" || EFFECTS === "both" ? LOOK : [] },
+      );
+      if (!applied.ok) throw new InvalidRun(`effects (${EFFECTS}) not applied: ${applied.error}`);
+    }
     if (placed.layerIds.length !== tracks)
       throw new InvalidRun(`asked ${tracks} tracks, placed ${placed.layerIds.length}`);
 
@@ -772,7 +853,7 @@ async function runCell(leg, tracks) {
     // prove a leg spilled here. Recorded, not rejected — that degradation IS
     // production behaviour and is one of the findings this matrix exists to
     // surface.
-    const routePure = pre.every((p) => p.sourceKind === spec.sourceKind);
+    const routePure = pre.every((p) => p.sourceKind === spec.sourceKind && (!spec.hwLane || p.hwLane === spec.hwLane));
 
     // ── Quiet gate ─────────────────────────────────────────────────────────
     // Import kicks background work that would otherwise land inside the
@@ -978,7 +1059,7 @@ async function runCell(leg, tracks) {
     // ── Derived ────────────────────────────────────────────────────────────
     const contentS = ((endRes?.positionUs ?? 0) - (startRes?.positionUs ?? 0)) / 1e6;
     const presented = (endRes?.presentedCompositeCount ?? 0) - (startRes?.presentedCompositeCount ?? 0);
-    const compFrames = Math.max(1, contentS * COMP_FPS);
+    const compFrames = Math.max(1, contentS * leg.fps);
     const dropped = (endPerf?.underrun?.droppedFrames ?? 0) - (startPerf?.underrun?.droppedFrames ?? 0);
     const startByLayer = new Map((startPerf?.clips ?? []).map((c) => [c.layerId, c]));
     const perClip = (endPerf?.clips ?? []).map((c) => {
@@ -1148,7 +1229,7 @@ async function runCell(leg, tracks) {
         videoDecodeMax: max(gpu.videoDecode),
         gpu3dMean: mean(gpu.gpu3d),
         gpu3dMax: max(gpu.gpu3d),
-        samples: gpu.videoDecode.length,
+        samples: Math.max(gpu.videoDecode.length, gpu.gpu3d.length),
       },
     };
   } finally {
@@ -1178,9 +1259,9 @@ async function runCell(leg, tracks) {
 /// without it. Judged absolutely against the comp-frame budget rather than
 /// against a baseline: "a tick was later than one whole frame" is machine- and
 /// resolution-independent.
-function verdict(cell, baseline) {
+function verdict(cell, baseline, compFps) {
   if (cell.kind !== "ok") return { pass: false, reasons: ["cell errored"] };
-  const budgetMs = 1000 / COMP_FPS;
+  const budgetMs = 1000 / compFps;
   const reasons = [];
   if (cell.dropRatio > DROP_BUDGET)
     reasons.push(`drops ${(cell.dropRatio * 100).toFixed(2)}% > ${(DROP_BUDGET * 100).toFixed(0)}%`);
@@ -1202,7 +1283,7 @@ if (REPLAY_AFTER_WARMUP)
 fs.mkdirSync(RESULTS_DIR, { recursive: true });
 const report = {
   env,
-  config: { windowS: WINDOW_S, warmupS: WARMUP_S, maxTracks: MAX_TRACKS, compFps: COMP_FPS,
+  config: { windowS: WINDOW_S, warmupS: WARMUP_S, maxTracks: MAX_TRACKS,
     dropBudget: DROP_BUDGET, presentFloor: PRESENT_FLOOR, tracks: EXPLICIT_TRACKS,
     playbackResolution: PLAYBACK_RESOLUTION, barriers: BARRIERS,
     replayUsed: REPLAY_AFTER_WARMUP, trace: TRACE, traceS: TRACE_S, uiProbe: UI_PROBE },
@@ -1219,9 +1300,10 @@ for (const leg of legs) {
   // The label is what every table row is keyed by, so the variant has to live
   // IN it: two legs differing only by barrier are otherwise indistinguishable
   // once the run is read back from JSON.
-  const entry = { fixture: leg.fixture, codec: leg.codec, res: leg.res, route: leg.route,
+  const entry = { fixture: leg.fixture, codec: leg.codec, res: leg.res, compFps: leg.fps, route: leg.route,
     barrier: leg.barrier,
-    label: `${leg.fixture} · ${spec.label}${leg.barrier ? ` · barrier=${leg.barrier}` : ""}`, cells: [] };
+    effects: EFFECTS,
+    label: `${leg.fixture} · ${spec.label}${leg.barrier ? ` · barrier=${leg.barrier}` : ""}${EFFECTS !== "none" ? ` · effects=${EFFECTS}` : ""}`, cells: [] };
   report.legs.push(entry);
   let baseline = null;
   let failStreak = 0;
@@ -1235,7 +1317,7 @@ for (const leg of legs) {
       cell = { kind: e instanceof InvalidRun ? "invalid" : "error", tracks, error: String(e?.message ?? e) };
     }
     if (cell.kind === "ok" && tracks === 1) baseline = cell;
-    const v = verdict(cell, baseline);
+    const v = verdict(cell, baseline, leg.fps);
     cell.verdict = v;
     entry.cells.push(cell);
     fs.writeFileSync(outFile, JSON.stringify(report, null, 2));

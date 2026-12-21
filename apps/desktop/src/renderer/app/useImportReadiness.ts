@@ -12,6 +12,7 @@ import {
   MEDIA_JOB_EVENTS,
   type MediaJobEvent,
   type ImportEntry,
+  type MediaSummary,
   type ProjectSummary,
 } from "../ipc";
 import { type ProxyState } from "../panels/mediaReadiness";
@@ -45,8 +46,8 @@ import { type MediaReadiness, mediaReadiness } from '../panels/mediaReadiness';
 /// Owns the import pipeline + per-media preview readiness: the import queue,
 /// the copying/proxy lifecycle maps, the session decodability probe memo, the
 /// import-time decodability sweep, and the pool-wide optimization classification
-/// the Media Pool badges read. The `proxyStateRef` + `decodeProbeMemo` refs it
-/// returns are also consumed by useExportFlow; `summary`/`run`/`previewRef`
+/// the Media Pool badges read. The `decodeProbeMemo` ref it returns is also
+/// consumed by useExportFlow; `summary`/`run`/`previewRef`
 /// arrive from App via `deps`.
 export function useImportReadiness(deps: {
   summary: ProjectSummary | null;
@@ -57,7 +58,6 @@ export function useImportReadiness(deps: {
   readinessById: ReadonlyMap<string, MediaReadiness>;
   readinessOf: (id: string) => MediaReadiness;
   previewDecodableOf: (id: string) => boolean;
-  proxyStateRef: React.MutableRefObject<Map<string, ProxyState>>;
   decodeProbeMemo: React.MutableRefObject<Map<string, ProbeState>>;
   optimizeById: ReadonlyMap<string, OptimizeInfo>;
   importMediaFiles: () => Promise<void>;
@@ -140,6 +140,9 @@ export function useImportReadiness(deps: {
   useEffect(() => {
     let unlisteners: Array<() => void> = [];
     let cancelled = false;
+    // Import's own proxy jobs. The export master (`proxy`) is built when an
+    // export asks for it (ADR 0011): its state and failure belong to that
+    // export's gate, never to the clip's import.
     (async () => {
       const set = (id: string, s: ProxyState) =>
         setProxyState((prev) => {
@@ -149,29 +152,17 @@ export function useImportReadiness(deps: {
         });
       const [onStarted, onComplete, onError] = await Promise.all([
         listen<MediaJobEvent>(MEDIA_JOB_EVENTS.started, (e) => {
-          if (
-            e.payload.kind === "proxy" ||
-            e.payload.kind === "quick_proxy" ||
-            e.payload.kind === "proxy_bypass"
-          ) {
+          if (e.payload.kind === "quick_proxy" || e.payload.kind === "proxy_bypass") {
             set(e.payload.media_id, "pending");
           }
         }),
         listen<MediaJobEvent>(MEDIA_JOB_EVENTS.complete, (e) => {
-          if (
-            e.payload.kind === "proxy" ||
-            e.payload.kind === "quick_proxy" ||
-            e.payload.kind === "proxy_bypass"
-          ) {
+          if (e.payload.kind === "quick_proxy" || e.payload.kind === "proxy_bypass") {
             set(e.payload.media_id, "ready");
           }
         }),
         listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
-          if (
-            e.payload.kind === "proxy" ||
-            e.payload.kind === "quick_proxy" ||
-            e.payload.kind === "proxy_bypass"
-          ) {
+          if (e.payload.kind === "quick_proxy" || e.payload.kind === "proxy_bypass") {
             set(e.payload.media_id, "failed");
           }
         }),
@@ -211,7 +202,7 @@ export function useImportReadiness(deps: {
     memo: decodeProbeMemo.current,
     available: () => !resourcePressure(),
     probe: (media, signal) => classifyWebcodecsDecodability(convertFileSrc(media.path), 2500, signal,
-      resolvePreviewSource(media, false).status === 'pending'),
+      previewWaitsOnVerdict(media)),
     forget: id => {
       routeCorrected.current.delete(id);
       notifiedFailureIds.current.delete(id);
@@ -223,7 +214,7 @@ export function useImportReadiness(deps: {
       markWebcodecsUnusable(media.id, 'webcodecs cannot decode original');
       if (resolveDecode(media).route === 'direct-export') {
         routeCorrected.current.add(media.id);
-        void ensureFullProxy(media.id).catch(error => console.error('[lmcut] route correction failed', error));
+        void ensureFullProxy(media.id, { routeOnly: true }).catch(error => console.error('[lmcut] route correction failed', error));
       }
     },
     changed: () => { setSweepTick(n => n + 1); previewRef.current?.refreshSources(); },
@@ -389,10 +380,18 @@ export function useImportReadiness(deps: {
     readinessById,
     readinessOf,
     previewDecodableOf,
-    proxyStateRef,
     decodeProbeMemo,
     optimizeById,
     importMediaFiles,
     importPaths,
   };
+}
+
+/** Whether what the preview shows for `media` now hangs on its WebCodecs
+ * verdict: the clip is pending on it, or the verdict moves it to another
+ * engine (on macOS `auto` holds an untested original on ffmpeg until then).
+ * Such a probe runs during playback too; a purely background one waits. */
+function previewWaitsOnVerdict(media: MediaSummary): boolean {
+  const untested = resolvePreviewSource(media, false);
+  return untested.status === 'pending' || untested.engine !== resolvePreviewSource(media, true).engine;
 }

@@ -16,6 +16,8 @@ export type WebcodecsOriginalVerdict = "ok" | "fail" | "untested";
 
 export interface DecodeResolveInputs {
   setting: DecodeEngineSetting;
+  /// Which engine `auto` tries first on this platform (`autoPreferredEngine`).
+  autoPrefers: DecodeEngine;
   /// FFmpeg native-decode component DLLs loaded on this machine.
   componentAvailable: boolean;
   /// User opt-in to decode the proxy instead of the original (per media).
@@ -28,7 +30,8 @@ export interface DecodeResolveInputs {
   proxyUrl: string | null;
   originalPath: string;
   originalUrl: string;
-  /// Consulted ONLY on webcodecs × original. FFmpeg decodes any original.
+  /// Consulted on webcodecs × original, and by `auto` when WebCodecs comes
+  /// first. FFmpeg decodes any original.
   webcodecsCanDecodeOriginal: WebcodecsOriginalVerdict;
   /// false once the ffmpeg engine has terminally failed for this source this
   /// session — a runtime signal, gathered by the caller; the resolver stays pure.
@@ -108,8 +111,25 @@ export function resolveDecodeEngine(i: DecodeResolveInputs): DecodeResolution {
     return forEngine("ffmpeg");
   }
 
-  // auto: prefer ffmpeg, fall back to webcodecs when the component is absent
+  const ffmpegReady = i.componentAvailable && i.ffmpegUsable;
+  if (i.autoPrefers === "webcodecs") {
+    // auto, WebCodecs first: the original once the sweep has decoded it. Until
+    // then, and for a source WebCodecs cannot decode, ffmpeg holds the clip so
+    // it is never blank; the verdict's arrival swaps the key once.
+    if (i.webcodecsCanDecodeOriginal === "ok" || !ffmpegReady) return forEngine("webcodecs");
+    return forEngine("ffmpeg");
+  }
+  // auto, ffmpeg first: fall back to webcodecs when the component is absent
   // OR ffmpeg has already failed for this source this session.
-  const engine: DecodeEngine = i.componentAvailable && i.ffmpegUsable ? "ffmpeg" : "webcodecs";
-  return forEngine(engine);
+  return forEngine(ffmpegReady ? "ffmpeg" : "webcodecs");
+}
+
+/// The engine `auto` tries first. macOS: WebCodecs — Chromium's VideoToolbox
+/// decoder hands frames over without the CPU copy and IPC hop of the
+/// Standard engine's copy-back lane, which lost both sustained playback and
+/// seek to it on camera-shaped 4K
+/// (docs/notes/playback-perf-macos-2026-12-21.md). Elsewhere: ffmpeg, whose
+/// d3d11va / NVDEC / VAAPI lanes won on Windows (playback-perf-findings-2026-07).
+export function autoPreferredEngine(mac: boolean): DecodeEngine {
+  return mac ? "webcodecs" : "ffmpeg";
 }

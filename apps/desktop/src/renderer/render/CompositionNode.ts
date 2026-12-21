@@ -53,6 +53,7 @@ import type { DecodeSession, DecoderPool } from "./decoder/session";
 import type { HandoffTimingSummary } from "./decoder/transports/handoffTimings";
 import { FfmpegSource } from "./decoder/FfmpegSource";
 import { markFfmpegUnusable } from "./decoder/ffmpegCapability";
+import { markWebcodecsUnusable } from "./decoder/webcodecsCapability";
 import { exportHandleKey } from "./decoder/ExportDecoderPool";
 import { ColorSprite } from "./sprite/ColorSprite";
 import { CompositionRefSprite } from "./sprite/CompositionRefSprite";
@@ -363,6 +364,10 @@ interface ActiveClip {
 /// handle on the new URL until its ring has the current visible frame, then
 /// atomically repoints `ActiveClip.source` to it and releases the original.
 /// Keyed in `CompositionNode.swaps` by the clip's real layerId.
+/// The pause before a failed swap target is tried again, doubling per failure.
+const SWAP_RETRY_MIN_MS = 2_000;
+const SWAP_RETRY_MAX_MS = 60_000;
+
 interface SwapState {
   handle: DecodeSession;
   /// Free pool slot being warmed (key or key#swap).
@@ -466,6 +471,8 @@ export class CompositionNode {
   /// In-flight no-flash source-swaps, keyed by the clip's real layerId.
   /// Preview-only; empty in export mode (export URLs are fixed per run).
   private swaps = new Map<string, SwapState>();
+  /// Per layer: the swap target that last failed and when it may be retried.
+  private swapBackoff = new Map<string, { key: string; delayMs: number; retryAt: number }>();
   /// O(1) layer lookup by id. Rebuilt in `setComposition` whenever the
   /// snapshot changes; read on every tick from `anchor`.
   /// Without this map those would be O(layers) per active clip per tick —
@@ -1200,6 +1207,7 @@ export class CompositionNode {
   /// for both is safe in either state.
   private evictClip(layerId: string, c: ActiveClip): void {
     this.abandonSwap(layerId);
+    this.swapBackoff.delete(layerId);
     this.host.releaseIngest(c.key);
     this.host.pool.release(c.key);
     this.host.pool.release(swapKeys(c.key, c.mediaId).swapLayerId);
@@ -1244,6 +1252,10 @@ export class CompositionNode {
         }
         if (rs?.status === "ok" && rs.key !== null && rs.key !== existing.builtFromKey) {
           this.beginSwap(existing, layer, rs);
+        } else if (this.swaps.has(layer.id)) {
+          // The target moved back to what the clip already shows (or is no
+          // longer resolvable): the warming handle has nothing to replace.
+          this.abandonSwap(layer.id);
         }
       }
       return existing;
@@ -1328,20 +1340,7 @@ export class CompositionNode {
     source.onFirstFrame(() => {
       host.scheduleRepaint();
     });
-    // Sticky runtime failure: an ffmpeg-engine handle that dies at runtime
-    // (GPU decode error, device loss, session crash, budget-rejected open)
-    // fires `onFatalError`. Mark the engine unusable for this media (sticky
-    // this session — `isFfmpegUnusable`) and repaint: the next `ensureClip`
-    // re-resolves, so "auto" falls through to webcodecs and a pinned "ffmpeg"
-    // resolves "unsupported". Either way the key changes and the no-flash
-    // swap rebuilds onto the new source. WebCodecs' `SourceHandle` has no
-    // `onFatalError` (it downgrades to software internally) — no-op there.
-    if (source.onFatalError) {
-      source.onFatalError((reason) => {
-        markFfmpegUnusable(mediaId, reason);
-        host.scheduleRepaint();
-      });
-    }
+    this.wireFatal(source, mediaId, builtFromKey);
     // Kick off the async ensureReady. After it resolves, the next
     // anchor tick (or first decoded frame's onFirstFrame callback) will paint.
     void source.ensureReady().catch((e: unknown) => {
@@ -1399,6 +1398,8 @@ export class CompositionNode {
       if (!inflight.handle.disposed && inflight.key === rs.key) return;
       this.abandonSwap(clip.layerId);
     }
+    const backoff = this.swapBackoff.get(clip.layerId);
+    if (backoff?.key === rs.key && Date.now() < backoff.retryAt) return;
     const { swapLayerId, swapMediaId } = nextSwapKeys(
       clip.key, clip.mediaId, clip.sourcePoolKey, rs.key,
     );
@@ -1428,6 +1429,9 @@ export class CompositionNode {
     });
     const state: SwapState = { handle, swapLayerId, key: rs.key, timer: null, deadline: null };
     this.swaps.set(clip.layerId, state);
+    // Subscribed before the first frame: a target that dies while warming
+    // must mark its engine, not time out and come back every backoff.
+    this.wireFatal(handle, clip.mediaId, rs.key);
     // `onFirstFrame` is one-shot and usually fires on the GOP key (before the
     // target frame), so it can't carry the swap to completion alone. Drive it
     // with a bounded poll that also keeps the swap handle warm against the
@@ -1436,14 +1440,14 @@ export class CompositionNode {
       if (this.swaps.get(clip.layerId) === state) this.pollSwap(clip.layerId);
     };
     state.timer = setInterval(poll, 120);
-    state.deadline = setTimeout(() => this.abandonSwap(clip.layerId), 8000);
+    state.deadline = setTimeout(() => this.abandonSwap(clip.layerId, true), 8000);
     // eslint-disable-next-line no-console
     console.log(`[lmcut/pixi] begin source-swap ${clip.key} → ${rs.key}`);
     // A warm source can notify synchronously. Install timers first so that
     // completing inside onFirstFrame clears them rather than leaking a poll.
     handle.onFirstFrame(poll);
     void handle.ensureReady().catch(() => {
-      if (this.swaps.get(clip.layerId) === state) this.abandonSwap(clip.layerId);
+      if (this.swaps.get(clip.layerId) === state) this.abandonSwap(clip.layerId, true);
     });
   }
 
@@ -1488,6 +1492,7 @@ export class CompositionNode {
     clip.builtFromKey = state.key;
     this.clearSwapTimers(state);
     this.swaps.delete(layerId);
+    this.swapBackoff.delete(layerId);
     // Release the slot that held the old source. Releasing only the initial
     // key leaks completed swaps and lets the next acquire reuse the wrong
     // engine/URL while labelling its frames with the new resolver identity.
@@ -1497,14 +1502,38 @@ export class CompositionNode {
     console.log(`[lmcut/pixi] completed source-swap ${clip.key} → ${state.key}`);
   }
 
+  /// Sticky runtime failure: a handle that dies at runtime fires
+  /// `onFatalError`. Mark its engine unusable for this media (sticky this
+  /// session) and repaint: the next `ensureClip` re-resolves — `auto` falls
+  /// through to the other engine, a pinned one resolves "unsupported" — and
+  /// the no-flash swap rebuilds onto the new source. A WebCodecs failure on a
+  /// proxy says nothing about the original, so only original handles mark.
+  private wireFatal(source: DecodeSession, mediaId: string, key: string): void {
+    if (!source.onFatalError) return;
+    const [engine, origin] = key.split(":", 2);
+    source.onFatalError((reason) => {
+      if (engine === "ffmpeg") markFfmpegUnusable(mediaId, reason);
+      else if (engine === "webcodecs" && origin === "original") markWebcodecsUnusable(mediaId, reason);
+      this.host.scheduleRepaint();
+    });
+  }
+
   /// Tear down an in-flight swap without repointing: clear its timers and
   /// release the synthetic swap handle. The clip keeps its original source.
-  private abandonSwap(layerId: string): void {
+  /// `failed` (a timeout or a refused open) holds the same target off for a
+  /// growing pause: `ensureClip` asks for the swap every frame, and a target
+  /// that cannot open — capacity refused, a frame it never decodes — would
+  /// otherwise reopen it on every one.
+  private abandonSwap(layerId: string, failed = false): void {
     const state = this.swaps.get(layerId);
     if (!state) return;
     this.clearSwapTimers(state);
     this.swaps.delete(layerId);
     this.host.pool.release(state.swapLayerId);
+    if (!failed) return;
+    const prev = this.swapBackoff.get(layerId);
+    const delayMs = prev?.key === state.key ? Math.min(prev.delayMs * 2, SWAP_RETRY_MAX_MS) : SWAP_RETRY_MIN_MS;
+    this.swapBackoff.set(layerId, { key: state.key, delayMs, retryAt: Date.now() + delayMs });
   }
 
   private clearSwapTimers(state: SwapState): void {
@@ -1524,6 +1553,7 @@ export class CompositionNode {
   private cancelAllSwaps(): void {
     for (const s of this.swaps.values()) this.clearSwapTimers(s);
     this.swaps.clear();
+    this.swapBackoff.clear();
   }
 
   private updateClip(clip: ActiveClip, layer: LayerSummary, tUs: number, z: number): void {
@@ -1601,6 +1631,9 @@ export class CompositionNode {
         const tUpload = stageNow();
         clip.sprite.updateFrame(frame);
         stageAdd(STAGE.BitmapUpload, tUpload);
+        // A swap off a native source leaves its ingest textures and last CPU
+        // planes behind; nothing reads them once the sprite binds a bitmap.
+        if (clip.boundFrameKind === "nv12" || clip.boundFrameKind === "p10") this.host.releaseIngest(clip.key);
         clip.boundFrameKind = "browser";
       }
       clip.boundFramePtsUs = selected.ptsUs;

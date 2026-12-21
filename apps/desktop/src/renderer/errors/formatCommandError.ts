@@ -51,6 +51,12 @@ export interface RefusalAction {
 export interface RefusalContext {
   t: (key: string, values?: Record<string, unknown>) => string;
   layer(id: string): string;
+  /// Whether the project already holds `id` — false for the layer the refused
+  /// command was adding.
+  hasLayer(id: string): boolean;
+  /// The layer the refused command was adding, by the name the caller hinted
+  /// (`RefusalHints.newLayer`); any other id, as `layer` names it.
+  newLayer(id: string): string;
   track(id: string): string;
   /// A link, named the way the timeline shows it: its label tab if it has one,
   /// otherwise its MEMBERS. Unlike a layer or a lane, a link has no derived
@@ -70,14 +76,29 @@ function shortId(id: string): string {
   return `#${id.slice(0, 8)}`;
 }
 
+/// What the caller knows that the project mirror cannot: `newLayer` names the
+/// layer the refused command was adding (the media it was made from), whose
+/// id main minted and the mirror never saw.
+export interface RefusalHints {
+  newLayer?: string;
+}
+
 export function liveRefusalContext(
   t: (key: string, values?: Record<string, unknown>) => string,
+  hints: RefusalHints = {},
 ): RefusalContext {
   return {
     t,
     layer(id) {
       const layer = useProjectStore.getState().layerById.get(id);
       return layer ? layerDisplayName(layer, t) : shortId(id);
+    },
+    hasLayer(id) {
+      return useProjectStore.getState().layerById.has(id);
+    },
+    newLayer(id) {
+      const hinted = hints.newLayer?.trim();
+      return !hinted || useProjectStore.getState().layerById.has(id) ? this.layer(id) : hinted;
     },
     track(id) {
       // A refusal may name a lane in ANY composition; its name counts within
@@ -374,11 +395,16 @@ const VALIDATION_COPY: { [R in ValidationRule]: Spec<ValidationOf<R>> } = {
   LayerOverlap: {
     tier: "curated",
     key: "errors.layer_overlap",
-    args: (e, ctx) => ({
-      incoming: ctx.layer(e.b),
-      blocking: ctx.layer(e.a),
-      track: ctx.track(e.track),
-    }),
+    // The rule reports the pair in time order; a layer the project does not
+    // hold yet is the one being placed, whichever side it lands on.
+    args: (e, ctx) => {
+      const aIncoming = !ctx.hasLayer(e.a) && ctx.hasLayer(e.b);
+      return {
+        incoming: ctx.newLayer(aIncoming ? e.a : e.b),
+        blocking: ctx.layer(aIncoming ? e.b : e.a),
+        track: ctx.track(e.track),
+      };
+    },
   },
   DuplicateLinkId: { tier: "generic" },
   LinkBelowMinSize: { tier: "generic" },
@@ -446,13 +472,14 @@ function composeGeneric(
 function composeCurated<E>(
   spec: Extract<Spec<E>, { tier: "curated" }>,
   err: E,
+  hints: RefusalHints,
 ): FormattedRefusal {
   const tEn = i18n.getFixedT("en-US");
   const activeArgs = spec.args(
     err,
-    liveRefusalContext((k, v) => i18n.t(k, v ?? {})),
+    liveRefusalContext((k, v) => i18n.t(k, v ?? {}), hints),
   );
-  const enArgs = spec.args(err, liveRefusalContext((k, v) => tEn(k, v ?? {})));
+  const enArgs = spec.args(err, liveRefusalContext((k, v) => tEn(k, v ?? {}), hints));
   return {
     level: "error",
     message: tEn(spec.key, enArgs),
@@ -478,11 +505,11 @@ function heavyEffectsRefusal(err: CommandError): Extract<Spec<CommandError>, { t
   return null;
 }
 
-export function formatCommandError(err: CommandError): FormattedRefusal {
+export function formatCommandError(err: CommandError, hints: RefusalHints = {}): FormattedRefusal {
   if (err.error === "ValidationFailed") {
     const detail = err.detail;
     const spec = VALIDATION_COPY[detail.rule] as Spec<ValidationError>;
-    if (spec.tier === "curated") return composeCurated(spec, detail);
+    if (spec.tier === "curated") return composeCurated(spec, detail, hints);
     // Suppress has no validation member today; the arm keeps the switch total.
     if (spec.tier === "suppress") {
       return { level: "debug", message: humanizeCode(detail.rule) };
@@ -495,9 +522,9 @@ export function formatCommandError(err: CommandError): FormattedRefusal {
     );
   }
   const heavy = heavyEffectsRefusal(err);
-  if (heavy) return composeCurated(heavy, err);
+  if (heavy) return composeCurated(heavy, err, hints);
   const spec = COMMAND_COPY[err.error] as Spec<CommandError>;
-  if (spec.tier === "curated") return composeCurated(spec, err);
+  if (spec.tier === "curated") return composeCurated(spec, err, hints);
   if (spec.tier === "suppress") {
     return { level: "debug", message: humanizeCode(err.error) };
   }

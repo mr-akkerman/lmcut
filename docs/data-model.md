@@ -238,8 +238,11 @@ cannot contradict each other (wire: `{ route: "bypass" | "direct-export" |
 - `direct-export { quick_proxy }` — export reads the original; preview reads a
   720p short-GOP quick proxy.
 - `proxied { quick_proxy, full_proxy, format_version }` — export reads the
-  source-resolution master `full_proxy`; preview reads the quick proxy (falling
-  back to the full one). Bumping `format_version` forces regeneration.
+  original natively under `auto` / `ffmpeg` with the native component, else the
+  source-resolution master `full_proxy`, built when such an export first asks
+  for it ([ADR 0011](adr/0011-export-master-vs-preview-proxy.md)); preview
+  reads the quick proxy and never the master. Bumping
+  `format_version` forces regeneration.
 - `native-sw` — a WebCodecs-blind source (ProRes, DNxHD/HR, MPEG-2, VC-1/WMV3;
   `codec_is_blindspot` in `native/src/jobs/proxy_decision.rs`); same fields and
   path resolution as `proxied`. Preview decodes the original through the
@@ -260,8 +263,9 @@ rather than bypassing. `resolveDecode(media)`
 engine come from `resolvePreviewSource` / `resolveDecodeEngine`. Pool
 actionability uses that same resolution, not the presence of a path or a job
 event ([preview.md § Actionability](preview.md#actionability)).
-H.264 and 8-bit AV1 may import as `direct-export`; HEVC, VP9, ProRes and
-10-bit/HDR route to a full master. Before export the renderer verifies a
+H.264 and 8-bit AV1 may import as `direct-export`; HEVC, VP9 and
+10-bit/HDR route to `proxied`; ProRes and the other WebCodecs-blind codecs to
+`native-sw`. Before export the renderer verifies a
 `direct-export` source with `probeSourceDecodable`; on failure
 `ensure_full_proxy` moves the route to `proxied` and the export waits for the
 master (why: [platform-codecs.md](platform-codecs.md#12-export-from-original-needs-a-proven-worker-decode)).

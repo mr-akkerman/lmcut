@@ -556,7 +556,6 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     readinessById,
     readinessOf,
     previewDecodableOf,
-    proxyStateRef,
     decodeProbeMemo,
     optimizeById,
     importMediaFiles,
@@ -572,7 +571,7 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
     runExportWithSettings,
     openRenderPlayPopup,
     revealExportedFile,
-  } = useExportFlow({ previewRef, proxyStateRef, decodeProbeMemo });
+  } = useExportFlow({ previewRef, decodeProbeMemo });
 
   // Mirror main's `exportJobs.isActive()`: includes an export awaiting retry of
   // its final save (`onRetry`), because main still refuses project switches.

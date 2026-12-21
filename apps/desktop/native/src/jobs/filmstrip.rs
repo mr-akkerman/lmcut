@@ -85,37 +85,38 @@ pub async fn extract_tile(
     )
     .await
     .map_err(anyhow::Error::msg)?;
-    let output = crate::ffmpeg::command(Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT))
-        .args([
-            "-y",
-            "-hide_banner",
-            "-nostats",
-            "-loglevel",
-            "error",
-            "-ss",
-            &format!("{t_seconds}"),
-            "-i",
-        ])
-        .arg(src)
-        .args([
-            "-frames:v",
-            "1",
-            "-vf",
-            &format!("scale=-2:{FILMSTRIP_TILE_HEIGHT}"),
-            "-q:v",
-            "5",
-            "-update",
-            "1",
-            "-f",
-            "image2",
-        ])
-        .arg(&tmp)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .await
-        .context("spawn ffmpeg for filmstrip tile")?;
+    let output =
+        crate::ffmpeg::command_for(&_resources, Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT))
+            .args([
+                "-y",
+                "-hide_banner",
+                "-nostats",
+                "-loglevel",
+                "error",
+                "-ss",
+                &format!("{t_seconds}"),
+                "-i",
+            ])
+            .arg(src)
+            .args([
+                "-frames:v",
+                "1",
+                "-vf",
+                &format!("scale=-2:{FILMSTRIP_TILE_HEIGHT}"),
+                "-q:v",
+                "5",
+                "-update",
+                "1",
+                "-f",
+                "image2",
+            ])
+            .arg(&tmp)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .await
+            .context("spawn ffmpeg for filmstrip tile")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

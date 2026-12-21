@@ -2,6 +2,7 @@ import {
   AlphaFilter, defaultFilterVert, Filter, type FilterSystem, GlProgram, GpuProgram, type RenderSurface, Texture, TexturePool, UniformGroup,
 } from "pixi.js";
 import { FILTER_GLOBALS_WGSL } from "./bloomSources";
+import { installNestedFilterViewportFix } from "./nestedFilterViewport";
 import { pinUniformBuffer, releaseUniformBuffer } from "./uniformBufferResidency";
 
 const MIX_GL = `#version 300 es
@@ -46,6 +47,8 @@ export class AdjustmentFilter extends Filter {
   private readonly copy = new AlphaFilter({ alpha: 1 });
 
   constructor() {
+    // The only container-level filter, so the only one clips' filters nest in.
+    installNestedFilterViewportFix();
     const uniforms = new UniformGroup({ uOpacity: { value: 1, type: "f32" } });
     super({
       gpuProgram: GpuProgram.from({

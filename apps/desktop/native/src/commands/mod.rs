@@ -47,6 +47,18 @@ pub struct MediaItemArgs {
     pub item: crate::state::MediaItem,
 }
 
+/// `ensure_full_proxy`'s arguments: `route_only` moves a source the machine
+/// cannot decode onto its proxy route without building the master, which an
+/// export asks for when it needs one (ADR 0011).
+#[cfg(feature = "jobs")]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnsureFullProxyArgs {
+    pub item: crate::state::MediaItem,
+    #[serde(default)]
+    pub route_only: bool,
+}
+
 #[cfg(feature = "export")]
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]

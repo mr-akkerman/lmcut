@@ -59,8 +59,9 @@ pub enum ProxyJob {
     None,
     /// Standalone quick scrub proxy; export reads the original (DirectExport).
     QuickOnly,
-    /// Quick proxy first (preview), then the full export master in the background.
-    QuickThenFull,
+    /// Quick proxy for preview; the full export master is built only when an
+    /// export asks for it (`ensure_full_proxy`, ADR 0011).
+    QuickMasterOnDemand,
 }
 
 /// Route an imported source onto the two axes. `source_gop_secs` is the
@@ -128,23 +129,16 @@ pub fn initial_decode_route(kind: MediaKind) -> DecodeRoute {
 /// (`spawn_proxy_decision`) for a source with this route, vs. only re-fanning
 /// decorations. Fresh imports start on a route that returns true here (see
 /// `initial_decode_route`); on project re-open a persisted `Bypass` is an
-/// already-made decision (decorations only) and a `Proxied` source is "ready"
-/// only once its full master exists on disk.
-pub fn route_needs_decision(route: &DecodeRoute) -> bool {
+/// already-made decision (decorations only), and a `Proxied` or `NativeSw`
+/// source is decided once a derivative of it is in the cache:
+/// `derivative_cached` says so from the cache layout, never from a path the
+/// project names. The master is built on demand, so its absence alone is no
+/// reason to decide again: that would reset the route and blank the preview
+/// on every open.
+pub fn route_needs_decision(route: &DecodeRoute, derivative_cached: impl FnOnce() -> bool) -> bool {
     match route {
         DecodeRoute::Bypass => false,
-        DecodeRoute::Proxied {
-            full_proxy: Some(p),
-            ..
-        } => !p.is_file(),
-        // A persisted native-sw with its full master already on disk is "ready"
-        // and only re-fans decorations on re-open. Without this it would fall to
-        // `_ => true` and re-run the decision, resetting the paths (transient
-        // blank preview). Mirrors the Proxied arm.
-        DecodeRoute::NativeSw {
-            full_proxy: Some(p),
-            ..
-        } => !p.is_file(),
+        DecodeRoute::Proxied { .. } | DecodeRoute::NativeSw { .. } => !derivative_cached(),
         _ => true,
     }
 }
@@ -154,14 +148,13 @@ pub fn job_for(route: ProxyRoute) -> ProxyJob {
     match (route.export, route.preview) {
         (ExportSource::Original, PreviewSource::Original) => ProxyJob::None,
         (ExportSource::Original, PreviewSource::Proxy) => ProxyJob::QuickOnly,
-        (ExportSource::FullProxy, PreviewSource::Proxy) => ProxyJob::QuickThenFull,
+        (ExportSource::FullProxy, PreviewSource::Proxy) => ProxyJob::QuickMasterOnDemand,
         (ExportSource::FullProxy, PreviewSource::Original) => {
             unreachable!("preview=Original implies export=Original (safe_to_bypass is a subset of export_decodable_statically)")
         }
-        // Preview reads the original through the native decoder, but export
-        // still needs the full proxy master — same background job as the
-        // ordinary FullProxy/Proxy pair.
-        (ExportSource::FullProxy, PreviewSource::NativeFfmpeg) => ProxyJob::QuickThenFull,
+        // Preview reads the original through the native decoder; an export
+        // without that decoder asks for the master, as for FullProxy/Proxy.
+        (ExportSource::FullProxy, PreviewSource::NativeFfmpeg) => ProxyJob::QuickMasterOnDemand,
         (ExportSource::Original, PreviewSource::NativeFfmpeg) => {
             unreachable!(
                 "NativeFfmpeg preview implies FullProxy export (decide() always pairs them)"
@@ -515,10 +508,8 @@ mod tests {
     }
 
     #[test]
-    fn job_quick_then_full_for_proxy_both() {
-        // Every FullProxy-export source gets a quick proxy first (preview),
-        // then the full master — no small-source skip-quick split.
-        assert_eq!(job_for(BOTH_PROXY), ProxyJob::QuickThenFull);
+    fn a_full_proxy_export_source_builds_only_its_quick_proxy_at_import() {
+        assert_eq!(job_for(BOTH_PROXY), ProxyJob::QuickMasterOnDemand);
     }
 
     // --- initial_decode_route + route_needs_decision: the fresh-import gate ---
@@ -527,18 +518,20 @@ mod tests {
     fn fresh_video_import_runs_the_routing_decision() {
         // REGRESSION: a freshly probed video must NOT start on Bypass — see
         // `initial_decode_route`.
-        assert!(route_needs_decision(&initial_decode_route(
-            MediaKind::Video
-        )));
+        assert!(route_needs_decision(
+            &initial_decode_route(MediaKind::Video),
+            || false
+        ));
     }
 
     #[test]
     fn fresh_non_video_import_needs_no_decision() {
         // Audio/image have no proxy concept; their fresh route is Bypass (and the
         // decision gate isn't consulted for them in enqueue_for_media anyway).
-        assert!(!route_needs_decision(&initial_decode_route(
-            MediaKind::Audio
-        )));
+        assert!(!route_needs_decision(
+            &initial_decode_route(MediaKind::Audio),
+            || false
+        ));
         assert_eq!(initial_decode_route(MediaKind::Audio), DecodeRoute::Bypass);
     }
 
@@ -546,16 +539,37 @@ mod tests {
     fn persisted_bypass_skips_decision_on_reopen() {
         // A deliberately-decided, persisted Bypass (project re-open) only re-fans
         // decorations — the open-time GOP-rescan-avoidance optimization is preserved.
-        assert!(!route_needs_decision(&DecodeRoute::Bypass));
+        assert!(!route_needs_decision(&DecodeRoute::Bypass, || false));
     }
 
     #[test]
-    fn proxied_with_missing_full_master_reruns_decision() {
-        // A Proxied source whose full master isn't on disk still needs the build.
-        assert!(route_needs_decision(&DecodeRoute::Proxied {
-            quick_proxy: None,
-            full_proxy: Some("/no/such/file.mp4".into()),
-            format_version: 0,
-        }));
+    fn proxied_with_no_derivative_in_the_cache_reruns_decision() {
+        // A path the project names is not a derivative: only the cache says.
+        assert!(route_needs_decision(
+            &DecodeRoute::Proxied {
+                quick_proxy: Some("/etc/hosts".into()),
+                full_proxy: Some("/no/such/file.mp4".into()),
+                format_version: 0,
+            },
+            || false
+        ));
+    }
+
+    #[test]
+    fn a_cached_derivative_settles_the_decision_without_a_master() {
+        for route in [
+            DecodeRoute::Proxied {
+                quick_proxy: None,
+                full_proxy: None,
+                format_version: 0,
+            },
+            DecodeRoute::NativeSw {
+                quick_proxy: None,
+                full_proxy: None,
+                format_version: 0,
+            },
+        ] {
+            assert!(!route_needs_decision(&route, || true), "{route:?}");
+        }
     }
 }

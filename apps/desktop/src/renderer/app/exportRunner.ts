@@ -24,7 +24,6 @@ import {
   type ProjectSummary,
 } from "../ipc";
 import { type ExportState } from "../panels/ExportPanel";
-import { type ProxyState } from "../panels/mediaReadiness";
 import { type PreviewSurfaceHandle } from "../preview/PreviewSurface";
 import { hasVisibleContent, referencedVideoMediaIds } from "../render/activeVideoLayers";
 import { classifyWebcodecsDecodability } from "../render/decoder/probeSourceDecodable";
@@ -54,6 +53,7 @@ import {
   ExportProxyFailed,
   prepareExportMedia,
   runAudioFxGate,
+  masterReady,
   waitForProxies,
   type AudioFxGateOutcome,
   type ProbeState,
@@ -137,7 +137,6 @@ export function queuedMuxMessage(t: TFunction, holders: ExportResourceBlock["hol
 
 export function createExportRunner(deps: {
   previewRef: React.RefObject<PreviewSurfaceHandle | null>;
-  proxyStateRef: React.MutableRefObject<Map<string, ProxyState>>;
   decodeProbeMemo: React.MutableRefObject<Map<string, ProbeState>>;
   t: TFunction;
   onState: (state: ExportState | null) => void;
@@ -146,7 +145,7 @@ export function createExportRunner(deps: {
   /// The host renderer's capability; the shared query unless a test injects one.
   capability?: () => Promise<RendererCapability>;
 }) {
-  const { previewRef, proxyStateRef, decodeProbeMemo, t } = deps;
+  const { previewRef, decodeProbeMemo, t } = deps;
   const capability = deps.capability ?? rendererCapability;
   /// The UI sentence for a refusal: renderer and the features, in the UI's words.
   const cannotDrawDetail = (r: RendererCannotDraw) => t("export.renderer_cannot_draw", {
@@ -237,50 +236,50 @@ export function createExportRunner(deps: {
       bitDepth: compositeBitDepth(settings),
       media: referencedMedia,
     });
-    const prep = await prepareExportMedia(proxyWaitScope(referencedMedia, decodeRouting), {
-      probe: (url) => classifyWebcodecsDecodability(url),
-      ensureFullProxy: (id) => ensureFullProxy(id),
-      proxyStateOf: (id) => proxyStateRef.current.get(id),
-      urlForOriginal: (m) => convertFileSrc(m.path),
-      memo: decodeProbeMemo.current,
+    // Listen for proxy failures BEFORE asking for any master: a build that
+    // fails at once (a missing source) reports before the wait below begins,
+    // and a failure heard by nobody would leave the export waiting for ever.
+    const proxyErrors = new Set<string>();
+    const proxyErrorListeners = new Set<(mediaId: string) => void>();
+    const stopProxyErrors = await listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
+      if (e.payload.kind !== "proxy") return;
+      proxyErrors.add(e.payload.media_id);
+      for (const cb of [...proxyErrorListeners]) cb(e.payload.media_id);
     });
-    if (prep.failed.length > 0) {
-      const labels = prep.failed.map((id) => store.mediaById.get(id)?.label ?? id).join(", ");
-      return { ok: false, detail: t("export.failed_prepare", { labels }) };
-    }
-    if (prep.waiting.length > 0) {
-      onWaiting(prep.waiting.map((id) => store.mediaById.get(id)?.label ?? id));
-      try {
-        await waitForProxies(prep.waiting, {
-          pathReady: (id) => {
-            const m = useProjectStore.getState().mediaById.get(id);
-            return m != null && resolveDecode(m).exportPath != null;
-          },
-          subscribeStore: (cb) => useProjectStore.subscribe(cb),
-          onProxyError: (cb) => {
-            // `listen` is async; guard against it resolving after cleanup
-            // (which would leak the listener).
-            let off: (() => void) | null = null;
-            let disposed = false;
-            void listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
-              if (e.payload.kind === "proxy") cb(e.payload.media_id);
-            }).then((u) => {
-              if (disposed) u();
-              else off = u;
-            });
-            return () => {
-              disposed = true;
-              off?.();
-            };
-          },
-          signal,
-        });
-      } catch (e) {
-        if (e instanceof ExportCancelled) return { ok: false, detail: null };
-        return { ok: false, detail: gateFailureDetail(e, (id) => t("export.failed_prepare", { labels: store.mediaById.get(id)?.label ?? id })) };
+    try {
+      const prep = await prepareExportMedia(proxyWaitScope(referencedMedia, decodeRouting), {
+        probe: (url) => classifyWebcodecsDecodability(url),
+        ensureFullProxy: (id) => ensureFullProxy(id),
+        urlForOriginal: (m) => convertFileSrc(m.path),
+        memo: decodeProbeMemo.current,
+      });
+      if (prep.waiting.length > 0) {
+        onWaiting(prep.waiting.map((id) => store.mediaById.get(id)?.label ?? id));
+        try {
+          await waitForProxies(prep.waiting, {
+            pathReady: (id) => {
+              const m = useProjectStore.getState().mediaById.get(id);
+              if (prep.masters.includes(id)) return masterReady(m);
+              return m != null && resolveDecode(m).exportPath != null;
+            },
+            subscribeStore: (cb) => useProjectStore.subscribe(cb),
+            onProxyError: (cb) => {
+              proxyErrorListeners.add(cb);
+              // Failures heard while the masters were being asked for.
+              for (const id of proxyErrors) cb(id);
+              return () => { proxyErrorListeners.delete(cb); };
+            },
+            signal,
+          });
+        } catch (e) {
+          if (e instanceof ExportCancelled) return { ok: false, detail: null };
+          return { ok: false, detail: gateFailureDetail(e, (id) => t("export.failed_prepare", { labels: store.mediaById.get(id)?.label ?? id })) };
+        }
       }
+      return { ok: true, decodeRouting };
+    } finally {
+      stopProxyErrors();
     }
-    return { ok: true, decodeRouting };
   }
 
   /// `render_frames`: the composition at each time, rendered by the export

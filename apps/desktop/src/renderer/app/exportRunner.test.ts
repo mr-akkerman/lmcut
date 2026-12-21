@@ -190,7 +190,7 @@ function mount(previewRef = createRef<PreviewSurfaceHandle>(), cap: RendererCapa
   return renderHook(() => {
     const [exportState, setState] = useState<ExportState | null>(null);
     const runner = useMemo(() => createExportRunner({
-previewRef, proxyStateRef: { current: new Map() }, decodeProbeMemo: { current: new Map() },
+previewRef, decodeProbeMemo: { current: new Map() },
       t: translate as TFunction, onState: setState, cancel: () => controller.abort(), publish: async () => output,
       capability: async () => cap,
 }), []);

@@ -112,7 +112,9 @@ export function ExportPanel({
     : state.kind === "error" ? t(retryable ? "export.pending_title" : "export.notify_failed_title") : t("export.title");
   const phase = cancelling ? t("export.cancelling") : state.kind === "progress" ? t("export.phase_encode")
     : state.kind === "finalizing" ? t(FINALIZE_STEP_KEY[state.step])
-      : state.kind === "preparing" ? state.message ?? t("export.phase_prepare") : t("export.starting");
+      : state.kind === "preparing" ? state.message ?? (state.labels.length > 0
+        ? t("export.preparing", { labels: state.labels.join(", ") }) : t("export.phase_prepare"))
+        : t("export.starting");
 
   const runAction = async (action: () => Promise<void>) => {
     if (pendingAction) return;

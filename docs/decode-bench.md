@@ -15,7 +15,10 @@ readback; ADR 0029).
   synthetic clips: `h264-1080`, `h264-2160`, `hevc-1080`, `hevc-2160`,
   `vp9-1080`, `av1-1080`, `hi10p-1080` (HEVC Main10; the name is historical),
   `prores-1080`, `prores-2160`, `dnxhr-1080`, `mpeg2-1080`. VC-1/WMV3 has no
-  fixture: ffmpeg has no encoder for it.
+  fixture: ffmpeg has no encoder for it. Camera-shaped rows at the rate they
+  are shot: `hevc10-2160p60` (iPhone 4K60 HDR: HEVC Main10, HLG),
+  `h264-2160p60` (iPhone 4K60 SDR), `xavc-2160p25` (Sony XAVC S-like: H.264
+  High L5.1, 100 Mb/s, GOP 12 with B-frames).
 
 ## Strategies
 

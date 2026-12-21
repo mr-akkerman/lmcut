@@ -124,7 +124,7 @@ export interface FrameSelection {
 /// (export) satisfies them as documented no-ops (Null Object). The trailing
 /// members are honestly optional — an engine that cannot provide a value simply
 /// omits the method (WebCodecs has decodeQueueSize, FfmpegSource does not;
-/// onFatalError is FfmpegSource-only, WebCodecs self-heals internally).
+/// both engines report a terminal failure through onFatalError).
 export interface PreviewDecodeDevice {
   kind: 'hardware' | 'software' | 'browser';
   backend: string;
@@ -161,8 +161,9 @@ export interface DecodeSession {
   /// sessions with no preload stage.
   handoffTimings?(): HandoffTimingSummary | null;
   isLookaheadFull?(): boolean;
-  /// Terminal ffmpeg-engine failure (after in-place HW→SW fallback also fails).
-  /// FfmpegSource-only; the Compositor wires it to `markFfmpegUnusable`.
+  /// Terminal engine failure: ffmpeg after its in-place HW→SW fallback also
+  /// fails, WebCodecs after its software downgrade or once frames had flowed.
+  /// The Compositor marks that engine unusable for the media.
   onFatalError?(cb: (reason: string) => void): void;
 }
 

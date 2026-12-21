@@ -480,6 +480,7 @@ fn session_thread(
     shutdown: Arc<AtomicBool>,
     flow: Arc<PreviewFlow>,
 ) {
+    let videotoolbox = accel == DecodeAccel::VideoToolbox;
     let mut stream = match SwVideoStream::open_with_accel(&path, out_format, accel, out_scale) {
         Ok(s) => s,
         Err(e) => {
@@ -487,6 +488,15 @@ fn session_thread(
             return;
         }
     };
+    // The probe refuses such a file before decoding (`HW_FILE_REFUSAL`, never
+    // cached for the class); this check covers an open whose class verdict
+    // came from another file. The renderer moves the clip to the software lane.
+    if videotoolbox {
+        if let Some(reason) = stream.videotoolbox_loses_pictures() {
+            let _ = init_tx.send(Err(reason));
+            return;
+        }
+    }
     stream.set_output_cadence(output_cadence);
     let info = PreviewSwOpenInfo {
         width: stream.out_width,

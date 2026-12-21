@@ -344,7 +344,7 @@ async fn scan(video: &Path, duration_us: i64, step_us: i64) -> Result<Vec<Sample
 
     let limit = scan_timeout(duration_us);
     let vf = format!("fps=fps=1000000/{step_us},scale={SPAN_FRAME_WIDTH}:-2");
-    let mut child = crate::ffmpeg::command(Bound::Timeout(limit))
+    let mut child = crate::ffmpeg::command_for(&_permit, Bound::Timeout(limit))
         .args([
             "-nostdin",
             "-hide_banner",

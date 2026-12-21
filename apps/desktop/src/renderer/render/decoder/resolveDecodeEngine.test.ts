@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveDecodeEngine, type DecodeResolveInputs } from "./decodeEngine";
+import { autoPreferredEngine, resolveDecodeEngine, type DecodeResolveInputs } from "./decodeEngine";
 
 function base(over: Partial<DecodeResolveInputs>): DecodeResolveInputs {
   return {
     setting: "auto",
+    autoPrefers: "ffmpeg",
     componentAvailable: true,
     useProxySource: false,
     proxyReady: false,
@@ -97,5 +98,50 @@ describe("resolveDecodeEngine — source axis", () => {
     expect(resolveDecodeEngine(base({
       useProxySource: true, proxyReady: false, proxyUrl: null,
     }))).toMatchObject({ engine: "webcodecs", source: "proxy", status: "pending", target: null });
+  });
+});
+
+describe("resolveDecodeEngine — auto where WebCodecs comes first (macOS)", () => {
+  const mac = (over: Partial<DecodeResolveInputs>) => base({ autoPrefers: "webcodecs", ...over });
+
+  it("plays the original on webcodecs once the sweep has decoded it", () => {
+    expect(resolveDecodeEngine(mac({ webcodecsCanDecodeOriginal: "ok" }))).toMatchObject({
+      engine: "webcodecs", source: "original", status: "ok", target: "lmcut-media://a.mov",
+    });
+  });
+  it("holds an untested original on ffmpeg rather than leaving it blank", () => {
+    expect(resolveDecodeEngine(mac({ webcodecsCanDecodeOriginal: "untested" }))).toMatchObject({
+      engine: "ffmpeg", status: "ok", target: "C:/src/a.mov",
+    });
+  });
+  it("plays a source WebCodecs cannot decode on ffmpeg", () => {
+    expect(resolveDecodeEngine(mac({ webcodecsCanDecodeOriginal: "fail" }))).toMatchObject({
+      engine: "ffmpeg", status: "ok",
+    });
+  });
+  it("waits on webcodecs when ffmpeg is absent or has failed", () => {
+    expect(resolveDecodeEngine(mac({ componentAvailable: false })).status).toBe("pending");
+    expect(resolveDecodeEngine(mac({ ffmpegUsable: false, webcodecsCanDecodeOriginal: "ok" }))).toMatchObject({
+      engine: "webcodecs", status: "ok",
+    });
+    expect(resolveDecodeEngine(mac({ ffmpegUsable: false, webcodecsCanDecodeOriginal: "fail" }))).toMatchObject({
+      engine: "webcodecs", status: "unsupported",
+    });
+  });
+  it("leaves the pinned settings alone", () => {
+    expect(resolveDecodeEngine(mac({ setting: "ffmpeg", webcodecsCanDecodeOriginal: "ok" })).engine).toBe("ffmpeg");
+    expect(resolveDecodeEngine(mac({ setting: "webcodecs" })).status).toBe("pending");
+  });
+  it("still sends a proxy to webcodecs", () => {
+    expect(resolveDecodeEngine(mac({ useProxySource: true, proxyReady: true, proxyUrl: "lmcut-media://p.mp4" }))).toMatchObject({
+      engine: "webcodecs", source: "proxy", status: "ok",
+    });
+  });
+});
+
+describe("autoPreferredEngine", () => {
+  it("puts WebCodecs first on macOS and ffmpeg first elsewhere", () => {
+    expect(autoPreferredEngine(true)).toBe("webcodecs");
+    expect(autoPreferredEngine(false)).toBe("ffmpeg");
   });
 });
