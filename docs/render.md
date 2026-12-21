@@ -153,6 +153,9 @@ applies. With nothing beneath it, no enabled effect (`adjustment-empty` in
 the audit) or an opacity of 0 the layer is skipped and nothing nests. At most
 16 Adjustment passes run per composition per frame (`MAX_ADJUSTMENT_PASSES`);
 a further one is skipped, in preview and export alike.
+Clips' crop and effect filters run nested inside that pass; Pixi would clip
+them to the canvas measured at the pass's resolution rather than the preview's,
+so `nestedFilterViewport.ts` corrects the viewport it clips to.
 
 ### Effect masks
 
