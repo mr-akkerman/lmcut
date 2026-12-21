@@ -54,6 +54,9 @@ export interface RefusalContext {
   /// Whether the project already holds `id` — false for the layer the refused
   /// command was adding.
   hasLayer(id: string): boolean;
+  /// The layer the refused command was adding, by the name the caller hinted
+  /// (`RefusalHints.newLayer`); any other id, as `layer` names it.
+  newLayer(id: string): string;
   track(id: string): string;
   /// A link, named the way the timeline shows it: its label tab if it has one,
   /// otherwise its MEMBERS. Unlike a layer or a lane, a link has no derived
@@ -88,10 +91,14 @@ export function liveRefusalContext(
     t,
     layer(id) {
       const layer = useProjectStore.getState().layerById.get(id);
-      return layer ? layerDisplayName(layer, t) : hints.newLayer ?? shortId(id);
+      return layer ? layerDisplayName(layer, t) : shortId(id);
     },
     hasLayer(id) {
       return useProjectStore.getState().layerById.has(id);
+    },
+    newLayer(id) {
+      const hinted = hints.newLayer?.trim();
+      return !hinted || useProjectStore.getState().layerById.has(id) ? this.layer(id) : hinted;
     },
     track(id) {
       // A refusal may name a lane in ANY composition; its name counts within
@@ -393,7 +400,7 @@ const VALIDATION_COPY: { [R in ValidationRule]: Spec<ValidationOf<R>> } = {
     args: (e, ctx) => {
       const aIncoming = !ctx.hasLayer(e.a) && ctx.hasLayer(e.b);
       return {
-        incoming: ctx.layer(aIncoming ? e.a : e.b),
+        incoming: ctx.newLayer(aIncoming ? e.a : e.b),
         blocking: ctx.layer(aIncoming ? e.b : e.a),
         track: ctx.track(e.track),
       };

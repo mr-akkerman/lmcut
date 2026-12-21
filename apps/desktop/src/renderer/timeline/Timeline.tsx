@@ -1012,7 +1012,7 @@ export const Timeline = memo(function Timeline({
           if (track === null) revealSpawnedTrack(trackId);
           await onMutated();
         } catch (err) {
-          logMutationFailure(err, "Group drop");
+          logMutationFailure(err, "Group drop", undefined, { newLayer: payload.label });
         }
         return;
       }
