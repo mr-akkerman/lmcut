@@ -109,7 +109,7 @@ six clips:
 | | ready, sorted (s) |
 |---|---|
 | before | 25, 55, 61, 77, 94, 131 |
-| after | 29, 38, 40, 53, 90 (one more at 30) |
+| after | 29, 30, 38, 40, 53, 90 |
 
 The last clip is a Sony one: its parameter-set switching keeps it off
 VideoToolbox, so it decodes in software at 4 threads (37 s of work).

@@ -159,7 +159,7 @@ async fn run_derivative(
             // run side by side instead of one at a time.
             let claim = match kind {
                 JobKind::QuickProxy => crate::resources::BackgroundClaim {
-                    threads: hwaccel::quick_proxy_hardware_threads(cache, &media.path_abs).await,
+                    threads: hwaccel::quick_proxy_hardware_threads(cache, media).await?,
                     priority: crate::resources::Priority::Preview,
                 },
                 // Ten single-frame seeks at 320 px: a frame's decode gains

@@ -73,23 +73,65 @@ fn hw_pass_is_whole(output: &Output) -> bool {
         && !String::from_utf8_lossy(&output.stderr).contains(HW_PICTURE_FAILED)
 }
 
+enum VtProfile {
+    H264,
+    Hevc,
+}
+
+/// The 4:2:0 profiles VideoToolbox decodes: 8-bit H.264, 8- and 10-bit HEVC.
+fn videotoolbox_profile(media: &crate::state::MediaItem) -> Option<VtProfile> {
+    let video = media.metadata.video.as_ref()?;
+    let eight_bit = matches!(video.pix_fmt.as_str(), "yuv420p" | "yuvj420p" | "nv12");
+    let ten_bit = matches!(video.pix_fmt.as_str(), "yuv420p10le" | "p010le");
+    let hevc = video.codec.eq_ignore_ascii_case("hevc") || video.codec.eq_ignore_ascii_case("hvc1");
+    if hevc && (eight_bit || ten_bit) {
+        Some(VtProfile::Hevc)
+    } else if super::proxy_decision::codec_is_h264(&video.codec) && eight_bit {
+        Some(VtProfile::H264)
+    } else {
+        None
+    }
+}
+
 /// CPU threads a quick proxy needs when VideoToolbox decodes it. Measured on
-/// an M4 Max (docs/notes/playback-perf-macos-2026-12-21.md#quick-proxy-concurrency):
+/// an M4 Max (docs/notes/playback-perf-macos-2026-12-21.md#queue-and-claims):
 /// 4K H.264 ran as fast on one thread as on four, and 10-bit HEVC needed two
 /// for its pixel-format conversion. Four such jobs side by side took half the
 /// time of four in a row at four threads each.
 const VIDEOTOOLBOX_PROXY_THREADS: u32 = 2;
 
-/// The thread claim of a quick proxy of `input` when the hardware decodes it:
-/// `Some` only for VideoToolbox, the one hardware path measured, on a source
-/// it keeps whole. `None` claims the task-thread limit, as software needs.
+/// The thread claim of a quick proxy of `media` when the hardware decodes it:
+/// `Some` only for VideoToolbox, the one hardware path measured, and only for
+/// the codecs and profiles it decodes. `None` claims the task-thread limit, as software
+/// needs.
+///
+/// An H.264 source must first pass the parameter-set check, which runs ffprobe
+/// on it: that runs on the admitted preparation lane, and only on the file the
+/// item recorded, so neither an unadmitted process nor a path the project
+/// merely names reaches ffprobe before the job's own admission and check.
 pub async fn quick_proxy_hardware_threads(
     cache: &crate::cache::CacheLayout,
-    input: &Path,
-) -> Option<u32> {
-    (preferred_hwaccel() == Some("videotoolbox")
-        && !videotoolbox_loses_pictures(cache, input).await)
-        .then_some(VIDEOTOOLBOX_PROXY_THREADS)
+    media: &crate::state::MediaItem,
+) -> anyhow::Result<Option<u32>> {
+    if preferred_hwaccel() != Some("videotoolbox") {
+        return Ok(None);
+    }
+    match videotoolbox_profile(media) {
+        Some(VtProfile::Hevc) => Ok(Some(VIDEOTOOLBOX_PROXY_THREADS)),
+        Some(VtProfile::H264) => {
+            let recorded = (media.file_size, media.file_mtime);
+            if crate::io::probe::stat_file(&media.path_abs).ok() != Some(recorded) {
+                return Ok(None);
+            }
+            let _lane = tokio::select! {
+                permit = crate::resources::import_preparation() => permit?,
+                _ = cache.cancelled() => anyhow::bail!("workspace cancelled"),
+            };
+            Ok((!videotoolbox_loses_pictures(cache, &media.path_abs).await)
+                .then_some(VIDEOTOOLBOX_PROXY_THREADS))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Whether ffmpeg's VideoToolbox hwaccel would drop pictures of `input`: an
@@ -97,6 +139,36 @@ pub async fn quick_proxy_hardware_threads(
 /// crate's `videotoolbox_loses_pictures` for why). Unknown reads as `false`;
 /// the stderr check in the runner still catches a lossy hardware pass.
 async fn videotoolbox_loses_pictures(cache: &crate::cache::CacheLayout, input: &Path) -> bool {
+    // One answer per file state: a quick proxy asks before its admission and
+    // again in the transcode runner.
+    static SEEN: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, (u64, u64)), bool>>,
+    > = std::sync::LazyLock::new(Default::default);
+    let key = crate::io::probe::stat_file(input)
+        .ok()
+        .map(|stat| (input.to_path_buf(), stat));
+    if let Some(seen) = key.as_ref().and_then(|k| {
+        SEEN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(k)
+            .copied()
+    }) {
+        return seen;
+    }
+    let Some(verdict) = probe_loses_pictures(cache, input).await else {
+        return false;
+    };
+    if let Some(key) = key {
+        SEEN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key, verdict);
+    }
+    verdict
+}
+
+/// `videotoolbox_loses_pictures` without the memo; `None` when ffprobe gave no
+/// answer, which is not remembered.
+async fn probe_loses_pictures(cache: &crate::cache::CacheLayout, input: &Path) -> Option<bool> {
     let mut command = FfmpegCommand::ffprobe(Bound::Timeout(std::time::Duration::from_secs(30)));
     command
         .args([
@@ -119,14 +191,18 @@ async fn videotoolbox_loses_pictures(cache: &crate::cache::CacheLayout, input: &
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let Ok(output) = cache.command_output(&mut command).await else {
-        return false;
-    };
-    let text = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() || !text.lines().any(|l| l == "codec_name=h264") {
-        return false;
+    let output = cache.command_output(&mut command).await.ok()?;
+    if !output.status.success() {
+        return None;
     }
-    avcc_parameter_set_counts(&parse_hex_dump(&text)).is_some_and(|(sps, pps)| sps > 1 || pps > 1)
+    let text = String::from_utf8_lossy(&output.stdout);
+    if !text.lines().any(|l| l == "codec_name=h264") {
+        return Some(false);
+    }
+    Some(
+        avcc_parameter_set_counts(&parse_hex_dump(&text))
+            .is_some_and(|(sps, pps)| sps > 1 || pps > 1),
+    )
 }
 
 /// Native ffmpeg `-hwaccel` name for the current OS, if any.
