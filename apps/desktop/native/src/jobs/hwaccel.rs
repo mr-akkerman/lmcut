@@ -134,6 +134,9 @@ pub async fn quick_proxy_hardware_threads(
     }
 }
 
+/// A file's path and its (size, mtime) state.
+type FileState = (std::path::PathBuf, (u64, u64));
+
 /// Whether ffmpeg's VideoToolbox hwaccel would drop pictures of `input`: an
 /// H.264 stream whose `avcC` carries more than one SPS or PPS (see the decode
 /// crate's `videotoolbox_loses_pictures` for why). Unknown reads as `false`;
@@ -141,9 +144,8 @@ pub async fn quick_proxy_hardware_threads(
 async fn videotoolbox_loses_pictures(cache: &crate::cache::CacheLayout, input: &Path) -> bool {
     // One answer per file state: a quick proxy asks before its admission and
     // again in the transcode runner.
-    static SEEN: std::sync::LazyLock<
-        std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, (u64, u64)), bool>>,
-    > = std::sync::LazyLock::new(Default::default);
+    static SEEN: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<FileState, bool>>> =
+        std::sync::LazyLock::new(Default::default);
     let key = crate::io::probe::stat_file(input)
         .ok()
         .map(|stat| (input.to_path_buf(), stat));
