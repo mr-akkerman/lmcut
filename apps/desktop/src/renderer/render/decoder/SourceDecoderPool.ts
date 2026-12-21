@@ -180,6 +180,9 @@ export class SourceHandle {
   /// 'prefer-software'`. Prevents repeated downgrade attempts when
   /// the software path also errors.
   private downgraded = false;
+  /// Terminal-failure subscriber (`onFatalError`), called at most once.
+  private fatalCb: ((reason: string) => void) | null = null;
+  private fatalFired = false;
   /// Diagnostic throughput counter: outputs in the current ~1s
   /// window. Logged + reset every 1000ms so we can read actual
   /// decoder fps from the console (vs reasoning about it from
@@ -230,6 +233,14 @@ export class SourceHandle {
   /// Subscribe to "first frame decoded" notification. Fires exactly
   /// once per SourceHandle. If the first frame already landed before
   /// the caller subscribed, the callback fires synchronously.
+  /// A decoder error nothing here can recover from: the codec closed after the
+  /// one software downgrade, or after frames had already been emitted. The
+  /// Compositor wires it to `markWebcodecsUnusable`, so `auto` re-resolves the
+  /// original onto ffmpeg instead of holding a frozen clip.
+  onFatalError(cb: (reason: string) => void): void {
+    this.fatalCb = cb;
+  }
+
   onFirstFrame(cb: () => void): void {
     if (this.firedFirstFrame) {
       cb();
@@ -392,6 +403,9 @@ export class SourceHandle {
           this.downgradeToSoftware();
         } else if (action.kind === "inactivity-rebuild") {
           this.rebuildAfterInactivity();
+        } else if (dec.state === "closed" && !this.fatalFired) {
+          this.fatalFired = true;
+          this.fatalCb?.(err.message);
         }
       },
     });

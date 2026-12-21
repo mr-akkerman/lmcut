@@ -2565,7 +2565,7 @@ const enUS = {
     decode_engine_ffmpeg_desc: "Decodes every format, accurate colors",
     decode_engine_webcodecs: "Lite",
     decode_engine_webcodecs_tag: "webcodecs",
-    decode_engine_webcodecs_desc: "Lighter; fewer formats, slight color shift",
+    decode_engine_webcodecs_desc: "Lighter; fewer formats, softer color edges",
     decode_engine_unavailable: "Standard engine unavailable: {{reason}}",
     decode_engine_unavailable_suffix: "unavailable",
     playback_resolution: "Playback resolution",

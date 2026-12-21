@@ -46,6 +46,24 @@ On this machine the Standard engine loses both sustained playback and seek,
 the condition [preview.md](../preview.md) names for reopening "Why `auto`
 prefers Standard".
 
+## Preview color, Standard against WebCodecs
+
+The 1080p color charts (`test_1080p_color_{709,601}ltd.mp4`) previewed at full
+resolution on each engine, the capture compared with ffmpeg's decode of the
+same frame at the source matrix and range.
+
+| chart | engine | mean offset in flat areas, R/G/B (of 255) | mean error at color edges |
+|---|---|---|---|
+| 709 limited | Standard (VideoToolbox) | 0.15 / 0.30 / 0.10 | 0.20 |
+| 709 limited | WebCodecs | 0.15 / 0.30 / 0.10 | 3.46 |
+| 601 limited | Standard | 0.10 / 0.25 / 0.00 | 0.13 |
+| 601 limited | WebCodecs | 0.10 / 0.25 / 0.00 | 3.42 |
+
+No color shift: the matrix and range are right on both. WebCodecs frames carry
+softer chroma at saturated edges (its chroma upsampling, against the owned
+ingest's point sampling); the chart's whole-frame PSNR drops from 53–58 dB to
+37–46 dB on that alone.
+
 ## Proxy build time
 
 Wall seconds from the import call to the proxy landing, 60 s of media.

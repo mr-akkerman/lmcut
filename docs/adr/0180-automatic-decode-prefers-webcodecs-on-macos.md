@@ -44,9 +44,17 @@ the GPU.
 
 ## Consequences
 
-- SDR color on macOS previews through the gated WebCodecs chokepoint of
-  ADR 0014 instead of the owned NV12 ingest of ADR 0032; both are verified
-  conversions. HDR is the same tolerated gap on either path (ADR 0014).
+- SDR color on macOS previews through the WebCodecs chokepoint of ADR 0014
+  instead of the owned NV12 ingest of ADR 0032. Measured on the color charts:
+  the same matrix and range, no offset, but softer chroma at saturated edges
+  ([findings](../notes/playback-perf-macos-2026-12-21.md#preview-color-standard-against-webcodecs)).
+- Neither path has an owned HDR pipeline, and they differ: WebCodecs frames go
+  through Chromium's implicit HDR→SDR tone map (the tolerated gap of
+  ADR 0014), the Standard lane's 10-bit ingest applies no tone map at all.
+- A runtime WebCodecs failure past its software downgrade marks the media
+  WebCodecs-unusable (`onFatalError`), so `auto` falls back to Standard; a
+  probe whose verdict would swap engines runs during playback; a failed swap
+  backs off.
 - WebCodecs-blind originals (ProRes, DNxHR, MPEG-2) still preview on Standard.
 - Opening a project decodes each clip on ffmpeg until its sweep verdict lands,
   two probes at a time; a long project swaps engines clip by clip in the first

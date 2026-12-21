@@ -55,6 +55,9 @@ test('macOS probe timeout preserves IPC, reaps its host and leaves the capabilit
     // Exercise the real fallback and a subsequent export in the same session.
     await newProject(page, { parentFolder: tmpDir('lmcut-probe-project-'), name: 'Probe recovery',
       canvas: { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1 } })
+    // Standard pinned: under `auto` macOS would play this H.264 on WebCodecs
+    // (ADR 0180), and the fallback under test is the Standard engine's.
+    await page.evaluate(() => (window as any).api.backend.invoke('app_settings_set', { patch: { decode_engine: 'ffmpeg' } }))
     const { layerId } = await importAndPlaceMedia(page, { mediaAbsPath: path.resolve('e2e/fixtures/media/test_1080p_30fps_6s.mp4') })
     await page.waitForFunction(id => {
       try { return (window as any).__lmcutTest.activeClipProbe(id)?.spriteBound }

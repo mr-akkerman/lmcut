@@ -111,7 +111,8 @@ device-loss recovery.
   appears in a resolver input or output.
 
 `resolveDecodeEngine` (`decoder/decodeEngine.ts`) is pure. Its inputs are the
-setting, whether the native-decode component is loaded, the proxy intent and
+setting, the engine `auto` tries first on this platform (`autoPrefers`), whether
+the native-decode component is loaded, the proxy intent and
 whether the proxy is ready, the session's WebCodecs-original verdict, and
 whether ffmpeg has failed terminally for this source. It writes nothing.
 `resolvePreviewSource` gathers these inputs for both playback and
@@ -128,7 +129,7 @@ key }`:
 
 | Setting | Label | Resolves to |
 |---|---|---|
-| `auto` (default) | Automatic | macOS: `webcodecs` once the decodability sweep has decoded the original; `ffmpeg` while it is untested or if WebCodecs cannot decode it. Elsewhere: `ffmpeg` when the component is loaded and has not failed for this source, else `webcodecs` |
+| `auto` (default) | Automatic | macOS: `webcodecs` once the decodability sweep has decoded the original; `ffmpeg` while it is untested or if WebCodecs cannot decode it, when the component is loaded and has not failed for this source, else `webcodecs`. Elsewhere: `ffmpeg` when the component is loaded and has not failed for this source, else `webcodecs` |
 | `ffmpeg` | Standard | `ffmpeg`; `unsupported` if the component is missing or has failed for this source |
 | `webcodecs` | Lite | `webcodecs` |
 
@@ -151,7 +152,11 @@ lost both sustained playback (one 4K60 HEVC 10-bit clip against four or more)
 and seek
 ([findings](notes/playback-perf-macos-2026-12-21.md)). An untested original is
 held on Standard until the sweep's verdict, so the engine swaps once per clip
-after a project opens.
+after a project opens. A probe whose verdict would move a clip to another engine
+runs during playback too. A WebCodecs decoder that fails at runtime past its
+software downgrade marks the media WebCodecs-unusable, and `auto` moves the
+original back to Standard. A swap that fails holds that target off for 2 s,
+doubling to 60 s.
 
 Export uses the same Automatic/Standard/Lite vocabulary through
 `resolveExportDecodeRouting`. The routing table is frozen at export start (see

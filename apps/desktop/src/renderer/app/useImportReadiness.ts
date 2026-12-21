@@ -12,6 +12,7 @@ import {
   MEDIA_JOB_EVENTS,
   type MediaJobEvent,
   type ImportEntry,
+  type MediaSummary,
   type ProjectSummary,
 } from "../ipc";
 import { type ProxyState } from "../panels/mediaReadiness";
@@ -211,7 +212,7 @@ export function useImportReadiness(deps: {
     memo: decodeProbeMemo.current,
     available: () => !resourcePressure(),
     probe: (media, signal) => classifyWebcodecsDecodability(convertFileSrc(media.path), 2500, signal,
-      resolvePreviewSource(media, false).status === 'pending'),
+      previewWaitsOnVerdict(media)),
     forget: id => {
       routeCorrected.current.delete(id);
       notifiedFailureIds.current.delete(id);
@@ -395,4 +396,13 @@ export function useImportReadiness(deps: {
     importMediaFiles,
     importPaths,
   };
+}
+
+/** Whether what the preview shows for `media` now hangs on its WebCodecs
+ * verdict: the clip is pending on it, or the verdict moves it to another
+ * engine (on macOS `auto` holds an untested original on ffmpeg until then).
+ * Such a probe runs during playback too; a purely background one waits. */
+function previewWaitsOnVerdict(media: MediaSummary): boolean {
+  const untested = resolvePreviewSource(media, false);
+  return untested.status === 'pending' || untested.engine !== resolvePreviewSource(media, true).engine;
 }

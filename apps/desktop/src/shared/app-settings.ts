@@ -82,8 +82,8 @@ export interface AppSettings {
   /// When false, the preview compositor skips all effect filters (LOD
   /// toggle for scrub performance). Default true.
   preview_effects_enabled: boolean;
-  /// Preview decode engine: `auto` picks the best engine per clip (FFmpeg when
-  /// its component is present, else WebCodecs); `ffmpeg` (Standard) plays every
+  /// Preview decode engine: `auto` picks the best engine per clip (WebCodecs
+  /// first on macOS, FFmpeg first elsewhere — docs/preview.md); `ffmpeg` (Standard) plays every
   /// format; `webcodecs` (Lite) is lightweight but supports fewer formats.
   decode_engine: "auto" | "ffmpeg" | "webcodecs";
   /// Preview playback resolution. `full` ships every decoded frame at source

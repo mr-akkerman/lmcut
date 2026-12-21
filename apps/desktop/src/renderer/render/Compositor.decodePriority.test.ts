@@ -13,6 +13,9 @@ import type {
 import { summaryFixture } from "../testing/summaryFixture";
 import { FrameRing } from "./decoder/FrameRing";
 import { VideoClipSprite } from "./sprite/VideoClipSprite";
+import { isWebcodecsUnusable, resetWebcodecsCapabilitySession } from "./decoder/webcodecsCapability";
+import { isFfmpegUnusable, resetFfmpegCapabilitySession } from "./decoder/ffmpegCapability";
+import type { ResolvedRendererSource } from "./CompositionNode";
 
 function video(id: string, startUs: number, endUs: number): LayerSummary {
   return {
@@ -339,6 +342,127 @@ describe("Compositor preview decode priority wiring", () => {
     } finally {
       compositor.dispose(); repaint.mockRestore(); upload.mockRestore();
       intervals.mockRestore(); clearIntervals.mockRestore();
+    }
+  });
+
+  it("holds a swap target that failed to open off for a growing pause instead of reopening it every frame", async () => {
+    vi.useFakeTimers();
+    const upload = vi.spyOn(VideoClipSprite.prototype, "updateFrame").mockImplementation(function (this: VideoClipSprite) {
+      this.bindExternalTexture(Texture.WHITE);
+    });
+    const acquired: SourceHandleInit[] = [];
+    const sessions = new Map<string, DecodeSession & { disposed: boolean }>();
+    const pool: DecoderPool = {
+      acquire(init) {
+        const existing = sessions.get(init.layerId);
+        if (existing) return existing;
+        acquired.push(init);
+        const ring = new FrameRing();
+        const opens = init.engine === "ffmpeg";
+        if (opens) ring.push({ width: 1, height: 1, close: vi.fn() } as unknown as ImageBitmap, 1_000_000, 33_333);
+        const session = {
+          mediaId: init.mediaId, ring, disposed: false,
+          // The WebCodecs target is refused (capacity, a dead decoder).
+          ensureReady: () => (opens ? Promise.resolve() : Promise.reject(new Error("refused"))),
+          requestFrameAt: async () => {},
+          onFirstFrame: (cb: () => void) => { if (opens) cb(); },
+          dispose() { this.disposed = true; ring.dispose(); },
+        };
+        sessions.set(init.layerId, session);
+        return session;
+      },
+      release(key) { sessions.get(key)?.dispose(); sessions.delete(key); },
+      dispose() { for (const s of sessions.values()) s.dispose(); sessions.clear(); },
+    };
+    let target: ResolvedRendererSource = { engine: "ffmpeg", source: "original", status: "ok",
+      target: "/a.mov", key: "ffmpeg:original:/a.mov" };
+    const compositor = new Compositor({
+      app: { stage: new Container() } as unknown as Application,
+      width: 1920, height: 1080, mode: "preview", pool,
+      resolveSource: () => target, originalAssetUrl: () => null,
+      sourceColor: () => undefined, mediaById: () => undefined,
+    });
+    const repaint = vi.spyOn(compositor, "scheduleRepaint").mockImplementation(() => {});
+    const flush = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+    const webcodecsOpens = () => acquired.filter(init => init.engine === "webcodecs").length;
+    try {
+      compositor.setProject(summary([video("clip", 0, 2_000_000)]));
+      compositor.compositeFrame(1_000_000);
+      target = { engine: "webcodecs", source: "original", status: "ok", target: "wc://a", key: "webcodecs:original:wc://a" };
+      compositor.compositeFrame(1_000_000);
+      await flush();
+      expect(webcodecsOpens()).toBe(1);
+      // Every frame asks for the swap again; none reopens the refused target.
+      for (let i = 0; i < 30; i += 1) compositor.compositeFrame(1_000_000);
+      expect(webcodecsOpens()).toBe(1);
+      vi.advanceTimersByTime(2_000);
+      compositor.compositeFrame(1_000_000);
+      await flush();
+      expect(webcodecsOpens()).toBe(2);
+      // The second failure doubles the pause.
+      vi.advanceTimersByTime(2_000);
+      compositor.compositeFrame(1_000_000);
+      expect(webcodecsOpens()).toBe(2);
+      vi.advanceTimersByTime(2_000);
+      compositor.compositeFrame(1_000_000);
+      expect(webcodecsOpens()).toBe(3);
+      // A different target is not held by the failed one's pause.
+      target = { engine: "ffmpeg", source: "original", status: "ok", target: "/b.mov", key: "ffmpeg:original:/b.mov" };
+      compositor.compositeFrame(1_000_000);
+      expect(compositor.activeClipProbe("clip")?.builtFromKey).toBe(target.key);
+    } finally {
+      compositor.dispose(); repaint.mockRestore(); upload.mockRestore(); vi.useRealTimers();
+    }
+  });
+
+  it("marks the engine of an original that fails at runtime unusable, and leaves a proxy's failure alone", () => {
+    const upload = vi.spyOn(VideoClipSprite.prototype, "updateFrame").mockImplementation(function (this: VideoClipSprite) {
+      this.bindExternalTexture(Texture.WHITE);
+    });
+    const fatal = new Map<string, (reason: string) => void>();
+    const sessions = new Map<string, DecodeSession>();
+    const pool: DecoderPool = {
+      acquire(init) {
+        const existing = sessions.get(init.layerId);
+        if (existing) return existing;
+        const ring = new FrameRing();
+        ring.push({ width: 1, height: 1, close: vi.fn() } as unknown as ImageBitmap, 1_000_000, 33_333);
+        const session: DecodeSession = {
+          mediaId: init.mediaId, ring, disposed: false,
+          ensureReady: async () => {}, requestFrameAt: async () => {},
+          onFirstFrame: cb => cb(),
+          onFatalError: cb => { fatal.set(init.layerId, cb); },
+          dispose() { ring.dispose(); },
+        };
+        sessions.set(init.layerId, session);
+        return session;
+      },
+      release(key) { sessions.get(key)?.dispose(); sessions.delete(key); },
+      dispose() { sessions.clear(); },
+    };
+    const targets: Record<string, ResolvedRendererSource> = {
+      "media-original": { engine: "webcodecs", source: "original", status: "ok", target: "wc://o", key: "webcodecs:original:wc://o" },
+      "media-proxied": { engine: "webcodecs", source: "proxy", status: "ok", target: "wc://p", key: "webcodecs:proxy:wc://p" },
+      "media-native": { engine: "ffmpeg", source: "original", status: "ok", target: "/n.mov", key: "ffmpeg:original:/n.mov" },
+    };
+    const compositor = new Compositor({
+      app: { stage: new Container() } as unknown as Application,
+      width: 1920, height: 1080, mode: "preview", pool,
+      resolveSource: mediaId => targets[mediaId]!, originalAssetUrl: () => null,
+      sourceColor: () => undefined, mediaById: () => undefined,
+    });
+    const repaint = vi.spyOn(compositor, "scheduleRepaint").mockImplementation(() => {});
+    try {
+      compositor.setProject(summary([video("original", 0, 2_000_000), video("proxied", 0, 2_000_000), video("native", 0, 2_000_000)]));
+      compositor.compositeFrame(1_000_000);
+      for (const cb of fatal.values()) cb("decoder closed");
+      expect(isWebcodecsUnusable("media-original")).toBe(true);
+      expect(isWebcodecsUnusable("media-proxied")).toBe(false);
+      expect(isFfmpegUnusable("media-native")).toBe(true);
+      expect(isWebcodecsUnusable("media-native")).toBe(false);
+    } finally {
+      compositor.dispose(); repaint.mockRestore(); upload.mockRestore();
+      resetWebcodecsCapabilitySession(); resetFfmpegCapabilitySession();
     }
   });
 

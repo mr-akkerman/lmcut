@@ -2295,7 +2295,7 @@ const ruRU: RussianResources<Resources> = {
     decode_engine_ffmpeg_desc: "Декодирует любые форматы, точные цвета",
     decode_engine_webcodecs: "Облегчённый",
     decode_engine_webcodecs_tag: "webcodecs",
-    decode_engine_webcodecs_desc: "Легче; меньше форматов, возможен сдвиг цвета",
+    decode_engine_webcodecs_desc: "Легче; меньше форматов, мягче цветовые границы",
     decode_engine_unavailable: "Стандартный движок недоступен: {{reason}}",
     decode_engine_unavailable_suffix: "недоступен",
     playback_resolution: "Разрешение воспроизведения",

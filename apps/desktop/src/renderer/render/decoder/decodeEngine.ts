@@ -30,7 +30,8 @@ export interface DecodeResolveInputs {
   proxyUrl: string | null;
   originalPath: string;
   originalUrl: string;
-  /// Consulted ONLY on webcodecs × original. FFmpeg decodes any original.
+  /// Consulted on webcodecs × original, and by `auto` when WebCodecs comes
+  /// first. FFmpeg decodes any original.
   webcodecsCanDecodeOriginal: WebcodecsOriginalVerdict;
   /// false once the ffmpeg engine has terminally failed for this source this
   /// session — a runtime signal, gathered by the caller; the resolver stays pure.
