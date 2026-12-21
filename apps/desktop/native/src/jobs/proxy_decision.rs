@@ -130,24 +130,15 @@ pub fn initial_decode_route(kind: MediaKind) -> DecodeRoute {
 /// decorations. Fresh imports start on a route that returns true here (see
 /// `initial_decode_route`); on project re-open a persisted `Bypass` is an
 /// already-made decision (decorations only), and a `Proxied` or `NativeSw`
-/// source is decided once a derivative of it is on disk. The master is built
-/// on demand, so its absence alone is no reason to decide again: that would
-/// reset the route and blank the preview on every open.
-pub fn route_needs_decision(route: &DecodeRoute) -> bool {
+/// source is decided once a derivative of it is in the cache:
+/// `derivative_cached` says so from the cache layout, never from a path the
+/// project names. The master is built on demand, so its absence alone is no
+/// reason to decide again: that would reset the route and blank the preview
+/// on every open.
+pub fn route_needs_decision(route: &DecodeRoute, derivative_cached: impl FnOnce() -> bool) -> bool {
     match route {
         DecodeRoute::Bypass => false,
-        DecodeRoute::Proxied {
-            quick_proxy,
-            full_proxy,
-            ..
-        }
-        | DecodeRoute::NativeSw {
-            quick_proxy,
-            full_proxy,
-            ..
-        } => ![quick_proxy, full_proxy]
-            .into_iter()
-            .any(|p| p.as_ref().is_some_and(|p| p.is_file())),
+        DecodeRoute::Proxied { .. } | DecodeRoute::NativeSw { .. } => !derivative_cached(),
         _ => true,
     }
 }
@@ -527,18 +518,20 @@ mod tests {
     fn fresh_video_import_runs_the_routing_decision() {
         // REGRESSION: a freshly probed video must NOT start on Bypass — see
         // `initial_decode_route`.
-        assert!(route_needs_decision(&initial_decode_route(
-            MediaKind::Video
-        )));
+        assert!(route_needs_decision(
+            &initial_decode_route(MediaKind::Video),
+            || false
+        ));
     }
 
     #[test]
     fn fresh_non_video_import_needs_no_decision() {
         // Audio/image have no proxy concept; their fresh route is Bypass (and the
         // decision gate isn't consulted for them in enqueue_for_media anyway).
-        assert!(!route_needs_decision(&initial_decode_route(
-            MediaKind::Audio
-        )));
+        assert!(!route_needs_decision(
+            &initial_decode_route(MediaKind::Audio),
+            || false
+        ));
         assert_eq!(initial_decode_route(MediaKind::Audio), DecodeRoute::Bypass);
     }
 
@@ -546,36 +539,37 @@ mod tests {
     fn persisted_bypass_skips_decision_on_reopen() {
         // A deliberately-decided, persisted Bypass (project re-open) only re-fans
         // decorations — the open-time GOP-rescan-avoidance optimization is preserved.
-        assert!(!route_needs_decision(&DecodeRoute::Bypass));
+        assert!(!route_needs_decision(&DecodeRoute::Bypass, || false));
     }
 
     #[test]
-    fn proxied_with_no_derivative_on_disk_reruns_decision() {
-        assert!(route_needs_decision(&DecodeRoute::Proxied {
-            quick_proxy: None,
-            full_proxy: Some("/no/such/file.mp4".into()),
-            format_version: 0,
-        }));
+    fn proxied_with_no_derivative_in_the_cache_reruns_decision() {
+        // A path the project names is not a derivative: only the cache says.
+        assert!(route_needs_decision(
+            &DecodeRoute::Proxied {
+                quick_proxy: Some("/etc/hosts".into()),
+                full_proxy: Some("/no/such/file.mp4".into()),
+                format_version: 0,
+            },
+            || false
+        ));
     }
 
     #[test]
-    fn a_quick_proxy_on_disk_settles_the_decision_without_a_master() {
-        let dir = tempfile::tempdir().unwrap();
-        let quick = dir.path().join("quick.mp4");
-        std::fs::write(&quick, b"x").unwrap();
+    fn a_cached_derivative_settles_the_decision_without_a_master() {
         for route in [
             DecodeRoute::Proxied {
-                quick_proxy: Some(quick.clone()),
+                quick_proxy: None,
                 full_proxy: None,
                 format_version: 0,
             },
             DecodeRoute::NativeSw {
-                quick_proxy: Some(quick.clone()),
+                quick_proxy: None,
                 full_proxy: None,
                 format_version: 0,
             },
         ] {
-            assert!(!route_needs_decision(&route), "{route:?}");
+            assert!(!route_needs_decision(&route, || true), "{route:?}");
         }
     }
 }

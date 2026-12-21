@@ -258,6 +258,15 @@ fn discard_artifact(path: &std::path::Path) {
     }
 }
 
+/// Whether `media`'s route is still to be decided, judging a derivative by
+/// the cache layout (`cached_derivative`), not by a path the project names.
+fn route_needs_decision(cache: &CacheLayout, media: &MediaItem) -> bool {
+    proxy_decision::route_needs_decision(&media.decode_route, || {
+        cached_derivative(cache, media, JobKind::QuickProxy).is_some()
+            || cached_derivative(cache, media, JobKind::Proxy).is_some()
+    })
+}
+
 fn cached_derivative(
     cache: &CacheLayout,
     media: &MediaItem,
@@ -464,8 +473,8 @@ pub fn enqueue_for_media(
     if media.metadata.audio.is_some() {
         planned.extend(["conform", "waveform"]);
     }
-    let decision_pending = matches!(media.kind, MediaKind::Video)
-        && proxy_decision::route_needs_decision(&media.decode_route);
+    let decision_pending =
+        matches!(media.kind, MediaKind::Video) && route_needs_decision(&cache, &media);
     if matches!(media.kind, MediaKind::Video)
         && !decision_pending
         && !matches!(media.decode_route, DecodeRoute::Bypass)
@@ -482,7 +491,7 @@ pub fn enqueue_for_media(
     if matches!(media.kind, MediaKind::Video) {
         // Hydrate a preview artifact before a cold master or GOP probe can
         // encounter playback/pressure admission. Route selection is separate.
-        if proxy_decision::route_needs_decision(&media.decode_route)
+        if route_needs_decision(&cache, &media)
             && cached_derivative(&cache, &media, JobKind::QuickProxy).is_some()
         {
             spawn_quick_proxy(
@@ -493,7 +502,7 @@ pub fn enqueue_for_media(
                 None,
             );
         }
-        if proxy_decision::route_needs_decision(&media.decode_route) {
+        if route_needs_decision(&cache, &media) {
             spawn_proxy_decision(events, log_slot, cache, media);
         } else if !matches!(media.decode_route, DecodeRoute::Bypass) {
             // The master is not rebuilt here: an export asks for it.
