@@ -19,16 +19,32 @@ the fixture's size and rate.
 
 - **`auto` on macOS resolves the Standard engine**, whose VideoToolbox lane
   copies every frame back to the CPU and ships it over IPC. Two 4K60 HEVC
-  10-bit clips drop 92 % of composition frames (decode 35 fps a clip); four drop
-  23 % at 15 presented fps, tick p50 82 ms. 4K60 H.264 holds its decode rate at
+  10-bit HLG clips drop 98 % of composition frames (decode 30 fps a clip); four
+  drop 34 % at 25 presented fps, tick p99 96 ms. (An untagged first encode of
+  the same fixture gave 92 % and 23 %; the HLG numbers are the ones above.) 4K60 H.264 holds its decode rate at
   two clips but presents 88 of 120 fps (tick p99 25 ms > 16.7 ms).
-- **WebCodecs plays four 4K60 HEVC 10-bit clips** at 0 % drops, tick p99
-  12.5 ms: Chromium's own VideoToolbox decoder, with no frame copied through
+- **WebCodecs plays four 4K60 HEVC 10-bit HLG clips** at 0 % drops, tick p99
+  11.1 ms: Chromium's own VideoToolbox decoder, with no frame copied through
   our IPC.
 - The ffmpeg-vt wall is the delivery path, not the decoder: at four clips the
   frame fate shows half of H.264's pushed frames evicted unused (`evict✗`
   50 %), and the long frames carry no script — the renderer thread is busy
   outside our JS; the NV12 uploads are the likely cost, not yet attributed.
+
+## Seek and cold start
+
+[decode-bench](../decode-bench.md), one run each, `native-copyback`
+(`--hw-lane videotoolbox`) against `webcodecs`.
+
+| fixture | far-forward seek p95, VT copy-back | webcodecs | cold first frame, VT copy-back | webcodecs |
+|---|---|---|---|---|
+| `hevc10-2160p60` | 664 ms | 86 ms | 100 ms | 77 ms |
+| `h264-2160p60` | 511 ms | 90 ms | 145 ms | 78 ms |
+| `xavc-2160p25` | 172 ms | 50 ms | 255 ms | 94 ms |
+
+On this machine the Standard engine loses both sustained playback and seek,
+the condition [preview.md](../preview.md) names for reopening "Why `auto`
+prefers Standard".
 
 ## Proxy build time
 
@@ -37,10 +53,10 @@ Wall seconds from the import call to the proxy landing, 60 s of media.
 
 | mode | fixture | route | quick proxy, s | ×realtime | full proxy, s | ×realtime |
 |---|---|---|---|---|---|---|
-| single | `hevc10-2160p60` | proxied | 10.3 | 5.8 | 103.2 | 0.58 |
+| single | `hevc10-2160p60` | proxied | 10.4 | 5.8 | 102.4 | 0.59 |
 | single | `h264-2160p60` | direct-export | 24.4 | 2.5 | — | — |
 | single | `xavc-2160p25` | direct-export | 20.0 | 3.0 | — | — |
-| batch of 3 | `hevc10-2160p60` | proxied | 17.1 | 3.5 | 152.1 | 0.39 |
+| batch of 3 | `hevc10-2160p60` (untagged encode) | proxied | 17.1 | 3.5 | 152.1 | 0.39 |
 | batch of 3 | `h264-2160p60` | direct-export | 39.7 | 1.5 | — | — |
 | batch of 3 | `xavc-2160p25` | direct-export | 58.8 | 1.0 | — | — |
 

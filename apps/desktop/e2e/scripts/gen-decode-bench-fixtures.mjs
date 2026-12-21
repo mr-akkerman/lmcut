@@ -71,6 +71,10 @@ export const BENCH_MATRIX = [
   // 4:2:0 (exercises decode-forward-to-target seek). VC-1/WMV3
   // are omitted: ffmpeg has no VC-1/WMV3 encoder, so no synthetic fixture is
   // possible — they are covered by the routing test + codec-agnostic decoder.
+  { name: "dnxhr-1080", ext: "mov", codec: "dnxhd", width: 1920, height: 1080, pixFmt: "yuv422p", durationUs: DUR_S * 1_000_000, encoder: "dnxhd",
+    args: ["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p"] },
+  { name: "mpeg2-1080", ext: "mpg", codec: "mpeg2video", width: 1920, height: 1080, pixFmt: "yuv420p", durationUs: DUR_S * 1_000_000, encoder: "mpeg2video",
+    args: ["-c:v", "mpeg2video", "-b:v", "20M", "-g", "15", "-bf", "2", "-pix_fmt", "yuv420p"] },
   // Camera-shaped rows: what phones and cameras actually hand an editor, at the
   // rate they shoot. An iPhone's default 4K60 HDR (HEVC Main10, HLG), its 4K60
   // SDR H.264, and a Sony XAVC S-like long GOP (H.264 High L5.1, 4K25, 100 Mb/s,
@@ -79,17 +83,13 @@ export const BENCH_MATRIX = [
   { name: "hevc10-2160p60", ext: "mov", codec: "hevc", width: 3840, height: 2160, fps: 60, pixFmt: "yuv420p10le", durationUs: DUR_S * 1_000_000, encoder: "libx265",
     color: HLG,
     args: ["-c:v", "libx265", "-preset", "fast", "-profile:v", "main10", "-b:v", "60M",
-      "-x265-params", "keyint=60:min-keyint=60:scenecut=0", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1"] },
+      "-x265-params", "keyint=60:min-keyint=60:scenecut=0:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1"] },
   { name: "h264-2160p60", ext: "mov", codec: "h264", width: 3840, height: 2160, fps: 60, pixFmt: "yuv420p", durationUs: DUR_S * 1_000_000, encoder: "libx264",
     args: ["-c:v", "libx264", "-preset", "medium", "-profile:v", "high", "-level:v", "5.2", "-b:v", "60M",
       "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-pix_fmt", "yuv420p"] },
   { name: "xavc-2160p25", ext: "mp4", codec: "h264", width: 3840, height: 2160, fps: 25, pixFmt: "yuv420p", durationUs: DUR_S * 1_000_000, encoder: "libx264",
     args: ["-c:v", "libx264", "-preset", "medium", "-profile:v", "high", "-level:v", "5.1", "-b:v", "100M",
       "-maxrate", "100M", "-bufsize", "100M", "-g", "12", "-bf", "2", "-sc_threshold", "0", "-pix_fmt", "yuv420p"] },
-  { name: "dnxhr-1080", ext: "mov", codec: "dnxhd", width: 1920, height: 1080, pixFmt: "yuv422p", durationUs: DUR_S * 1_000_000, encoder: "dnxhd",
-    args: ["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p"] },
-  { name: "mpeg2-1080", ext: "mpg", codec: "mpeg2video", width: 1920, height: 1080, pixFmt: "yuv420p", durationUs: DUR_S * 1_000_000, encoder: "mpeg2video",
-    args: ["-c:v", "mpeg2video", "-b:v", "20M", "-g", "15", "-bf", "2", "-pix_fmt", "yuv420p"] },
 ];
 
 export const benchFixturePath = (name) => {
@@ -108,7 +108,7 @@ function availableEncoders() {
 
 function validate(row, file) {
   const r = run(FFPROBE, ["-v", "error", "-select_streams", "v:0",
-    "-show_entries", "stream=codec_name,width,height,pix_fmt", "-show_entries", "format=duration",
+    "-show_entries", "stream=codec_name,width,height,pix_fmt,r_frame_rate,color_primaries,color_transfer", "-show_entries", "format=duration",
     "-of", "json", file]);
   if (r.status !== 0) return `ffprobe failed: ${r.stderr}`;
   const j = JSON.parse(r.stdout);
@@ -116,6 +116,9 @@ function validate(row, file) {
   if (s?.codec_name !== row.codec) return `codec ${s?.codec_name} != ${row.codec}`;
   if (s?.width !== row.width || s?.height !== row.height) return `size ${s?.width}x${s?.height}`;
   if (s?.pix_fmt !== row.pixFmt) return `pix_fmt ${s?.pix_fmt} != ${row.pixFmt}`;
+  if (s?.r_frame_rate !== `${row.fps ?? 30}/1`) return `rate ${s?.r_frame_rate} != ${row.fps ?? 30}/1`;
+  if (row.color === HLG && (s?.color_primaries !== "bt2020" || s?.color_transfer !== "arib-std-b67"))
+    return `color ${s?.color_primaries}/${s?.color_transfer} != bt2020/arib-std-b67`;
   const dur = Number(j.format?.duration ?? 0);
   if (Math.abs(dur - DUR_S) > 1) return `duration ${dur}s`;
   return null;

@@ -6,7 +6,7 @@
 // Per fixture, one app launch over a throwaway user-data dir:
 //   - single: import the fixture alone; time from the import call to the quick
 //     proxy landing, and to the full (export) proxy landing for a `proxied`
-//     route.
+//     or `native-sw` route.
 //   - batch:  `--batch` imports every listed fixture at once, as a drag of
 //     several clips does, and times each one the same way.
 // Times are wall seconds; `×realtime` is media seconds per wall second, so 1
@@ -17,7 +17,8 @@
 //   npm run bench:proxy -- --fixture hevc10-2160p60,xavc-2160p25 [--batch] [--timeout-s 1800]
 //
 // Exit codes: 0 every fixture was measured, 2 the run was invalid (no build,
-// no hook, no fixture). Never non-zero because a proxy was slow.
+// no hook, no fixture, the app failed, a proxy job failed). Never non-zero
+// because a proxy was slow.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -42,11 +43,22 @@ const arg = (name, dflt) => {
 const FIXTURES = arg("fixture", "hevc10-2160p60,h264-2160p60,xavc-2160p25").split(",");
 const BATCH = argv.includes("--batch");
 const TIMEOUT_S = Number(arg("timeout-s", "1800"));
+if (!Number.isFinite(TIMEOUT_S) || TIMEOUT_S <= 0) {
+  console.error("[proxy-perf] --timeout-s must be a positive number of seconds.");
+  process.exit(2);
+}
 const TAG = arg("tag", "") ? `-${arg("tag", "")}` : "";
 
 const log = (m) => console.log(`[proxy-perf] ${m}`);
 class InvalidRun extends Error {}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/// The routes that build a full (export) proxy after the quick one.
+const BUILDS_FULL = new Set(["proxied", "native-sw"]);
+const PROXY_JOBS = new Set(["quick_proxy", "proxy"]);
+/// Still waiting on a proxy this route builds.
+const isPending = (r) => !r.jobError && (r.route === null
+  || (r.route !== "bypass" && r.quickS === null)
+  || (BUILDS_FULL.has(r.route) && r.fullS === null));
 
 if (!fs.existsSync(MAIN)) {
   console.error("[proxy-perf] no built app at apps/desktop/out — run `npm run build:e2e` first.");
@@ -96,6 +108,17 @@ async function runGroup(group) {
         canvas: { width: first.width, height: first.height, fpsNum: first.fps ?? 30, fpsDen: 1 } },
     );
     await page.waitForSelector('[data-testid="timeline-ruler"]', { timeout: 60_000 });
+    // The import hook is installed after the editor mounts, not with the ruler.
+    await page.waitForFunction(
+      () => typeof window.__lmcutTest?.importAndPlaceMedia === "function", undefined, { timeout: 30_000 });
+    // A failed proxy job leaves its path null for good: record the failure so
+    // the wait ends on it instead of on the timeout.
+    await page.evaluate((kinds) => {
+      window.__proxyPerfErrors = [];
+      window.api.on("media:job_error", (e) => {
+        if (kinds.includes(e?.kind)) window.__proxyPerfErrors.push({ mediaId: e.media_id, kind: e.kind, error: String(e.error ?? "") });
+      });
+    }, [...PROXY_JOBS]);
 
     const t0 = Date.now();
     // Every import goes in before the first is awaited, as one drag of several
@@ -110,28 +133,27 @@ async function runGroup(group) {
       if (!p.ok) throw new InvalidRun(`import of ${group[i].name} failed: ${p.error}`);
 
     const results = group.map((g, i) => ({ fixture: g.name, mediaId: placed[i].mediaId, mediaS: g.durationUs / 1e6,
-      route: null, quickS: null, fullS: null }));
+      route: null, quickS: null, fullS: null, jobError: null }));
     const deadline = t0 + TIMEOUT_S * 1000;
     for (;;) {
-      const routes = await page.evaluate(
-        (ids) => ids.map((id) => window.__lmcutTest.mediaById(id)?.decode_route ?? null),
+      const { routes, errors } = await page.evaluate(
+        (ids) => ({ routes: ids.map((id) => window.__lmcutTest.mediaById(id)?.decode_route ?? null),
+          errors: window.__proxyPerfErrors }),
         results.map((r) => r.mediaId),
       );
       const now = (Date.now() - t0) / 1000;
-      let pending = 0;
       for (const [i, route] of routes.entries()) {
         const r = results[i];
-        if (!route) { pending += 1; continue; }
+        const failed = errors.find((e) => e.mediaId === r.mediaId);
+        if (failed && !r.jobError) r.jobError = `${failed.kind}: ${failed.error}`;
+        if (!route) continue;
         r.route = route.route;
         if (r.quickS === null && route.quick_proxy) r.quickS = now;
         if (r.fullS === null && route.full_proxy) r.fullS = now;
-        const wantsQuick = route.route !== "bypass";
-        const wantsFull = route.route === "proxied";
-        if ((wantsQuick && r.quickS === null) || (wantsFull && r.fullS === null)) pending += 1;
       }
-      if (pending === 0) break;
+      if (!results.some(isPending)) break;
       if (Date.now() > deadline) {
-        for (const r of results) r.timedOut = r.quickS === null || (r.route === "proxied" && r.fullS === null);
+        for (const r of results) r.timedOut = isPending(r);
         break;
       }
       await sleep(500);
@@ -160,9 +182,13 @@ let invalid = false;
 for (const group of BATCH ? [rows] : rows.map((r) => [r])) {
   log(`${BATCH ? "batch" : "single"}: ${group.map((g) => g.name).join(", ")} …`);
   try {
-    for (const r of await runGroup(group)) report.results.push({ mode: BATCH ? "batch" : "single", ...r });
+    for (const r of await runGroup(group)) {
+      report.results.push({ mode: BATCH ? "batch" : "single", ...r });
+      invalid ||= Boolean(r.jobError);
+    }
   } catch (e) {
-    invalid ||= e instanceof InvalidRun;
+    // Any throw leaves the group unmeasured.
+    invalid = true;
     report.results.push({ mode: BATCH ? "batch" : "single", fixtures: group.map((g) => g.name), error: String(e?.message ?? e) });
   }
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
@@ -173,7 +199,7 @@ console.log(`\n| mode | fixture | route | quick proxy, s | ×realtime | full pro
 console.log(`|---|---|---|---|---|---|---|`);
 for (const r of report.results) {
   if (r.error) { console.log(`| ${r.mode} | ${r.fixtures.join(", ")} | error: ${r.error} |||||`); continue; }
-  console.log(`| ${r.mode} | ${r.fixture} | ${r.route ?? "—"} | ${f(r.quickS)} | ${f(r.quickXRealtime, 2)} | ${f(r.fullS)} | ${f(r.fullXRealtime, 2)} |${r.timedOut ? " timed out" : ""}`);
+  console.log(`| ${r.mode} | ${r.fixture} | ${r.route ?? "—"} | ${f(r.quickS)} | ${f(r.quickXRealtime, 2)} | ${f(r.fullS)} | ${f(r.fullXRealtime, 2)} |${r.timedOut ? " timed out" : ""}${r.jobError ? ` failed: ${r.jobError}` : ""}`);
 }
 log(`report: ${outFile}`);
 process.exit(invalid ? 2 : 0);

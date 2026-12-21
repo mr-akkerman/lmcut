@@ -180,7 +180,7 @@ Traps that have produced wrong conclusions:
 
 `apps/desktop/e2e/scripts/proxy-perf.mjs` (`npm run bench:proxy` from `e2e/`)
 times what an editor waits for after an import: from the import call to the
-quick proxy, and to the full proxy for a `proxied` route, through the app's
+quick proxy, and to the full proxy for a `proxied` or `native-sw` route, through the app's
 real derivative-job queue. `--fixture a,b` names rows; `--batch` imports them
 all at once, as one drag does. One app launch per run over a throwaway
 `--user-data-dir`; reports go to `e2e/bench-results/proxy-perf-*.json`.
