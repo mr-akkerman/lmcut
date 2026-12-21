@@ -80,10 +80,13 @@ tokio::task_local! {
     /// claims whose threads this task's commands may use.
     static OWNED: Arc<Mutex<Vec<u32>>>;
 }
-/// Run `work` with every lease it takes named `holder`. A nested scope keeps
-/// the outer scope's leases, so its commands stay within them too.
+/// Run `work` with every lease it takes named `holder`. A nested scope starts
+/// from a copy of the outer scope's leases, so its commands stay within them
+/// too, and what it takes stays its own.
 pub async fn held_by<F: std::future::Future>(holder: Holder, work: F) -> F::Output {
-    let owned = OWNED.try_with(Arc::clone).unwrap_or_default();
+    let owned = OWNED
+        .try_with(|o| Arc::new(Mutex::new(o.lock().unwrap().clone())))
+        .unwrap_or_default();
     HOLDER.scope(holder, OWNED.scope(owned, work)).await
 }
 /// Record a lease taken by the current `held_by` scope, if there is one.
@@ -428,6 +431,7 @@ impl Governor {
         }
         s.finalizations.get_mut(&id).unwrap().running = true;
         s.leases.get_mut(&id).unwrap().threads = 1;
+        own_lease(&s, id);
         Ok(FinalizationPermit {
             governor: self.clone(),
             id,
@@ -621,6 +625,16 @@ pub(crate) async fn workspace_copy() -> anyhow::Result<Permit> {
 impl Permit {
     pub fn threads(&self) -> u32 {
         self.governor.state.lock().unwrap().leases[&self.id].threads
+    }
+    /// Threads for a command this permit admits: its own claim, capped by the
+    /// current task-thread limit. A lease without threads (a memory-only
+    /// claim) falls back to the smallest live claim, as `task_threads` does.
+    pub fn command_threads(&self) -> u32 {
+        let s = self.governor.state.lock().unwrap();
+        match s.leases.get(&self.id).map(|c| c.threads).filter(|t| *t > 0) {
+            Some(threads) => threads.min(s.limits.task_threads),
+            None => task_threads_in(&s, &[]),
+        }
     }
 }
 impl Drop for Permit {
@@ -1690,16 +1704,35 @@ mod tests {
             // A nested scope (the job's own probe) keeps the outer claim and
             // adds its own, smaller one.
             let inner = held_by(Holder::new("probe"), async {
+                // Before taking its own lease, the outer claim bounds it.
+                assert_eq!(threads_here(), 4);
                 let probe = g.acquire_threads(false, 8, Some(2)).await.unwrap();
                 (threads_here(), probe)
             })
             .await;
             assert_eq!(inner.0, 2);
+            // What the nested scope took stays its own, even while it lives.
+            assert_eq!(threads_here(), 4);
             drop(inner.1);
             (threads_here(), permit)
         })
         .await;
         assert_eq!(proxy.0, 4);
+        assert_eq!(proxy.1.command_threads(), 4);
+        drop(proxy);
+        // A narrower outer claim bounds a wider nested one.
+        let narrow = held_by(Holder::new("narrow"), async {
+            let outer = g.acquire_threads(false, 8, Some(2)).await.unwrap();
+            let seen = held_by(Holder::new("wide"), async {
+                let _wide = g.acquire_threads(false, 8, Some(3)).await.unwrap();
+                threads_here()
+            })
+            .await;
+            drop(outer);
+            seen
+        })
+        .await;
+        assert_eq!(narrow, 2);
         // With no lease of its own, a command cannot know its claim: the
         // smallest live one bounds it.
         assert_eq!(threads_here(), 1);

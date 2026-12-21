@@ -56,6 +56,13 @@ Retry; telemetry failure never blocks editing.
   refusals list the holders, largest first (the sentence, the export plan's
   `holders`, `resourcesSnapshot().holders`), so nobody has to inspect
   processes to learn what holds the budget.
+- A command's threads come from the lease that admitted it, never from
+  another task's smaller claim: a caller holding a `Permit` builds its ffmpeg
+  command with `ffmpeg::command_for(&permit, …)` (`Permit::command_threads`).
+  Inside a `held_by` scope that spans the whole job (`run_derivative`),
+  `task_threads()` uses the scope's own leases; a nested scope starts from a
+  copy of the outer ones. A command with neither falls back to the smallest
+  live claim, since its lease is unknown.
 - IPC and the NAPI entry reject non-integer, out-of-range and non-finite
   thread/memory claims before conversion, so large JS numbers cannot wrap into a
   smaller reservation.

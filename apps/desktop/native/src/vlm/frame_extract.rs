@@ -178,41 +178,42 @@ pub async fn sample_frames(
 
         // -ss BEFORE -i = fast keyframe seek (matches spike.mjs + jobs/frame.rs);
         // description is robust to thumbnail-grade seek accuracy.
-        let output = crate::ffmpeg::command(Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT))
-            .args([
-                "-nostdin",
-                "-hide_banner",
-                "-nostats",
-                "-loglevel",
-                "error",
-                "-y",
-                "-ss",
-                &format!("{abs_s:.3}"),
-                "-i",
-            ])
-            .arg(source)
-            .args([
-                "-frames:v",
-                "1",
-                "-vf",
-                &format!("scale='min({MAX_SIDE},iw)':-2"),
-                // The extension picks mjpeg; q 3 is `jobs/frame.rs`'s setting.
-                "-q:v",
-                "3",
-                "-update",
-                "1",
-                "-f",
-                "image2",
-            ])
-            .arg(&path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .output()
-            .await
-            .map_err(|e| {
-                VlmError::FrameExtract(format!("spawn ffmpeg for frame @{abs_s}s: {e}"))
-            })?;
+        let output =
+            crate::ffmpeg::command_for(&_permit, Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT))
+                .args([
+                    "-nostdin",
+                    "-hide_banner",
+                    "-nostats",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-ss",
+                    &format!("{abs_s:.3}"),
+                    "-i",
+                ])
+                .arg(source)
+                .args([
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    &format!("scale='min({MAX_SIDE},iw)':-2"),
+                    // The extension picks mjpeg; q 3 is `jobs/frame.rs`'s setting.
+                    "-q:v",
+                    "3",
+                    "-update",
+                    "1",
+                    "-f",
+                    "image2",
+                ])
+                .arg(&path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .output()
+                .await
+                .map_err(|e| {
+                    VlmError::FrameExtract(format!("spawn ffmpeg for frame @{abs_s}s: {e}"))
+                })?;
 
         if !output.status.success() || !crate::cache::cached_ok(&path) {
             let stderr = String::from_utf8_lossy(&output.stderr);

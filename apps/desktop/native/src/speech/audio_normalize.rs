@@ -76,7 +76,7 @@ pub async fn prepare(
     let _permit = crate::resources::user_compute(UserComputeCaller::AudioNormalize, observer)
         .await
         .map_err(anyhow::Error::msg)?;
-    let measured = crate::ffmpeg::command(Bound::watchdog())
+    let measured = crate::ffmpeg::command_for(&_permit, Bound::watchdog())
         .args(["-hide_banner", "-nostats", "-i"])
         .arg(&path)
         .args([
@@ -111,7 +111,7 @@ pub async fn prepare(
         .prefix("lmcut-transcription-")
         .tempdir()?;
     let output = directory.path().join("normalized.wav");
-    let result = crate::ffmpeg::command(Bound::watchdog())
+    let result = crate::ffmpeg::command_for(&_permit, Bound::watchdog())
         .args(["-y", "-hide_banner", "-nostats", "-loglevel", "error", "-i"])
         .arg(&path)
         .args([
