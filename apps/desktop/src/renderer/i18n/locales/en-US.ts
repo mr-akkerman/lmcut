@@ -1227,7 +1227,7 @@ const enUS = {
     proxy_pending_hint: "Preview is being prepared…",
     optimizing: "Optimizing in background",
     optimizing_hint:
-      "Editable now · optimized media is building in the background; export waits for it automatically.",
+      "Editable now · a preview proxy is building in the background.",
     card_ready_hint: "Drag onto a track to add · right-click for media actions",
     drop_to_import: "Drop files to import",
     proxy_mode_auto: "Auto",

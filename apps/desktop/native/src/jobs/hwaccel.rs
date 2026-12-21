@@ -301,6 +301,62 @@ where
 mod tests {
     use super::*;
 
+    fn video(codec: &str, pix_fmt: &str) -> crate::state::MediaItem {
+        use crate::state::{DecodeRoute, MediaItem, MediaKind, MediaMetadata, VideoStreamMeta};
+        MediaItem {
+            id: uuid::Uuid::nil(),
+            label: None,
+            path_abs: std::path::PathBuf::from("/home/u/clip.mov"),
+            path_rel: None,
+            kind: MediaKind::Video,
+            metadata: MediaMetadata {
+                video: Some(VideoStreamMeta {
+                    rotation: None,
+                    width: 3840,
+                    height: 2160,
+                    fps_num: 60,
+                    fps_den: 1,
+                    codec: codec.into(),
+                    pix_fmt: pix_fmt.into(),
+                    start_pts_us: None,
+                    nb_frames: None,
+                    color_matrix: None,
+                    color_range: None,
+                    color_primaries: None,
+                    color_transfer: None,
+                }),
+                ..MediaMetadata::default()
+            },
+            decode_route: DecodeRoute::Bypass,
+            waveform_path: None,
+            conform_path: None,
+            thumbnails_dir: None,
+            file_hash_blake3: "ab".repeat(32),
+            file_size: 0,
+            file_mtime: 0,
+            imported_at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn videotoolbox_takes_only_the_4_2_0_profiles_it_decodes() {
+        let profile = |codec, pix| videotoolbox_profile(&video(codec, pix));
+        assert!(matches!(profile("h264", "yuv420p"), Some(VtProfile::H264)));
+        assert!(matches!(profile("hevc", "yuv420p"), Some(VtProfile::Hevc)));
+        assert!(matches!(
+            profile("hvc1", "yuv420p10le"),
+            Some(VtProfile::Hevc)
+        ));
+        // 10-bit H.264, 4:2:2 and other codecs are software work.
+        assert!(profile("h264", "yuv420p10le").is_none());
+        assert!(profile("hevc", "yuv422p10le").is_none());
+        assert!(profile("prores", "yuv422p10le").is_none());
+        assert!(profile("vp9", "yuv420p").is_none());
+        let mut audio_only = video("h264", "yuv420p");
+        audio_only.metadata.video = None;
+        assert!(videotoolbox_profile(&audio_only).is_none());
+    }
+
     #[test]
     fn parses_an_ffprobe_hex_dump_into_avcc_parameter_set_counts() {
         // One 4-byte SPS and three 2-byte PPS, as ffprobe prints it.

@@ -99,7 +99,16 @@ export class SourceMedia {
     if (this.readyP) return this.readyP;
     this.readyP = (async () => {
       const opened = await openMediaInput(this.proxyAssetUrl);
+      // A dispose during the open would leave this input, and its Range
+      // reads, open with nothing left to close it.
+      const disposed = () => {
+        if (!this._disposed) return false;
+        opened.dispose();
+        return true;
+      };
+      if (disposed()) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
       const config = await opened.videoTrack.getDecoderConfig();
+      if (disposed()) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
       if (!config) {
         opened.dispose();
         throw new Error(`SourceMedia ${this.mediaId}: no decoder config`);
@@ -112,6 +121,7 @@ export class SourceMedia {
       // getKeyPacket seek past EOF, the first-packet fallback decodes at PTS≈0,
       // normalized timestamps go negative, and lookbehind evicts every frame.
       const firstPacket = await opened.packetSink.getFirstPacket();
+      if (this._disposed) throw new Error(`SourceMedia ${this.mediaId}: disposed while opening`);
       this.clock = DecodeClock.fromFirstPacket(firstPacket, this.knownStartPtsUs ?? 0);
       // Untagged sources get a resolution-keyed default matrix so preview decode
       // matches the rest of the toolchain (see colorSpaceDefault) — and stays
