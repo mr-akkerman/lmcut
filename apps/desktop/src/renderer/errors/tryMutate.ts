@@ -1,6 +1,6 @@
 import i18n from "../i18n";
 import { logEmit } from "../ipc";
-import { formatCommandError, type FormattedRefusal } from "./formatCommandError";
+import { formatCommandError, type FormattedRefusal, type RefusalHints } from "./formatCommandError";
 import { parseCommandError, type CommandError } from "./parseCommandError";
 
 /// Parse + format in one step: the fields a log entry needs when a rejection
@@ -11,10 +11,10 @@ export interface RefusalDescription extends FormattedRefusal {
   error: CommandError;
 }
 
-export function describeRefusal(err: unknown): RefusalDescription | null {
+export function describeRefusal(err: unknown, hints: RefusalHints = {}): RefusalDescription | null {
   const parsed = parseCommandError(err);
   if (!parsed) return null;
-  return { ...formatCommandError(parsed), error: parsed };
+  return { ...formatCommandError(parsed, hints), error: parsed };
 }
 
 /// Electron's `ipcRenderer.invoke` rejects with the main-side message wrapped in
@@ -62,9 +62,9 @@ export function refusalText(err: unknown): string {
 /// status bar's running badge clears only on a terminal row under the SAME
 /// `op_id` (`logs/store.ts` `runningOps`), so a Started row whose failure is
 /// logged standalone spins forever.
-export function logMutationFailure(err: unknown, context: string, opId?: string): void {
+export function logMutationFailure(err: unknown, context: string, opId?: string, hints: RefusalHints = {}): void {
   const closesOp = opId === undefined ? {} : { op_id: opId, op_state: { state: "Err" as const } };
-  const refusal = describeRefusal(err);
+  const refusal = describeRefusal(err, hints);
   if (refusal) {
     void logEmit({
       level: refusal.level,
