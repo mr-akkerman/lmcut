@@ -9,7 +9,7 @@ type CalculateFilterBounds = (
 ) => void;
 
 interface PatchableFilterSystem {
-  renderer: { renderTarget: { rootViewPort: Rectangle; rootRenderTarget?: { colorTexture: { source: { resolution: number } } } } };
+  renderer: { renderTarget: { rootViewPort: Rectangle; rootRenderTarget?: { colorTexture?: { source?: { resolution?: number } } } } };
   _calculateFilterBounds: CalculateFilterBounds;
 }
 
@@ -32,16 +32,18 @@ export function installNestedFilterViewportFix(): void {
   const scaled = new Rectangle();
   proto._calculateFilterBounds = function (this: PatchableFilterSystem, filterData, viewPort, rootAntialias, rootResolution, paddingMultiplier) {
     const targets = this.renderer.renderTarget;
-    const rootTargetResolution = targets.rootRenderTarget?.colorTexture.source.resolution;
-    if (viewPort !== targets.rootViewPort || !rootTargetResolution || rootTargetResolution === rootResolution) {
+    const rootTargetResolution = targets.rootRenderTarget?.colorTexture?.source?.resolution;
+    const usable = (r: number | undefined): r is number => r !== undefined && Number.isFinite(r) && r > 0;
+    if (viewPort !== targets.rootViewPort || !usable(rootTargetResolution) || !usable(rootResolution) || rootTargetResolution === rootResolution) {
       original.call(this, filterData, viewPort, rootAntialias, rootResolution, paddingMultiplier);
       return;
     }
-    const k = rootResolution / rootTargetResolution;
+    // Divide first, as Pixi does at the root, so the canvas edge lands on the
+    // same float and `ceil` adds no pixel.
     scaled.x = viewPort.x;
     scaled.y = viewPort.y;
-    scaled.width = viewPort.width * k;
-    scaled.height = viewPort.height * k;
+    scaled.width = (viewPort.width / rootTargetResolution) * rootResolution;
+    scaled.height = (viewPort.height / rootTargetResolution) * rootResolution;
     original.call(this, filterData, scaled, rootAntialias, rootResolution, paddingMultiplier);
   };
 }
