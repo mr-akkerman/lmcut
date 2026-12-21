@@ -44,6 +44,19 @@ describe("SourceHandle terminal errors", () => {
     handle.dispose();
   });
 
+  it("reports a failure that came before the subscription", async () => {
+    vi.stubGlobal("VideoDecoder", FakeDecoder);
+    const handle = new SourceHandle("L", media);
+    await handle.ensureReady();
+    FakeDecoder.instances[0]!.fail("hardware decode failed");
+    await handle.ensureReady();
+    FakeDecoder.instances[1]!.fail("software decode failed");
+    const fatal = vi.fn();
+    handle.onFatalError(fatal);
+    expect(fatal).toHaveBeenCalledTimes(1);
+    handle.dispose();
+  });
+
   it("rebuilds a decoder Chrome reclaimed for inactivity without reporting it", async () => {
     vi.stubGlobal("VideoDecoder", FakeDecoder);
     const handle = new SourceHandle("L", media);

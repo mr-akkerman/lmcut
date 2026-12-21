@@ -182,7 +182,7 @@ export class SourceHandle {
   private downgraded = false;
   /// Terminal-failure subscriber (`onFatalError`), called at most once.
   private fatalCb: ((reason: string) => void) | null = null;
-  private fatalFired = false;
+  private fatalReason: string | null = null;
   /// Diagnostic throughput counter: outputs in the current ~1s
   /// window. Logged + reset every 1000ms so we can read actual
   /// decoder fps from the console (vs reasoning about it from
@@ -233,20 +233,22 @@ export class SourceHandle {
   /// Subscribe to "first frame decoded" notification. Fires exactly
   /// once per SourceHandle. If the first frame already landed before
   /// the caller subscribed, the callback fires synchronously.
-  /// A decoder error nothing here can recover from: the codec closed after the
-  /// one software downgrade, or after frames had already been emitted. The
-  /// Compositor wires it to `markWebcodecsUnusable`, so `auto` re-resolves the
-  /// original onto ffmpeg instead of holding a frozen clip.
-  onFatalError(cb: (reason: string) => void): void {
-    this.fatalCb = cb;
-  }
-
   onFirstFrame(cb: () => void): void {
     if (this.firedFirstFrame) {
       cb();
       return;
     }
     this.onFirstFrameCb = cb;
+  }
+
+  /// A decoder error nothing here can recover from: the codec closed after the
+  /// one software downgrade, or after frames had already been emitted. The
+  /// Compositor wires it to `markWebcodecsUnusable`, so `auto` re-resolves the
+  /// original onto ffmpeg instead of holding a frozen clip. A failure that
+  /// came before the subscription is reported at once.
+  onFatalError(cb: (reason: string) => void): void {
+    this.fatalCb = cb;
+    if (this.fatalReason !== null) cb(this.fatalReason);
   }
 
   /// Build this handle's decoder + pump on top of the shared media's
@@ -403,8 +405,8 @@ export class SourceHandle {
           this.downgradeToSoftware();
         } else if (action.kind === "inactivity-rebuild") {
           this.rebuildAfterInactivity();
-        } else if (dec.state === "closed" && !this.fatalFired) {
-          this.fatalFired = true;
+        } else if (dec.state === "closed" && this.fatalReason === null) {
+          this.fatalReason = err.message;
           this.fatalCb?.(err.message);
         }
       },

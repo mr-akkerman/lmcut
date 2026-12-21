@@ -124,7 +124,7 @@ export interface FrameSelection {
 /// (export) satisfies them as documented no-ops (Null Object). The trailing
 /// members are honestly optional — an engine that cannot provide a value simply
 /// omits the method (WebCodecs has decodeQueueSize, FfmpegSource does not;
-/// onFatalError is FfmpegSource-only, WebCodecs self-heals internally).
+/// both engines report a terminal failure through onFatalError).
 export interface PreviewDecodeDevice {
   kind: 'hardware' | 'software' | 'browser';
   backend: string;

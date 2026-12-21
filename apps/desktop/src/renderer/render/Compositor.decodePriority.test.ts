@@ -466,4 +466,57 @@ describe("Compositor preview decode priority wiring", () => {
     }
   });
 
+  it("marks an original whose swap handle dies while warming, and drops the swap once the clip stays put", () => {
+    const upload = vi.spyOn(VideoClipSprite.prototype, "updateFrame").mockImplementation(function (this: VideoClipSprite) {
+      this.bindExternalTexture(Texture.WHITE);
+    });
+    const sessions = new Map<string, DecodeSession & { disposed: boolean }>();
+    const pool: DecoderPool = {
+      acquire(init) {
+        const existing = sessions.get(init.layerId);
+        if (existing) return existing;
+        const ring = new FrameRing();
+        const native = init.engine === "ffmpeg";
+        if (native) ring.push({ width: 1, height: 1, close: vi.fn() } as unknown as ImageBitmap, 1_000_000, 33_333);
+        const session = {
+          mediaId: init.mediaId, ring, disposed: false,
+          ensureReady: async () => {}, requestFrameAt: async () => {},
+          onFirstFrame: (cb: () => void) => { if (native) cb(); },
+          // The WebCodecs decoder already died before anyone subscribed.
+          onFatalError: (cb: (reason: string) => void) => { if (!native) cb("decoder closed"); },
+          dispose() { this.disposed = true; ring.dispose(); },
+        };
+        sessions.set(init.layerId, session);
+        return session;
+      },
+      release(key) { sessions.get(key)?.dispose(); sessions.delete(key); },
+      dispose() { for (const s of sessions.values()) s.dispose(); sessions.clear(); },
+    };
+    const original: ResolvedRendererSource = { engine: "ffmpeg", source: "original", status: "ok", target: "/a.mov", key: "ffmpeg:original:/a.mov" };
+    const lite: ResolvedRendererSource = { engine: "webcodecs", source: "original", status: "ok", target: "wc://a", key: "webcodecs:original:wc://a" };
+    let swapToLite = false;
+    const compositor = new Compositor({
+      app: { stage: new Container() } as unknown as Application,
+      width: 1920, height: 1080, mode: "preview", pool,
+      // Built on Standard first, as `auto` holds an untested original on macOS.
+      resolveSource: mediaId => (swapToLite && !isWebcodecsUnusable(mediaId) ? lite : original),
+      originalAssetUrl: () => null,
+      sourceColor: () => undefined, mediaById: () => undefined,
+    });
+    const repaint = vi.spyOn(compositor, "scheduleRepaint").mockImplementation(() => {});
+    try {
+      compositor.setProject(summary([video("clip", 0, 2_000_000)]));
+      compositor.compositeFrame(1_000_000);
+      swapToLite = true;
+      compositor.compositeFrame(1_000_000);
+      expect(isWebcodecsUnusable("media-clip")).toBe(true);
+      compositor.compositeFrame(1_000_000);
+      expect(compositor.activeClipProbe("clip")?.builtFromKey).toBe(original.key);
+      expect([...sessions.keys()]).toHaveLength(1);
+    } finally {
+      compositor.dispose(); repaint.mockRestore(); upload.mockRestore();
+      resetWebcodecsCapabilitySession(); resetFfmpegCapabilitySession();
+    }
+  });
+
 });

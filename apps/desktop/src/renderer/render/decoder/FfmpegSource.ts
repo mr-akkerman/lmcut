@@ -112,6 +112,7 @@ export class FfmpegSource implements PreviewDecodeSession {
   private onFirstFrameCb: (() => void) | null = null;
   private firedFirstFrame = false;
   private fatalCb: ((reason: string) => void) | null = null;
+  private fatalReason: string | null = null;
   /// LIVE playback-resolution divisor. Seeded from `init`, replaced by
   /// `setPlaybackScaleDiv`; every byte-shipping open reads it fresh, so a later
   /// lane change picks up the current value rather than the one the source
@@ -194,7 +195,11 @@ export class FfmpegSource implements PreviewDecodeSession {
     if (this.firedFirstFrame) { cb(); return; }
     this.onFirstFrameCb = cb;
   }
-  onFatalError(cb: (reason: string) => void): void { this.fatalCb = cb; }
+  /// A failure that came before the subscription is reported at once.
+  onFatalError(cb: (reason: string) => void): void {
+    this.fatalCb = cb;
+    if (this.fatalReason !== null) cb(this.fatalReason);
+  }
 
   async ensureReady(): Promise<void> {
     this.lastUseMs = performance.now();
@@ -285,6 +290,7 @@ export class FfmpegSource implements PreviewDecodeSession {
         throw error;
       case "fatal":
         this.move({ kind: "failed", error });
+        this.fatalReason = reason;
         this.fatalCb?.(reason);
         throw error;
       case "reclaim": {

@@ -1252,6 +1252,10 @@ export class CompositionNode {
         }
         if (rs?.status === "ok" && rs.key !== null && rs.key !== existing.builtFromKey) {
           this.beginSwap(existing, layer, rs);
+        } else if (this.swaps.has(layer.id)) {
+          // The target moved back to what the clip already shows (or is no
+          // longer resolvable): the warming handle has nothing to replace.
+          this.abandonSwap(layer.id);
         }
       }
       return existing;
@@ -1425,6 +1429,9 @@ export class CompositionNode {
     });
     const state: SwapState = { handle, swapLayerId, key: rs.key, timer: null, deadline: null };
     this.swaps.set(clip.layerId, state);
+    // Subscribed before the first frame: a target that dies while warming
+    // must mark its engine, not time out and come back every backoff.
+    this.wireFatal(handle, clip.mediaId, rs.key);
     // `onFirstFrame` is one-shot and usually fires on the GOP key (before the
     // target frame), so it can't carry the swap to completion alone. Drive it
     // with a bounded poll that also keeps the swap handle warm against the
@@ -1483,7 +1490,6 @@ export class CompositionNode {
     clip.source = state.handle;
     clip.sourcePoolKey = state.swapLayerId;
     clip.builtFromKey = state.key;
-    this.wireFatal(state.handle, clip.mediaId, state.key);
     this.clearSwapTimers(state);
     this.swaps.delete(layerId);
     this.swapBackoff.delete(layerId);

@@ -302,9 +302,10 @@ sampling, so a software fallback is never counted as hardware coverage (see
 
 WebCodecs over the shared `SourceMedia` (§ [Decode](#decode)). On `original`,
 it consults the session verdict. `ok` decodes the original, `untested` is
-`pending`, and `fail` is `unsupported`. A source is marked `fail` only on a
-definitive codec or config rejection from the import decodability sweep
-(`markWebcodecsUnusable`), never on a timeout.
+`pending`, and `fail` is `unsupported`. A source is marked `fail`
+(`markWebcodecsUnusable`) on a definitive codec or config rejection from the
+import decodability sweep, or when the original's decoder dies past its
+software downgrade; never on a timeout.
 
 ### Unsupported
 
