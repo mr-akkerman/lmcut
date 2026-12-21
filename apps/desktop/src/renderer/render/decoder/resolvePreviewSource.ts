@@ -4,7 +4,8 @@ import { useAppSettingsStore } from '../../settings/appSettingsStore';
 import { useDecodeComponentStore } from '../../settings/decodeComponentStore';
 import { proxyIntent, useProxyPrefStore } from '../../state/proxyPreferenceStore';
 import { quickProxyPath } from '../decodeRoute';
-import { resolveDecodeEngine } from './decodeEngine';
+import { autoPreferredEngine, resolveDecodeEngine } from './decodeEngine';
+import { isMac } from '../../platform';
 import { isFfmpegUnusable } from './ffmpegCapability';
 import { isWebcodecsUnusable } from './webcodecsCapability';
 import { onDecodeCapabilityChange } from './capabilityChanges';
@@ -15,6 +16,7 @@ export function resolvePreviewSource(media: MediaSummary, originalDecoded: boole
   const proxy = quickProxyPath(media);
   return resolveDecodeEngine({
     setting: useAppSettingsStore.getState().settings.decode_engine,
+    autoPrefers: autoPreferredEngine(isMac),
     componentAvailable: useDecodeComponentStore.getState().available,
     useProxySource: proxyIntent(media.id) && proxy !== null,
     proxyReady: proxy !== null,

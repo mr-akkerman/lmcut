@@ -128,7 +128,7 @@ key }`:
 
 | Setting | Label | Resolves to |
 |---|---|---|
-| `auto` (default) | Automatic | `ffmpeg` when the component is loaded and has not failed for this source, else `webcodecs` |
+| `auto` (default) | Automatic | macOS: `webcodecs` once the decodability sweep has decoded the original; `ffmpeg` while it is untested or if WebCodecs cannot decode it. Elsewhere: `ffmpeg` when the component is loaded and has not failed for this source, else `webcodecs` |
 | `ffmpeg` | Standard | `ffmpeg`; `unsupported` if the component is missing or has failed for this source |
 | `webcodecs` | Lite | `webcodecs` |
 
@@ -142,8 +142,16 @@ WebCodecs, and HEVC 5 vs ≥5
 ([findings](notes/playback-perf-findings-2026-07.md#max-smooth-tracks)).
 [decode-bench](decode-bench.md) already gave ffmpeg the seek advantage. Picking
 an engine per interaction would cause a visible swap, because the engine is
-part of `key`. Reopening this needs a machine where Standard loses on both
-sustained playback and seek.
+part of `key`.
+
+**On macOS `auto` prefers Lite**
+([ADR 0180](adr/0180-automatic-decode-prefers-webcodecs-on-macos.md)). There
+the Standard hardware lane is VideoToolbox copy-back, and on camera-shaped 4K it
+lost both sustained playback (one 4K60 HEVC 10-bit clip against four or more)
+and seek
+([findings](notes/playback-perf-macos-2026-12-21.md)). An untested original is
+held on Standard until the sweep's verdict, so the engine swaps once per clip
+after a project opens.
 
 Export uses the same Automatic/Standard/Lite vocabulary through
 `resolveExportDecodeRouting`. The routing table is frozen at export start (see

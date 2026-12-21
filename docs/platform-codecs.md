@@ -17,6 +17,7 @@ What is unmeasured or deferred is listed at the end of this page.
 | Standard engine hardware preview | d3d11va shared texture | nvdec / vaapi copy-back | videotoolbox copy-back |
 | Hardware preview transport | RGBA shared texture, converted natively (ADR 0032) | NV12 ship-bytes | NV12 or I420P10 ship-bytes |
 | Hardware preview eligibility | 8-bit H.264 / HEVC / VP9 | 8-bit H.264 / HEVC / VP9 | H.264 / HEVC / VP9 / ProRes; 10-bit admitted |
+| Automatic preview engine | Standard first | Standard first | Lite first; Standard for WebCodecs-blind sources ([ADR 0180](adr/0180-automatic-decode-prefers-webcodecs-on-macos.md)) |
 
 - The encoder registry (`native/src/export/encoder_registry.rs`) owns
   candidates, real availability probes and software fallback. Its status-log
