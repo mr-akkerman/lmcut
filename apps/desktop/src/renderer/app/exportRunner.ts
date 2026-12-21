@@ -53,6 +53,7 @@ import {
   ExportProxyFailed,
   prepareExportMedia,
   runAudioFxGate,
+  masterReady,
   waitForProxies,
   type AudioFxGateOutcome,
   type ProbeState,
@@ -235,45 +236,50 @@ export function createExportRunner(deps: {
       bitDepth: compositeBitDepth(settings),
       media: referencedMedia,
     });
-    const prep = await prepareExportMedia(proxyWaitScope(referencedMedia, decodeRouting), {
-      probe: (url) => classifyWebcodecsDecodability(url),
-      ensureFullProxy: (id) => ensureFullProxy(id),
-      urlForOriginal: (m) => convertFileSrc(m.path),
-      memo: decodeProbeMemo.current,
+    // Listen for proxy failures BEFORE asking for any master: a build that
+    // fails at once (a missing source) reports before the wait below begins,
+    // and a failure heard by nobody would leave the export waiting for ever.
+    const proxyErrors = new Set<string>();
+    const proxyErrorListeners = new Set<(mediaId: string) => void>();
+    const stopProxyErrors = await listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
+      if (e.payload.kind !== "proxy") return;
+      proxyErrors.add(e.payload.media_id);
+      for (const cb of [...proxyErrorListeners]) cb(e.payload.media_id);
     });
-    if (prep.waiting.length > 0) {
-      onWaiting(prep.waiting.map((id) => store.mediaById.get(id)?.label ?? id));
-      try {
-        await waitForProxies(prep.waiting, {
-          pathReady: (id) => {
-            const m = useProjectStore.getState().mediaById.get(id);
-            return m != null && resolveDecode(m).exportPath != null;
-          },
-          subscribeStore: (cb) => useProjectStore.subscribe(cb),
-          onProxyError: (cb) => {
-            // `listen` is async; guard against it resolving after cleanup
-            // (which would leak the listener).
-            let off: (() => void) | null = null;
-            let disposed = false;
-            void listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
-              if (e.payload.kind === "proxy") cb(e.payload.media_id);
-            }).then((u) => {
-              if (disposed) u();
-              else off = u;
-            });
-            return () => {
-              disposed = true;
-              off?.();
-            };
-          },
-          signal,
-        });
-      } catch (e) {
-        if (e instanceof ExportCancelled) return { ok: false, detail: null };
-        return { ok: false, detail: gateFailureDetail(e, (id) => t("export.failed_prepare", { labels: store.mediaById.get(id)?.label ?? id })) };
+    try {
+      const prep = await prepareExportMedia(proxyWaitScope(referencedMedia, decodeRouting), {
+        probe: (url) => classifyWebcodecsDecodability(url),
+        ensureFullProxy: (id) => ensureFullProxy(id),
+        urlForOriginal: (m) => convertFileSrc(m.path),
+        memo: decodeProbeMemo.current,
+      });
+      if (prep.waiting.length > 0) {
+        onWaiting(prep.waiting.map((id) => store.mediaById.get(id)?.label ?? id));
+        try {
+          await waitForProxies(prep.waiting, {
+            pathReady: (id) => {
+              const m = useProjectStore.getState().mediaById.get(id);
+              if (prep.masters.includes(id)) return masterReady(m);
+              return m != null && resolveDecode(m).exportPath != null;
+            },
+            subscribeStore: (cb) => useProjectStore.subscribe(cb),
+            onProxyError: (cb) => {
+              proxyErrorListeners.add(cb);
+              // Failures heard while the masters were being asked for.
+              for (const id of proxyErrors) cb(id);
+              return () => { proxyErrorListeners.delete(cb); };
+            },
+            signal,
+          });
+        } catch (e) {
+          if (e instanceof ExportCancelled) return { ok: false, detail: null };
+          return { ok: false, detail: gateFailureDetail(e, (id) => t("export.failed_prepare", { labels: store.mediaById.get(id)?.label ?? id })) };
+        }
       }
+      return { ok: true, decodeRouting };
+    } finally {
+      stopProxyErrors();
     }
-    return { ok: true, decodeRouting };
   }
 
   /// `render_frames`: the composition at each time, rendered by the export

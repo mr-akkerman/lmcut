@@ -1,4 +1,5 @@
 import { admitExport } from './exportAdmission';
+import { assertLocalMediaFile } from './fsGuard';
 import type { ExportPlanRequest } from '../shared/export-resources';
 import { tryExportPlan, waitForResourceChange, releaseResourceId, decoderResourceMiB, queueExport } from './resources';
 import { app, BrowserWindow, ipcMain } from 'electron';
@@ -57,8 +58,7 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     return owner;
   };
   ipcMain.handle('resources:estimate-decoder', (_event, path: string) => {
-    if (typeof path !== 'string' || !path) throw new Error('Invalid decoder path');
-    return decoderResourceMiB(path);
+    return decoderResourceMiB(assertLocalMediaFile(path));
   });
   ipcMain.handle('resources:plan-export', async (event, request: ExportPlanRequest) => {
     const owner = ownerFor(event.sender);

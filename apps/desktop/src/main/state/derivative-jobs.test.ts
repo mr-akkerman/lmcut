@@ -42,6 +42,15 @@ describe('derivativeStates', () => {
     expect(derivativeStates(video()).waveform).toBe('running')
   })
 
+  it('a proxied source is ready once it has a proxy to play from, with no master', () => {
+    expect(derivativeStates(video()).proxy).toBe('pending')
+    const q = { route: 'proxied', quick_proxy: '/home/u/q.mp4', full_proxy: null, format_version: 0 } as const
+    expect(derivativeStates(video({ decode_route: q })).proxy).toBe('ready')
+    // A master that failed for an export is the export's error, not the proxy's.
+    recordDerivativeJob('media:job_error', { media_id: MID, kind: 'proxy', error: 'boom' })
+    expect(derivativeStates(video({ decode_route: q })).proxy).toBe('ready')
+  })
+
   it('a source that plays as it is has no proxy; a still has no derivatives', () => {
     expect(derivativeStates(video({ decode_route: { route: 'bypass' } }))).not.toHaveProperty('proxy')
     expect(derivativeStates({ ...mediaItemTemplate(MID, 'Image', null), kind: 'Image' })).toEqual({})

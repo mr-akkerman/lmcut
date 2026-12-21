@@ -140,6 +140,9 @@ export function useImportReadiness(deps: {
   useEffect(() => {
     let unlisteners: Array<() => void> = [];
     let cancelled = false;
+    // Import's own proxy jobs. The export master (`proxy`) is built when an
+    // export asks for it (ADR 0011): its state and failure belong to that
+    // export's gate, never to the clip's import.
     (async () => {
       const set = (id: string, s: ProxyState) =>
         setProxyState((prev) => {
@@ -149,29 +152,17 @@ export function useImportReadiness(deps: {
         });
       const [onStarted, onComplete, onError] = await Promise.all([
         listen<MediaJobEvent>(MEDIA_JOB_EVENTS.started, (e) => {
-          if (
-            e.payload.kind === "proxy" ||
-            e.payload.kind === "quick_proxy" ||
-            e.payload.kind === "proxy_bypass"
-          ) {
+          if (e.payload.kind === "quick_proxy" || e.payload.kind === "proxy_bypass") {
             set(e.payload.media_id, "pending");
           }
         }),
         listen<MediaJobEvent>(MEDIA_JOB_EVENTS.complete, (e) => {
-          if (
-            e.payload.kind === "proxy" ||
-            e.payload.kind === "quick_proxy" ||
-            e.payload.kind === "proxy_bypass"
-          ) {
+          if (e.payload.kind === "quick_proxy" || e.payload.kind === "proxy_bypass") {
             set(e.payload.media_id, "ready");
           }
         }),
         listen<MediaJobEvent>(MEDIA_JOB_EVENTS.error, (e) => {
-          if (
-            e.payload.kind === "proxy" ||
-            e.payload.kind === "quick_proxy" ||
-            e.payload.kind === "proxy_bypass"
-          ) {
+          if (e.payload.kind === "quick_proxy" || e.payload.kind === "proxy_bypass") {
             set(e.payload.media_id, "failed");
           }
         }),
@@ -223,7 +214,7 @@ export function useImportReadiness(deps: {
       markWebcodecsUnusable(media.id, 'webcodecs cannot decode original');
       if (resolveDecode(media).route === 'direct-export') {
         routeCorrected.current.add(media.id);
-        void ensureFullProxy(media.id).catch(error => console.error('[lmcut] route correction failed', error));
+        void ensureFullProxy(media.id, { routeOnly: true }).catch(error => console.error('[lmcut] route correction failed', error));
       }
     },
     changed: () => { setSweepTick(n => n + 1); previewRef.current?.refreshSources(); },

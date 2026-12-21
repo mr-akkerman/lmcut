@@ -72,6 +72,19 @@ export interface PrepareResult {
   /// Referenced sources whose full proxy is in flight — export must wait.
   /// A build that fails surfaces in that wait (`waitForProxies`).
   waiting: string[];
+  /// The subset this gate asked a master for. Each is ready only once its
+  /// master is: a DirectExport source moved onto the proxy route still reads
+  /// as DirectExport (export path the original) until the move reaches the
+  /// store, and must not pass the wait on that stale path (`masterReady`).
+  masters: string[];
+}
+
+/// Whether a source this gate asked a master for has it: off the DirectExport
+/// route, with an export path.
+export function masterReady(m: Parameters<typeof resolveDecode>[0] | undefined): boolean {
+  if (m == null) return false;
+  const d = resolveDecode(m);
+  return d.route !== "direct-export" && d.exportPath != null;
 }
 
 /// For each referenced VIDEO source, confirm an export-decode path exists.
@@ -84,6 +97,7 @@ export async function prepareExportMedia(
   deps: PrepareDeps,
 ): Promise<PrepareResult> {
   const waiting: string[] = [];
+  const masters: string[] = [];
   // Sequential: keeps the probe from competing with preview/quick-proxy
   // decoders for the WebCodecs buffer pool (see webcodecs-buffer-pool).
   for (const m of referencedMedia) {
@@ -129,6 +143,7 @@ export async function prepareExportMedia(
       if (verdict === "unsupported") {
         await deps.ensureFullProxy(m.id);
         waiting.push(m.id);
+        masters.push(m.id);
       }
       continue;
     }
@@ -139,8 +154,9 @@ export async function prepareExportMedia(
     // runs only waits for it.
     await deps.ensureFullProxy(m.id);
     waiting.push(m.id);
+    masters.push(m.id);
   }
-  return { waiting };
+  return { waiting, masters };
 }
 
 export interface WaitDeps {

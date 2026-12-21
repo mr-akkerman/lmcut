@@ -14,6 +14,7 @@ import {
   type AudioFxWaitDeps,
   type ListenLike,
   type ProbeState,
+  masterReady,
 } from "./exportReadiness";
 import {
   MEDIA_JOB_EVENTS,
@@ -62,14 +63,14 @@ describe("prepareExportMedia", () => {
       [vid({ id: "p", decode_route: proxied({ full_proxy: "/p.mp4" }) }), vid({ id: "b", decode_route: bypass })] as any,
       d,
     );
-    expect(r).toEqual({ waiting: [] });
+    expect(r).toEqual({ waiting: [], masters: [] });
     expect(d.probe).not.toHaveBeenCalled();
   });
 
   it("decodable DirectExport source probes once and proceeds (export from original)", async () => {
     const d = deps({ probe: vi.fn().mockResolvedValue("ok") });
     const r = await prepareExportMedia([vid({ id: "ok", decode_route: directExport() })] as any, d);
-    expect(r).toEqual({ waiting: [] });
+    expect(r).toEqual({ waiting: [], masters: [] });
     expect(d.probe).toHaveBeenCalledTimes(1);
     expect(d.memo.get("ok")).toBe("ok");
   });
@@ -78,14 +79,14 @@ describe("prepareExportMedia", () => {
     const memo = new Map<string, ProbeState>([["ok", "ok"]]);
     const d = deps({ memo, probe: vi.fn() });
     const r = await prepareExportMedia([vid({ id: "ok", decode_route: directExport() })] as any, d);
-    expect(r).toEqual({ waiting: [] });
+    expect(r).toEqual({ waiting: [], masters: [] });
     expect(d.probe).not.toHaveBeenCalled();
   });
 
   it("definitively unsupported DirectExport source route-corrects and waits", async () => {
     const d = deps({ probe: vi.fn().mockResolvedValue("unsupported") });
     const r = await prepareExportMedia([vid({ id: "bad", decode_route: directExport() })] as any, d);
-    expect(r).toEqual({ waiting: ["bad"] });
+    expect(r).toEqual({ waiting: ["bad"], masters: ["bad"] });
     expect(d.ensureFullProxy).toHaveBeenCalledWith("bad");
   });
 
@@ -95,7 +96,7 @@ describe("prepareExportMedia", () => {
   it("transient 'unknown' verdict exports the original and leaves no memo", async () => {
     const d = deps({ probe: vi.fn().mockResolvedValue("unknown") });
     const r = await prepareExportMedia([vid({ id: "busy", decode_route: directExport() })] as any, d);
-    expect(r).toEqual({ waiting: [] });
+    expect(r).toEqual({ waiting: [], masters: [] });
     expect(d.ensureFullProxy).not.toHaveBeenCalled();
     expect(d.memo.has("busy")).toBe(false); // next export re-probes
   });
@@ -110,6 +111,16 @@ describe("prepareExportMedia", () => {
     expect(d.ensureFullProxy).toHaveBeenCalledWith("w");
     expect(d.ensureFullProxy).toHaveBeenCalledWith("f");
     expect(d.probe).not.toHaveBeenCalled();
+  });
+});
+
+describe("masterReady", () => {
+  it("takes a master only off the DirectExport route", () => {
+    expect(masterReady(undefined)).toBe(false);
+    // The move has not reached the store: the original is no master.
+    expect(masterReady(vid({ decode_route: { route: "direct-export", quick_proxy: null } }) as any)).toBe(false);
+    expect(masterReady(vid({ decode_route: { route: "proxied", quick_proxy: null, full_proxy: null, format_version: 0 } }) as any)).toBe(false);
+    expect(masterReady(vid({ decode_route: { route: "proxied", quick_proxy: null, full_proxy: "/home/u/m.mp4", format_version: 7 } }) as any)).toBe(true);
   });
 });
 

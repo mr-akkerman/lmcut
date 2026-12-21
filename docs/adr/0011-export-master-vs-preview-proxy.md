@@ -50,7 +50,7 @@ originals itself, so most masters were never read.
   original quality. HDR stays 8-bit in the master. When the Standard engine
   is available, export decodes these originals natively instead (ADR 0033).
 - A master format change bumps `FULL_PROXY_FORMAT_VERSION`. Stale masters are
-  then invalidated on open and regenerated.
+  invalidated on open and rebuilt when the next export needs one.
 
 Rejected: one proxy for both roles (either a 1080p cap degrades exports, or a
 4K cap makes scrubbing heavy); exporting from the quick proxy when the master

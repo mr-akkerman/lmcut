@@ -186,7 +186,9 @@ first two):
    cache listing to learn what the app is doing:
    - A media card (`media://{id}`, each `project://media` row, the
      `import_media` answer) carries `derivatives`: `waveform` / `conform`
-     (audio), `thumbnails` / `proxy` (video; no `proxy` for a Bypass route),
+     (audio), `thumbnails` / `proxy` (video; no `proxy` for a Bypass route;
+     `proxy` is the one the source plays from, ready once the quick proxy is,
+     since the export master is built only when an export needs it),
      each `"pending" | "running" | "ready" | { "failed": "<reason>" }`. Main
      keeps the job events no MCP session receives
      (`main/state/derivative-jobs.ts`). Shot detection is not a derivative: the

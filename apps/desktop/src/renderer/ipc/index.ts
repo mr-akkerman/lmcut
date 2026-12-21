@@ -2534,10 +2534,12 @@ export async function getMediaFrame(
   return invoke<string>("get_media_frame", { media_id: mediaId, t_us: tUs });
 }
 
-/// Ask the backend to generate the full export proxy for a media item
-/// (decode-failure recovery / per-clip generate). Idempotent on the backend.
-export async function ensureFullProxy(mediaId: string): Promise<void> {
-  await invoke("ensure_full_proxy", { mediaId });
+/// Ask the backend to build the export master for a media item, first moving
+/// a DirectExport source this machine cannot decode onto the proxy route.
+/// `routeOnly` makes only that move (the import sweep: no master at import,
+/// ADR 0011). Idempotent on the backend.
+export async function ensureFullProxy(mediaId: string, opts?: { routeOnly?: boolean }): Promise<void> {
+  await invoke("ensure_full_proxy", { mediaId, ...(opts?.routeOnly ? { routeOnly: true } : {}) });
 }
 
 /// Ask the backend to build the 720p quick preview proxy for a media on

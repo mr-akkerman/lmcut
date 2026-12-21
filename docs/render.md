@@ -507,8 +507,11 @@ quick preview proxy. Import builds no master: `prepareExportMedia` asks for a
 missing one with `ensure_full_proxy` and the export waits for it. DirectExport originals (`sourcesNeedingPreflight`) get a
 main-thread pre-flight (`probeSourceDecodable`): configure, decode one key
 packet, race against the error callback and a deadline (WebCodecs can stall
-silently). A failure aborts before the Worker starts and calls
-`ensure_full_proxy`, so a retry succeeds from the master. The probe memo is
+silently). A failure moves the source onto the proxy route with
+`ensure_full_proxy`, and the export waits for its master: it passes the wait
+only off the DirectExport route (`masterReady`), so the original it could not
+decode is never read on a store that has not yet seen the move. A master that
+fails ends the export with that error; the next export asks again. The probe memo is
 shared with the import sweep, so an in-flight probe is awaited rather than
 duplicated — concurrent probes contend for the decoder pool and false-negative.
 

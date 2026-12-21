@@ -953,9 +953,9 @@ impl Backend {
             }
             #[cfg(feature = "jobs")]
             "ensure_full_proxy" => {
-                let a: crate::commands::MediaItemArgs =
+                let a: crate::commands::EnsureFullProxyArgs =
                     serde_json::from_str(args).map_err(|e| e.to_string())?;
-                ser(crate::commands::media::ensure_full_proxy(self, a.item).await)
+                ser(crate::commands::media::ensure_full_proxy(self, a.item, a.route_only).await)
             }
             #[cfg(feature = "jobs")]
             "generate_quick_proxy" => {

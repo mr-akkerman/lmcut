@@ -2037,7 +2037,7 @@ const enUS = {
       "Preparing optimized media for {{labels}} — export will start automatically.",
     preparing_cancel: "Cancel",
     failed_prepare:
-      "Couldn't prepare {{labels}} for export — the file may be corrupt or unsupported. Re-import it and try again.",
+      "Couldn't prepare {{labels}} for export — the file may be corrupt or unsupported. Try the export again.",
     failed_audio_fx:
       'audio effect "{{effect}}" on "{{layer}}": {{message}}',
     failed_audio_fx_chain: 'audio effects on "{{layer}}": {{message}}',
