@@ -7,6 +7,7 @@
 import type { FfmpegLane } from "./decodeEngine";
 import { hwEligibleOnAnyLane } from "../../../shared/hwLaneEligibility";
 import { notifyDecodeCapabilityChange } from './capabilityChanges';
+import { HW_FILE_REFUSAL } from '../../../shared/ipc';
 import type { DecodeHardwareDiagnostic } from '../../../shared/decode-hardware-diagnostic';
 
 /// TWIN of main's `classKeyOf` (src/main/decode-capability.ts) — MUST produce a
@@ -127,6 +128,9 @@ export async function pickInitialLane(
   if (classKey === null || !path) return software({ kind: 'failed', reason: 'hardware probe input is incomplete' });
   try {
     const r = await probeFn(path, classKey);
+    // Main keeps a refusal about this one file out of the class cache, so
+    // remember it here or every reopen of the clip forks another probe.
+    if (!r.ok && r.reason?.startsWith(HW_FILE_REFUSAL)) markHwUnusable(input.mediaId, r.reason);
     return r.ok
       ? { lane: "hardware", hwLane: r.lane ?? null, device: r.device ?? null }
       : { lane: "software", hwLane: null, device: null,

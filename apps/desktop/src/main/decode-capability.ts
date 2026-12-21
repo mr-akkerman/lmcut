@@ -11,6 +11,7 @@
 // capability).
 import type { AppSettingsFs } from './app-settings'
 import { hwEligibleOnLane } from '../shared/hwLaneEligibility'
+import { HW_FILE_REFUSAL } from '../shared/ipc'
 import { hardwareProbeDiagnostic, type DecodeHardwareDiagnostic } from '../shared/decode-hardware-diagnostic'
 
 /// The decode lanes the machine cache can hold a verdict for — the software
@@ -141,14 +142,18 @@ export interface HwLaneResolution {
 export function coalesceHwLaneResolution(
   resolve: (request: { path: string; classKey: string }) => Promise<HwLaneResolution>,
 ) {
-  const pending = new Map<string, Promise<HwLaneResolution>>()
+  const pending = new Map<string, { path: string; promise: Promise<HwLaneResolution> }>()
   return (request: { path: string; classKey: string }): Promise<HwLaneResolution> => {
     const existing = pending.get(request.classKey)
-    if (existing) return existing
-    const result = Promise.resolve().then(() => resolve(request))
+    if (existing) {
+      // A refusal about the leader's file says nothing about this one.
+      return existing.promise.then(r => existing.path !== request.path && r.reason?.startsWith(HW_FILE_REFUSAL)
+        ? resolve(request) : r)
+    }
+    const promise = Promise.resolve().then(() => resolve(request))
       .finally(() => { pending.delete(request.classKey) })
-    pending.set(request.classKey, result)
-    return result
+    pending.set(request.classKey, { path: request.path, promise })
+    return promise
   }
 }
 

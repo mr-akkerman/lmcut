@@ -179,7 +179,8 @@ Export uses the same Automatic/Standard/Lite vocabulary through
   list encodes seek safety, which a one-frame probe cannot test (MPEG-2 on
   d3d11va decodes forward, then hangs on a backward seek). It narrows the
   formats that get probed and never overrides a negative probe. VideoToolbox
-  also refuses, at session open, an H.264 file that switches parameter sets
+  refuses, in the probe and at session open, an H.264 file that switches
+  parameter sets, for that file only
   ([platform-codecs §13](platform-codecs.md#13-ffmpegs-videotoolbox-drops-pictures-of-h264-that-switches-parameter-sets)).
 - **`GpuTransport` (d3d11va).** A pooled shared D3D11 texture reaches the
   compositor with no pixel bytes crossing IPC. The preload builds an

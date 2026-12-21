@@ -488,9 +488,9 @@ fn session_thread(
             return;
         }
     };
-    // Refused per file at session open, never in the one-frame probe: the
-    // probe's verdict is cached for the whole format class, and only this file
-    // is affected. The renderer moves the clip to the software lane.
+    // The probe refuses such a file before decoding (`HW_FILE_REFUSAL`, never
+    // cached for the class); this check covers an open whose class verdict
+    // came from another file. The renderer moves the clip to the software lane.
     if videotoolbox {
         if let Some(reason) = stream.videotoolbox_loses_pictures() {
             let _ = init_tx.send(Err(reason));

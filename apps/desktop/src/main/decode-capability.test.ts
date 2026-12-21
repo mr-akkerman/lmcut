@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { HW_FILE_REFUSAL } from '../shared/ipc'
 import { createDecodeCapabilityStore, parseClassKey, resolveHwLane, coalesceHwLaneResolution, HW_LANE_PRIORITY } from './decode-capability'
 import type { AppSettingsFs } from './app-settings'
 
@@ -28,6 +29,24 @@ describe('decode capability cache', () => {
     expect(await b).toEqual(verdict)
     resolve.mockResolvedValue(verdict)
     await probe({ path: '/next.mp4', classKey: 'h264::yuv420p:hd' })
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+  it('never hands one file\'s own refusal to another file of the class', async () => {
+    const refusal = { ok: false, lane: null, device: null, reason: `${HW_FILE_REFUSAL}H.264 with 1 SPS and 6 PPS` }
+    const verdict = { ok: true, lane: 'videotoolbox' as const, device: null, reason: null }
+    let finish!: (value: typeof refusal) => void
+    const resolve = vi.fn((r: { path: string }) => r.path === '/multi-pps.mp4'
+      ? new Promise<typeof refusal>(done => { finish = done })
+      : Promise.resolve(verdict))
+    const probe = coalesceHwLaneResolution(resolve)
+    const leader = probe({ path: '/multi-pps.mp4', classKey: 'h264::yuv420p:uhd' })
+    const other = probe({ path: '/phone.mp4', classKey: 'h264::yuv420p:uhd' })
+    const copy = probe({ path: '/multi-pps.mp4', classKey: 'h264::yuv420p:uhd' })
+    await Promise.resolve()
+    finish(refusal)
+    expect(await leader).toEqual(refusal)
+    expect(await copy).toEqual(refusal)
+    expect(await other).toEqual(verdict)
     expect(resolve).toHaveBeenCalledTimes(2)
   })
   it('neither retains rejected resolutions nor conflates distinct classes', async () => {
