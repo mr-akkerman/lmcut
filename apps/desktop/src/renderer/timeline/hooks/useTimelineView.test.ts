@@ -182,15 +182,32 @@ describe("useTimelineView wheel zoom", () => {
   // Ctrl is the web's zoom modifier and Resolve's; Alt is Premiere's. Both are
   // live, because the muscle memory a user arrives with is whichever NLE their
   // hands came from.
-  it.each([["ctrlKey"], ["altKey"]])("zooms under %s", (mod) => {
+  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+  it.each([["ctrlKey"], ["altKey"]])("zooms under %s", async (mod) => {
     const { ref, el } = root();
     const { result } = renderHook(() => useTimelineView({ rootRef: ref, ...LONG }));
     const { event, preventDefault } = notch({ [mod]: true });
 
-    act(() => el.wheel?.(event));
+    await act(async () => { el.wheel?.(event); await nextFrame(); });
 
     expect(result.current.pxPerSec).toBeGreaterThan(DEFAULT_PX_PER_SEC);
     expect(preventDefault).toHaveBeenCalledOnce();
+  });
+
+  // A pinch sends events faster than frames; each zoom re-renders every lane.
+  it("adds up the notches between two frames into one zoom", async () => {
+    const { ref, el } = root();
+    let renders = 0;
+    const { result } = renderHook(() => { renders++; return useTimelineView({ rootRef: ref, ...LONG }); });
+    const before = renders;
+    await act(async () => {
+      el.wheel?.(notch({ ctrlKey: true }).event);
+      el.wheel?.(notch({ ctrlKey: true }).event);
+      await nextFrame();
+    });
+    expect(result.current.pxPerSec).toBeCloseTo(DEFAULT_PX_PER_SEC * Math.exp(0.2), 6);
+    expect(renders - before).toBeLessThanOrEqual(2);
   });
 
   // The bare wheel and Shift belong to the scroll gesture

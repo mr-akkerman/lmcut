@@ -1536,7 +1536,12 @@ export const Timeline = memo(function Timeline({
         return;
       }
       const atUs = bladeCutTimeFromClientX(layer, clientX);
-      setBladePreview(atUs === null ? null : { layerId: layer.id, atUs });
+      // Moves inside one frame land on the same cut: keep the state, so the
+      // whole timeline does not re-render on every pointer move.
+      setBladePreview((prev) =>
+        atUs === null ? null
+          : prev && prev.layerId === layer.id && prev.atUs === atUs ? prev
+            : { layerId: layer.id, atUs });
     },
     [bladeCutTimeFromClientX, bladeMode],
   );

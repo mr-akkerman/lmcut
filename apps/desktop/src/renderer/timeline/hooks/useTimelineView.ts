@@ -238,26 +238,44 @@ export function useTimelineView(opts: {
       // Exponential zoom: small wheel ticks scale by ~ε near 1.0, big
       // ones don't snap-jump. Negative px (scrolling up) zooms in.
       const factor = Math.exp(-px * 0.001);
-      const oldPxPerSec = pxPerSecRef.current;
+      // A trackpad pinch sends wheel events faster than the display draws,
+      // and each zoom re-renders every lane: events between two frames add up
+      // into one zoom, applied on the next frame from the view as last drawn.
+      const queued = queuedZoom;
+      const oldPxPerSec = queued?.targetPxPerSec ?? pxPerSecRef.current;
       // Lower bound = "fit-to-viewport" zoom (`zoom.fitPxPerSec`), recomputed
       // every tick so it tracks viewport resize + project growth.
       const fitMin = fitPxPerSec(laneWidthPx(root), durationUsRef.current);
       const newPxPerSec = clamp(oldPxPerSec * factor, fitMin, MAX_PX_PER_SEC);
       if (newPxPerSec === oldPxPerSec) return;
-      zoomPendingRef.current = {
-        scrollLeft: root.scrollLeft,
-        anchorXInViewport: cursorXInViewport,
-        oldPxPerSec,
+      if (queued) {
+        queued.targetPxPerSec = newPxPerSec;
+        queued.record.anchorXInViewport = cursorXInViewport;
+        return;
+      }
+      queuedZoom = {
+        targetPxPerSec: newPxPerSec,
+        record: { scrollLeft: root.scrollLeft, anchorXInViewport: cursorXInViewport, oldPxPerSec },
       };
       // The gesture owns the offset from here; a still-unapplied restore would
       // fight the re-anchor below for it.
       setPendingScrollLeftPx(null);
-      setPxPerSec(newPxPerSec);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const zoom = queuedZoom;
+        queuedZoom = null;
+        if (!zoom) return;
+        zoomPendingRef.current = zoom.record;
+        setPxPerSec(zoom.targetPxPerSec);
+      });
     };
+    let queuedZoom: { targetPxPerSec: number; record: { scrollLeft: number; anchorXInViewport: number; oldPxPerSec: number } } | null = null;
+    let frame = 0;
     const eventHost = eventRef.current ?? root;
     eventHost.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       eventHost.removeEventListener("wheel", onWheel);
+      if (frame) cancelAnimationFrame(frame);
     };
   }, [rootRef, eventRef]);
 
