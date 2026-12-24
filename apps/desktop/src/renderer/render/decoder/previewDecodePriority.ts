@@ -20,22 +20,24 @@ export interface PreviewDecodePriorityPlan {
   poolKeys: string[];
   /// Nearest future VideoClip boundary inside the lookahead window.
   nextStartUs: number | null;
-  /// Nearest boundary plus bounded, non-overlapping subsequent short cuts.
+  /// Nearest boundary plus bounded, non-overlapping subsequent short cuts, and
+  /// for browser-decoded clips any further ones up to `BROWSER_PREWARM_LIMIT`.
   upcomingLayers: LayerSummary[];
   activeTargets: PreviewDecodeTarget[];
   upcomingTargets: PreviewDecodeTarget[];
 }
 
+/// Upcoming clips a plan may warm when they decode in the browser (WebCodecs).
+/// Such a decoder takes no native hardware session, so the session-budget
+/// rules below do not apply to it; stacked tracks cutting at staggered times
+/// each need their own warm-up before their cut. Their rings stay short until
+/// the cut (`FrameRing.setWarming`).
+export const BROWSER_PREWARM_LIMIT = 6;
+
 /// Plan native decode ownership for one composition time. Active clips and all
 /// clips at upcoming boundaries are peers. Look through short sequential cuts:
 /// warming only the next cut gives its successor just that short clip's length
 /// to open/seek. Keep speculation bounded; main still owns hardware admission.
-/// Upcoming clips a plan may warm when they decode in the browser (WebCodecs).
-/// Such a decoder takes no native hardware session, so the session-budget
-/// rules below do not apply to it; stacked tracks cutting at staggered times
-/// each need their own warm-up before their cut.
-export const BROWSER_PREWARM_LIMIT = 6;
-
 export function planPreviewDecodePriority(
   composition: CompositionSummary,
   tUs: number,

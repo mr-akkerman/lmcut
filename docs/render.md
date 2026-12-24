@@ -253,7 +253,8 @@ of one source share a refcounted `SourceMedia` (mediabunny `Input` +
   lookahead floor and a byte budget, `frameRingBudget.ts`). The fill also
   stops at the clip's out-point (`setSourceEnd`, ignored once at or behind the
   anchor), and a decoded frame already behind the window is closed before its
-  `ImageBitmap` copy.
+  `ImageBitmap` copy. A clip warming before its cut keeps a short ring (6 frames,
+  `setWarming`) outside the byte budget's divisor until it plays.
 - The ring stores `ImageBitmap` snapshots, not `VideoFrame`s: `SourceHandle`
   runs `createImageBitmap(frame)` and closes the frame, returning the hardware
   decoder's pool slot. Holding `VideoFrame`s would pin the pool (~13 slots)

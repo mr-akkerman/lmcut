@@ -1029,6 +1029,7 @@ export class Compositor {
     // demand plan that protected their leases. No first-visit tick delay.
     for (const target of plan.activeTargets) {
       const source = this.root.prewarmClip(target.layer, target.path);
+      source?.setWarming?.(false);
       if (source) void source.requestFrameAt(target.sourceUs);
     }
     const candidates = plan.upcomingTargets;
@@ -1053,6 +1054,7 @@ export class Compositor {
         continue;
       }
       const srcTUs = target.sourceUs;
+      source.setWarming?.(true);
       void source.requestFrameAt(srcTUs);
       clips.push({
         layerId: target.key,
@@ -1071,13 +1073,13 @@ export class Compositor {
     };
   }
 
-  /// Publish decode ownership without exposing Standard-engine lane policy to
-  /// the Compositor. A true result means the pool upgraded a budget spill in
-  /// place after ordered main-process closes; repaint with its retained ring.
   /// Whether preview decodes this media with WebCodecs (no native session).
   private readonly decodesInBrowser = (mediaId: string): boolean =>
     this.resolveSource(mediaId)?.engine === "webcodecs";
 
+  /// Publish decode ownership without exposing Standard-engine lane policy to
+  /// the Compositor. A true result means the pool upgraded a budget spill in
+  /// place after ordered main-process closes; repaint with its retained ring.
   private updateDecodePriorities(tUs: number): PreviewDecodePriorityPlan | null {
     if (this.mode !== "preview" || !this.projectSummary) return null;
     const cached = this.decodePriorityPlanCache;

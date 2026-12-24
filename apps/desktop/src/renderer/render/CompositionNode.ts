@@ -437,7 +437,10 @@ export interface EffectOpts {
 /// Source time where a video clip stops showing its media: its decoder needs
 /// nothing past it.
 function clipSourceEndUs(layer: LayerSummary): number | null {
-  return layer.params.kind === "VideoClip" ? contentAtUs(layer.params, layer.t_end_us - layer.t_start_us) : null;
+  // The time map is affine (one constant rate); a non-forward rate has no
+  // upper bound worth stopping at.
+  if (layer.params.kind !== "VideoClip" || layerRateNumber(layer.params) <= 0) return null;
+  return contentAtUs(layer.params, layer.t_end_us - layer.t_start_us);
 }
 
 export class CompositionNode {
@@ -1623,6 +1626,7 @@ export class CompositionNode {
     const media = this.host.mediaById(params.media_id);
     clip.sprite.setRotation(media?.rotation ?? 0);
     clip.source.setSourceEnd?.(clipSourceEndUs(layer));
+    clip.source.setWarming?.(false);
 
     // Upload the current frame BEFORE adjusting transforms so the
     // sprite's natural size reflects the real texture dimensions.

@@ -677,3 +677,25 @@ describe("FrameRing clip end", () => {
     ring.dispose();
   });
 });
+
+describe("FrameRing warming", () => {
+  it("fills only a few frames before the cut and leaves the shared budget to playing rings", () => {
+    const playing = new FrameRing();
+    const warming = new FrameRing();
+    expect(liveFrameRingCount()).toBe(2);
+    warming.setWarming(true);
+    expect(liveFrameRingCount()).toBe(1);
+    warming.setAnchor(0);
+    for (let i = 0; i < 6; i++) warming.push(makeBitmap(i * 16_667), i * 16_667, 16_667);
+    expect(warming.isLookaheadFull()).toBe(true);
+    // At its cut it plays: the full lookahead and a share of the budget.
+    warming.setWarming(false);
+    expect(liveFrameRingCount()).toBe(2);
+    expect(warming.isLookaheadFull()).toBe(false);
+    warming.setWarming(true);
+    warming.dispose();
+    expect(liveFrameRingCount()).toBe(1);
+    playing.dispose();
+    expect(liveFrameRingCount()).toBe(0);
+  });
+});

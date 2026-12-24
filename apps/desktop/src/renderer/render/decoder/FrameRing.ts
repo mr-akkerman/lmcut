@@ -30,6 +30,11 @@ const DEFAULT_LOOKBEHIND_US = 500_000;
 /// This floor OVERRIDES the budget — see frameRingBudget.ts.
 const MIN_LOOKAHEAD_FRAMES = 10;
 
+/// Frames a warming ring (a clip before its cut, `setWarming`) fills ahead:
+/// enough for the cut's first paints. The rest fills once the clip plays, so a
+/// handful of upcoming clips never holds a playing clip's share of the budget.
+const WARM_LOOKAHEAD_FRAMES = 6;
+
 /// LANDMINE: lookbehind is evicted by its TIME window only — the byte budget
 /// deliberately does not trim it. An earlier version did, to reclaim the ~0.5 GB
 /// a 4K lookbehind holds, and it measurably backfired: the shallower ring got
@@ -148,6 +153,8 @@ export class FrameRing {
   /// stops there: decoding a second past a short clip's out-point is the work
   /// that competes with the next clip's warm-up at the cut.
   private endUs = Number.POSITIVE_INFINITY;
+  /// Warming: a short fill, and out of the shared byte budget's divisor.
+  private warming = false;
 
   constructor(init: FrameRingInit = {}) {
     this.lookaheadUs = init.lookaheadUs ?? DEFAULT_LOOKAHEAD_US;
@@ -223,6 +230,16 @@ export class FrameRing {
     }
   }
 
+  /// A clip warming up before its cut (true) or playing (false). A warming
+  /// ring fills `WARM_LOOKAHEAD_FRAMES` and does not divide the byte budget
+  /// the playing rings share.
+  setWarming(on: boolean): void {
+    if (on === this.warming || this.disposed) return;
+    this.warming = on;
+    if (on) unregisterFrameRing();
+    else registerFrameRing();
+  }
+
   /// Where the clip stops showing this source, or null for no bound. Ignored
   /// while at or behind the anchor, so a wrong bound cannot starve playback.
   setEnd(endUs: number | null): void {
@@ -261,6 +278,7 @@ export class FrameRing {
     if (!last) return false;
     if (last.ptsUs >= this.anchorUs + this.lookaheadUs) return true;
     if (this.endUs > this.anchorUs && last.ptsUs + Math.max(1, last.durationUs) >= this.endUs) return true;
+    if (this.warming) return this.framesAhead() >= WARM_LOOKAHEAD_FRAMES;
     if (this._retainedBytes < frameRingByteBudget()) return false;
     return this.framesAhead() >= MIN_LOOKAHEAD_FRAMES;
   }
@@ -490,6 +508,6 @@ export class FrameRing {
     if (this.disposed) return;
     this.disposed = true;
     this.flush();
-    unregisterFrameRing();
+    if (!this.warming) unregisterFrameRing();
   }
 }

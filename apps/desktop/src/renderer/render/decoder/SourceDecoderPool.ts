@@ -602,6 +602,11 @@ export class SourceHandle {
     this.ring.setEnd(endUs);
   }
 
+  /// Warming before its cut, or playing (see `FrameRing.setWarming`).
+  setWarming(on: boolean): void {
+    this.ring.setWarming(on);
+  }
+
   /// `nowMs` from the pool's sweep tick. Returns true if this handle
   /// has been idle longer than `thresholdMs`. A handle still opening is never
   /// idle; one that never served a request counts from its creation.
