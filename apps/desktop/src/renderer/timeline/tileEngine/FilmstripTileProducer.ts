@@ -67,29 +67,50 @@ export function filmstripTileKey(mediaId: string, lod: number, index: number): T
   return { mediaId, kind: FILMSTRIP_KIND, lod, index };
 }
 
+/// Fetches in flight while playback holds background work: a tile already on
+/// disk still comes back at once, and a miss decodes one at a time.
+export const FILMSTRIP_PLAYBACK_CONCURRENT_FETCHES = 1;
+
 // Producer-side fetch gate: TileEngine issues fetches eagerly; this queue
 // keeps at most FILMSTRIP_MAX_CONCURRENT_FETCHES ffmpeg extracts in flight.
 // Newest first: after a scroll or zoom the tiles now on screen were asked for
-// last, and the ones scrolled past wait behind them. While playback holds
-// background work no new extract starts; those in flight finish.
+// last. A tile asked for again moves back to the top (`touch`), and one whose
+// slot was freed leaves the queue (`evict`).
 let inFlight = 0;
-const waiters: Array<() => void> = [];
+interface Waiter { key: string; start: () => void; drop: () => void }
+const waiters: Waiter[] = [];
 let watchingResources = false;
-function mayStart(): boolean {
-  return inFlight < FILMSTRIP_MAX_CONCURRENT_FETCHES && !playbackHoldsBackground();
+const queueKey = (k: TileKey) => `${k.mediaId} ${k.lod} ${k.index}`;
+function capacity(): number {
+  return playbackHoldsBackground() ? FILMSTRIP_PLAYBACK_CONCURRENT_FETCHES : FILMSTRIP_MAX_CONCURRENT_FETCHES;
 }
-async function acquireFetchSlot(): Promise<void> {
+async function acquireFetchSlot(key: TileKey): Promise<void> {
   if (!watchingResources) { watchingResources = true; onResourceChange(wakeWaiters); }
-  while (!mayStart()) await new Promise<void>((resolve) => waiters.push(resolve));
-  inFlight++;
+  if (inFlight < capacity()) { inFlight++; return; }
+  // The waker hands over the slot (counts it) before it resolves this.
+  await new Promise<void>((start, drop) => {
+    waiters.push({ key: queueKey(key), start, drop: () => drop(new Error("filmstrip tile no longer wanted")) });
+  });
 }
 function wakeWaiters(): void {
-  // Each woken waiter checks again and parks once more if the slots filled.
-  for (let free = FILMSTRIP_MAX_CONCURRENT_FETCHES - inFlight; free > 0 && waiters.length; free--) waiters.pop()!();
+  while (inFlight < capacity() && waiters.length) {
+    inFlight++;
+    waiters.pop()!.start();
+  }
 }
 function releaseFetchSlot(): void {
   inFlight--;
   wakeWaiters();
+}
+function touchWaiter(key: TileKey): void {
+  const k = queueKey(key);
+  const at = waiters.findIndex((w) => w.key === k);
+  if (at >= 0 && at !== waiters.length - 1) waiters.push(...waiters.splice(at, 1));
+}
+function dropWaiter(key: TileKey): void {
+  const k = queueKey(key);
+  const at = waiters.findIndex((w) => w.key === k);
+  if (at >= 0) waiters.splice(at, 1)[0]!.drop();
 }
 
 let registered = false;
@@ -102,7 +123,7 @@ export function registerFilmstripProducer(engine: TileEngine = tileEngine): void
     invalidateOn: FILMSTRIP_INVALIDATE_ON,
     get budgetBytes() { return performanceSettings().filmstrip_cache_mib * MIB; },
     fetch: async (key: TileKey) => {
-      await acquireFetchSlot();
+      await acquireFetchSlot(key);
       try {
         const tile = await getFilmstripTile(key.mediaId, key.lod, key.index);
         const res = await fetch(convertFileSrc(tile.path));
@@ -114,5 +135,7 @@ export function registerFilmstripProducer(engine: TileEngine = tileEngine): void
     },
     bytes: (v) => v.bitmap.width * v.bitmap.height * 4,
     dispose: (v) => v.bitmap.close(),
+    touch: touchWaiter,
+    evict: dropWaiter,
   });
 }

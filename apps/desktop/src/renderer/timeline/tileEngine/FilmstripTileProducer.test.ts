@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   spacingUs,
   chooseFilmstripLod,
@@ -39,6 +39,8 @@ const createImageBitmapMock = vi.fn(
 );
 vi.stubGlobal("fetch", fetchMock);
 vi.stubGlobal("createImageBitmap", createImageBitmapMock);
+// A failed assertion mid-playback must not leave later tests held.
+afterEach(() => setResourcePlayback(false));
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve!: (value: T) => void;
@@ -111,7 +113,7 @@ describe("filmstrip tile producer (shared engine)", () => {
     expect(producer.bytes(value)).toBe(12 * 34 * 4);
   });
 
-  it("serves the newest queued tile first and starts none while playback holds background work", async () => {
+  it("serves the newest queued tile first and narrows to one fetch while playback holds background work", async () => {
     const mediaId = "m-order";
     const total = FILMSTRIP_MAX_CONCURRENT_FETCHES + 2;
     const deferreds = Array.from({ length: total }, () => deferred<FilmstripTile>());
@@ -138,6 +140,33 @@ describe("filmstrip tile producer (shared engine)", () => {
     await vi.waitFor(() => {
       for (const key of keys) expect(engine.get(key)?.state).toBe("ready");
     });
+  });
+
+  it("moves a queued tile asked for again to the front, and drops one whose slot is freed", async () => {
+    const mediaId = "m-touch";
+    const total = FILMSTRIP_MAX_CONCURRENT_FETCHES + 3;
+    const deferreds = Array.from({ length: total }, () => deferred<FilmstripTile>());
+    vi.mocked(getFilmstripTile).mockReset();
+    vi.mocked(getFilmstripTile).mockImplementation(
+      async (_mediaId: string, _lod: number, index: number) => deferreds[index]!.promise,
+    );
+    const keys = Array.from({ length: total }, (_, index) => filmstripTileKey(mediaId, 0, index));
+    for (const key of keys) engine.request(key);
+    await Promise.resolve();
+    const started = () => vi.mocked(getFilmstripTile).mock.calls.map(([, , index]) => index);
+    const queuedFirst = FILMSTRIP_MAX_CONCURRENT_FETCHES;
+    // Scrolled back: the oldest queued tile is on screen again.
+    engine.request(keys[queuedFirst]!);
+    deferreds[0]!.resolve({ path: "tile-0.jpg", widthPx: 8, heightPx: 8 });
+    await vi.waitFor(() => expect(started()).toHaveLength(FILMSTRIP_MAX_CONCURRENT_FETCHES + 1));
+    expect(started().at(-1)).toBe(queuedFirst);
+
+    // The media goes away: its queued tiles never reach ffmpeg.
+    engine.invalidateMedia(mediaId, FILMSTRIP_KIND);
+    for (let i = 1; i < total; i++) deferreds[i]!.resolve({ path: `tile-${i}.jpg`, widthPx: 8, heightPx: 8 });
+    await vi.waitFor(() => expect(createImageBitmapMock).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(started()).toHaveLength(FILMSTRIP_MAX_CONCURRENT_FETCHES + 1);
   });
 
   it("caps in-flight fetches at FILMSTRIP_MAX_CONCURRENT_FETCHES", async () => {
