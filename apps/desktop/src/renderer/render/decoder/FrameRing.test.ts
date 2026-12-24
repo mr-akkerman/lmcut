@@ -642,3 +642,38 @@ describe("FrameRing.fate", () => {
     expect(ring.fate.evictedUnserved).toBe(3);
   });
 });
+
+describe("FrameRing clip end", () => {
+  it("stops the fill at the clip's end instead of a full lookahead past it", () => {
+    const ring = new FrameRing({ lookaheadUs: 1_000_000 });
+    ring.setAnchor(0);
+    ring.setEnd(100_000);
+    ring.push(makeBitmap(0), 0, 33_333);
+    expect(ring.isLookaheadFull()).toBe(false);
+    ring.push(makeBitmap(33_333), 33_333, 33_333);
+    ring.push(makeBitmap(66_667), 66_667, 33_333);
+    // The frame covering the last shown instant is in: nothing more is needed.
+    expect(ring.isLookaheadFull()).toBe(true);
+    ring.dispose();
+  });
+
+  it("ignores an end at or behind the anchor, so a wrong bound cannot starve the fill", () => {
+    const ring = new FrameRing({ lookaheadUs: 1_000_000 });
+    ring.setAnchor(500_000);
+    ring.setEnd(400_000);
+    ring.push(makeBitmap(500_000), 500_000, 33_333);
+    expect(ring.isLookaheadFull()).toBe(false);
+    ring.setEnd(null);
+    expect(ring.isLookaheadFull()).toBe(false);
+    ring.dispose();
+  });
+
+  it("counts a frame behind the lookbehind window as a stale drop before it is pushed", () => {
+    const ring = new FrameRing({ lookbehindUs: 500_000 });
+    ring.setAnchor(2_000_000);
+    expect(ring.rejectsStale(1_000_000, 33_333)).toBe(true);
+    expect(ring.rejectsStale(1_600_000, 33_333)).toBe(false);
+    expect(ring.fate.staleDropped).toBe(1);
+    ring.dispose();
+  });
+});

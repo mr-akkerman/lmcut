@@ -144,6 +144,10 @@ export class FrameRing {
   /// not the entry reference on purpose: holding the reference would keep one
   /// evicted entry (and its closed frame) alive past its eviction.
   private lastServedPtsUs: number | null = null;
+  /// Source time the clip this ring feeds stops showing (`setEnd`). The fill
+  /// stops there: decoding a second past a short clip's out-point is the work
+  /// that competes with the next clip's warm-up at the cut.
+  private endUs = Number.POSITIVE_INFINITY;
 
   constructor(init: FrameRingInit = {}) {
     this.lookaheadUs = init.lookaheadUs ?? DEFAULT_LOOKAHEAD_US;
@@ -219,6 +223,21 @@ export class FrameRing {
     }
   }
 
+  /// Where the clip stops showing this source, or null for no bound. Ignored
+  /// while at or behind the anchor, so a wrong bound cannot starve playback.
+  setEnd(endUs: number | null): void {
+    this.endUs = endUs ?? Number.POSITIVE_INFINITY;
+  }
+
+  /// True, and counted as a stale drop, when a decoded frame is already behind
+  /// the lookbehind window: the decoder output callback asks before paying a
+  /// full-frame copy for it.
+  rejectsStale(ptsUs: number, durationUs: number): boolean {
+    if (ptsUs + durationUs >= this.anchorUs - this.lookbehindUs) return false;
+    this._fate.staleDropped += 1;
+    return true;
+  }
+
   /// Whether a frame at `tUs` is *needed* given the current anchor +
   /// window. Caller's decode loop uses this to decide if it should
   /// keep pumping.
@@ -241,6 +260,7 @@ export class FrameRing {
     const last = this.entries[this.entries.length - 1];
     if (!last) return false;
     if (last.ptsUs >= this.anchorUs + this.lookaheadUs) return true;
+    if (this.endUs > this.anchorUs && last.ptsUs + Math.max(1, last.durationUs) >= this.endUs) return true;
     if (this._retainedBytes < frameRingByteBudget()) return false;
     return this.framesAhead() >= MIN_LOOKAHEAD_FRAMES;
   }

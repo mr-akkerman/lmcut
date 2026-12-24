@@ -347,6 +347,12 @@ export class SourceHandle {
         // holding the decoder's buffers across many ticks.
         const ptsUs = this.media.decodeClock.sourceUs(frame.timestamp);
         const durationUs = frame.duration ?? 0;
+        // The GOP prefix before a mid-GOP target is decoded only to reach it;
+        // a frame the ring would refuse is closed before its copy, not after.
+        if (this.ring.rejectsStale(ptsUs, durationUs)) {
+          frame.close();
+          return;
+        }
         const epoch = this.conversionEpoch;
         this.conversionsInFlight += 1;
         if (this.conversionsInFlight > this.peakConversionsInWindow) {
@@ -569,6 +575,12 @@ export class SourceHandle {
     if (this._disposed || !this.pump || version !== this.requestVersion) return;
     this.lastUseMs = performance.now();
     this.pump.requestFrameAt(tUs);
+  }
+
+  /// Source time where the clip stops showing this source (see
+  /// `FrameRing.setEnd`).
+  setSourceEnd(endUs: number | null): void {
+    this.ring.setEnd(endUs);
   }
 
   /// `nowMs` from the pool's sweep tick. Returns true if this handle
