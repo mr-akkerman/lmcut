@@ -58,7 +58,8 @@ the viewport. Resources are cached per media id and shared across clips. A
   Requests are debounced by 140 ms. Mounts, media switches, completions and
   segments scrolling into view request immediately. Drawing uses fixed-width
   canvas segments. Only visible segments (±1) fetch, paint or allocate a
-  backing store.
+  backing store; a segment that scrolls away gives its store back, and each
+  segment walks only the tiles that can reach it.
 - Zooming never blanks the strip. Levels up to 3 steps on either side of the
   target are painted as fallback: finer first, then coarser, then the target
   on top. Only the target level's own tiles decide whether the placeholder

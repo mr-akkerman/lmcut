@@ -71,6 +71,25 @@ export function tileDrawRect(
   return { x, w, h };
 }
 
+/// The tile indices one segment canvas can show: the clip's visible tiles
+/// that fall in the segment's source window, widened on the left by the
+/// widest thumbnail (up to a 4:1 picture) that can start before it and reach
+/// in. A long clip's segment then walks its own few tiles, not the whole clip.
+export function segmentTileRange(a: {
+  srcInUs: number; srcOutUs: number; spacing: number; thumbWidthUs: number;
+  mediaDurationUs: number | null | undefined; totalWidthPx: number; laneHeightPx: number;
+  segmentStartPx: number; segmentWidthPx: number;
+}): { first: number; last: number } {
+  const clip = visibleTileRange(a.srcInUs, a.srcOutUs, a.spacing, a.thumbWidthUs, a.mediaDurationUs);
+  const usPerPx = (a.srcOutUs - a.srcInUs) / Math.max(1, a.totalWidthPx);
+  if (!(usPerPx > 0)) return clip;
+  const reachUs = Math.max(a.thumbWidthUs, a.laneHeightPx * 4 * usPerPx);
+  const segInUs = Math.max(a.srcInUs, a.srcInUs + a.segmentStartPx * usPerPx - reachUs);
+  const segOutUs = Math.min(a.srcOutUs, a.srcInUs + (a.segmentStartPx + a.segmentWidthPx) * usPerPx);
+  const seg = visibleTileRange(segInUs, segOutUs, a.spacing, 0, a.mediaDurationUs);
+  return { first: Math.max(clip.first, seg.first), last: Math.min(clip.last, seg.last) };
+}
+
 type FilmstripDataState = "pending" | "not_ready" | "ready";
 
 /// One thumbnail box's screen-time extent, in source microseconds: the
@@ -472,9 +491,15 @@ function FilmstripTileCanvas({
     // reallocates the backing store, and doing that for every segment on
     // every tile arrival is what melted long clips. The `visible` dep
     // repaints this segment the moment it scrolls (near) into view.
-    if (!visible) return;
     const canvas = ref.current;
     if (!canvas) return;
+    if (!visible) {
+      // A segment scrolled out of the visibility margin gives its backing
+      // store back: a long timeline of 4K clips otherwise keeps a full-size
+      // bitmap for every segment ever painted.
+      if (canvas.width > 1) { canvas.width = 1; canvas.height = 1; }
+      return;
+    }
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.round(segmentWidthPx * dpr));
     canvas.height = Math.max(1, Math.round(laneHeightPx * dpr));
@@ -484,8 +509,8 @@ function FilmstripTileCanvas({
     ctx.clearRect(0, 0, segmentWidthPx, laneHeightPx);
 
     for (const lod of paintLodOrder(targetLod)) {
-      const spacing = spacingUs(lod);
-      const { first, last } = visibleTileRange(srcInUs, srcOutUs, spacing, thumbWidthUs, mediaDurationUs);
+      const { first, last } = segmentTileRange({ srcInUs, srcOutUs, spacing: spacingUs(lod), thumbWidthUs,
+        mediaDurationUs, totalWidthPx, laneHeightPx, segmentStartPx, segmentWidthPx });
       for (let i = first; i <= last; i++) {
         const entry = tileEngine.get<FilmstripTileValue>(filmstripTileKey(mediaId, lod, i));
         if (entry?.state !== "ready") continue;
