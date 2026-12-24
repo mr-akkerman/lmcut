@@ -1,6 +1,7 @@
 import { MIB, PERFORMANCE_DEFAULTS, performanceSettings } from "../../../shared/performance-settings";
 import { getFilmstripTile } from "../../ipc";
 import { convertFileSrc } from "@/bridge/ipc";
+import { onResourceChange, playbackHoldsBackground } from "../../render/resourceClient";
 import { tileEngine, type TileEngine, type TileKey } from "./TileEngine";
 
 export const FILMSTRIP_KIND = "filmstrip";
@@ -68,16 +69,27 @@ export function filmstripTileKey(mediaId: string, lod: number, index: number): T
 
 // Producer-side fetch gate: TileEngine issues fetches eagerly; this queue
 // keeps at most FILMSTRIP_MAX_CONCURRENT_FETCHES ffmpeg extracts in flight.
+// Newest first: after a scroll or zoom the tiles now on screen were asked for
+// last, and the ones scrolled past wait behind them. While playback holds
+// background work no new extract starts; those in flight finish.
 let inFlight = 0;
 const waiters: Array<() => void> = [];
+let watchingResources = false;
+function mayStart(): boolean {
+  return inFlight < FILMSTRIP_MAX_CONCURRENT_FETCHES && !playbackHoldsBackground();
+}
 async function acquireFetchSlot(): Promise<void> {
-  if (inFlight < FILMSTRIP_MAX_CONCURRENT_FETCHES) { inFlight++; return; }
-  await new Promise<void>((resolve) => waiters.push(resolve));
+  if (!watchingResources) { watchingResources = true; onResourceChange(wakeWaiters); }
+  while (!mayStart()) await new Promise<void>((resolve) => waiters.push(resolve));
   inFlight++;
+}
+function wakeWaiters(): void {
+  // Each woken waiter checks again and parks once more if the slots filled.
+  for (let free = FILMSTRIP_MAX_CONCURRENT_FETCHES - inFlight; free > 0 && waiters.length; free--) waiters.pop()!();
 }
 function releaseFetchSlot(): void {
   inFlight--;
-  waiters.shift()?.();
+  wakeWaiters();
 }
 
 let registered = false;

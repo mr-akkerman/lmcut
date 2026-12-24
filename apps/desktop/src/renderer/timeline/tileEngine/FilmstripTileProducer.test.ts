@@ -12,6 +12,7 @@ import {
   type FilmstripTileValue,
 } from "./FilmstripTileProducer";
 import { TileEngine, type TileProducer } from "./TileEngine";
+import { setResourcePlayback } from "../../render/resourceClient";
 import { getFilmstripTile, type FilmstripTile } from "../../ipc";
 import { convertFileSrc } from "@/bridge/ipc";
 
@@ -108,6 +109,35 @@ describe("filmstrip tile producer (shared engine)", () => {
       tUs: 0,
     };
     expect(producer.bytes(value)).toBe(12 * 34 * 4);
+  });
+
+  it("serves the newest queued tile first and starts none while playback holds background work", async () => {
+    const mediaId = "m-order";
+    const total = FILMSTRIP_MAX_CONCURRENT_FETCHES + 2;
+    const deferreds = Array.from({ length: total }, () => deferred<FilmstripTile>());
+    vi.mocked(getFilmstripTile).mockReset();
+    vi.mocked(getFilmstripTile).mockImplementation(
+      async (_mediaId: string, _lod: number, index: number) => deferreds[index]!.promise,
+    );
+    const keys = Array.from({ length: total }, (_, index) => filmstripTileKey(mediaId, 0, index));
+    for (const key of keys) engine.request(key);
+    await Promise.resolve();
+    const started = () => vi.mocked(getFilmstripTile).mock.calls.map(([, , index]) => index);
+    expect(started()).toHaveLength(FILMSTRIP_MAX_CONCURRENT_FETCHES);
+
+    setResourcePlayback(true);
+    deferreds[0]!.resolve({ path: "tile-0.jpg", widthPx: 8, heightPx: 8 });
+    await vi.waitFor(() => expect(engine.get(keys[0]!)?.state).toBe("ready"));
+    expect(started()).toHaveLength(FILMSTRIP_MAX_CONCURRENT_FETCHES);
+
+    setResourcePlayback(false);
+    await vi.waitFor(() => expect(started()).toHaveLength(FILMSTRIP_MAX_CONCURRENT_FETCHES + 1));
+    expect(started().at(-1)).toBe(total - 1);
+
+    for (let i = 1; i < total; i++) deferreds[i]!.resolve({ path: `tile-${i}.jpg`, widthPx: 8, heightPx: 8 });
+    await vi.waitFor(() => {
+      for (const key of keys) expect(engine.get(key)?.state).toBe("ready");
+    });
   });
 
   it("caps in-flight fetches at FILMSTRIP_MAX_CONCURRENT_FETCHES", async () => {

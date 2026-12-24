@@ -63,7 +63,7 @@ the viewport. Resources are cached per media id and shared across clips. A
   target are painted as fallback: finer first, then coarser, then the target
   on top. Only the target level's own tiles decide whether the placeholder
   shows.
-- The renderer keeps at most 4 tile fetches in flight.
+- The renderer keeps at most 4 tile fetches in flight. Queued fetches start newest first, so tiles that just came on screen go ahead of ones scrolled past. While playback holds background work (the performance setting is off), no new fetch starts; fetches already running finish.
 
 `getFilmstripTile(mediaId, lod, index)` returns `{ path, widthPx, heightPx }`.
 `path` points to a cached JPG at

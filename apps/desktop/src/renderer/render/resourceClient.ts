@@ -44,6 +44,9 @@ let playing = false;
 const changed = new Set<() => void>();
 export function setResourcePlayback(value: boolean): void { playing = value; for (const notify of changed) notify(); }
 export function notifyResourceSettingsChanged(): void { for (const notify of changed) notify(); }
+/** Playback is holding background work back (the user's setting allows
+ *  otherwise). Pressure is not part of it, unlike `backgroundResourcesAvailable`. */
+export function playbackHoldsBackground(): boolean { return playing && !resourceAllocation().background_playback; }
 export function backgroundResourcesAvailable(): boolean { return !constrained && (!playing || resourceAllocation().background_playback); }
 export function onResourceChange(notify: () => void): () => void { changed.add(notify); return () => { changed.delete(notify); }; }
 export function resourcePressure(): boolean { return constrained; }
