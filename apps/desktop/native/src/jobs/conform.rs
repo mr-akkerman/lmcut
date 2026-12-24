@@ -114,7 +114,6 @@ pub async fn run(cache: &CacheLayout, media: &MediaItem) -> Result<PathBuf> {
     let _ = tokio::fs::remove_file(&tmp).await;
 
     let mut child = crate::ffmpeg::command_with_threads(1, Bound::watchdog())
-        .yield_to_playback()
         .args(["-hide_banner", "-nostats", "-loglevel", "error", "-i"])
         .arg(&media.path_abs)
         .args(crate::ffmpeg::PROBED_AUDIO_MAP)

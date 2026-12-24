@@ -52,9 +52,27 @@ const BUSY_SHARE: f64 = 0.01;
 /// export by it (`src/shared/ffmpeg-stall.ts`); keep the two identical.
 pub(crate) const STALLED_TAG: &str = "ffmpeg-stalled";
 
-/// Niceness of derivative ffmpeg children (`yield_to_playback`).
+/// How far below the app derivative ffmpeg children run (`yield_to_playback`),
+/// in nice steps; relative, so an app already started under `nice` still has
+/// its children below it.
 #[cfg(unix)]
 const DERIVATIVE_NICE: libc::c_int = 10;
+
+fn lower_priority(pid: Option<u32>) {
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        // SAFETY: plain syscalls on this process and its own child's pid; a
+        // failure (the child already exited, the value refused) leaves it as
+        // it was.
+        unsafe {
+            let own = libc::getpriority(libc::PRIO_PROCESS as _, 0);
+            let nice = own.saturating_add(DERIVATIVE_NICE).min(19);
+            libc::setpriority(libc::PRIO_PROCESS as _, pid as libc::id_t, nice);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
 
 /// What limits a child's run, declared at spawn. Every child has one.
 #[derive(Debug, Clone, Copy)]
@@ -130,6 +148,8 @@ pub(crate) struct FfmpegCommand {
     stdio_set: [bool; 3],
     /// A watched child's `-progress` file, until its spawn claims it.
     progress: Option<PathBuf>,
+    /// Lower the child's priority once spawned (`yield_to_playback`).
+    yields: bool,
 }
 
 impl FfmpegCommand {
@@ -174,6 +194,7 @@ impl FfmpegCommand {
             },
             stdio_set: [false; 3],
             progress,
+            yields: false,
         }
     }
 
@@ -183,20 +204,17 @@ impl FfmpegCommand {
     }
 
     /// Run below the app's own threads: a derivative (proxy, thumbnails,
-    /// filmstrip, waveform, conform) must not take CPU from the preview while
-    /// it plays, and the playing gate only holds back jobs not yet started.
-    /// A nice value, not macOS background QoS, so an idle machine still runs
-    /// it on the fast cores. Best effort: a refusal leaves normal priority.
+    /// filmstrip, waveform) must not take CPU from
+    /// the preview while it plays, and the playing gate only holds back jobs
+    /// not yet started. A nice value, not macOS background QoS, so an idle
+    /// machine still runs it on the fast cores. Set from the parent right
+    /// after the spawn: a `pre_exec` hook would make std fork the whole
+    /// Electron main process instead of using `posix_spawn`. ffmpeg starts its
+    /// worker threads later, and they inherit the value. Best effort: a
+    /// refusal leaves normal priority. Unix only. Not for work a play or an
+    /// export start waits on (conform).
     pub(crate) fn yield_to_playback(&mut self) -> &mut Self {
-        #[cfg(unix)]
-        // SAFETY: the closure runs in the forked child before exec and calls
-        // only `setpriority`, which is async-signal-safe.
-        unsafe {
-            self.command.pre_exec(|| {
-                libc::setpriority(libc::PRIO_PROCESS as _, 0, DERIVATIVE_NICE);
-                Ok(())
-            });
-        }
+        self.yields = true;
         self
     }
 
@@ -278,6 +296,9 @@ impl FfmpegCommand {
     pub(crate) fn spawn(&mut self) -> io::Result<FfmpegChild> {
         let watch = self.watch()?;
         let child = self.command.spawn()?;
+        if self.yields {
+            lower_priority(child.id());
+        }
         let target = Target::of_tokio(&child);
         let guard = target.as_ref().ok().and_then(|target| target.adopt());
         let owner = FfmpegChild {
@@ -307,6 +328,9 @@ impl FfmpegCommand {
     pub(crate) fn spawn_sync(&mut self) -> io::Result<SyncFfmpegChild> {
         let watch = self.watch()?;
         let child = self.command.as_std_mut().spawn()?;
+        if self.yields {
+            lower_priority(Some(child.id()));
+        }
         let target = Target::of_std(&child);
         let owner = SyncFfmpegChild {
             handle: Some(Handle {
@@ -1254,10 +1278,14 @@ fn finish_in_background(mut process: impl Process + Send + 'static, kill_at: Ins
 #[cfg(test)]
 mod tests {
 
+    use super::*;
+
     #[cfg(unix)]
     #[tokio::test]
     async fn a_derivative_child_runs_below_normal_priority() {
-        let script = "ps -o nice= -p $$";
+        // The value is set from the parent just after the spawn: give it a
+        // moment before reading.
+        let script = "sleep 0.2; ps -o nice= -p $$";
         let normal = FfmpegCommand::program("sh", Bound::Timeout(Duration::from_secs(10)))
             .args(["-c", script])
             .output()
@@ -1282,8 +1310,6 @@ mod tests {
             nice(&normal)
         );
     }
-
-    use super::*;
 
     #[test]
     fn only_a_rising_frame_or_output_time_is_progress() {

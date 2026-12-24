@@ -106,9 +106,10 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     clearTimeout(owner.grace); owner.grace = undefined;
     if (playing === true) { if (!owner.playing) { owner.playing = true; publish(); } return; }
     if (!owner.playing) return;
+    const id = event.sender.id;
     owner.grace = setTimeout(() => {
       owner.grace = undefined;
-      if (owners.get(event.sender.id) !== owner) return;
+      if (owners.get(id) !== owner) return;
       owner.playing = false; publish();
     }, PLAYBACK_GRACE_MS);
     owner.grace.unref?.();
