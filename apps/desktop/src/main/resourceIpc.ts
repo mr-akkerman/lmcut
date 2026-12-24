@@ -30,7 +30,8 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     active: 0, waiting: 0, reserved_mib: 0, cpu_threads: 0 };
   /** What each window was last sent. The memory sampler publishes every
    * second; a renderer re-runs every resource listener on each event, so an
-   * unchanged value is not sent again. A reload forgets its entry. */
+   * unchanged value is not sent again. A status read forgets the window's
+   * entry (see the `resources:status` handler). */
   const sent = new Map<number, string>();
   const publish = () => {
     if (quitting) return;
@@ -127,7 +128,12 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
   const currentStatus = () => ({ ...status, waiting: status.waiting + [...owners.values()].reduce((sum, owner) => sum + owner.pending.size, 0) });
   // A read does not make its window an owner: the Settings window reads the
   // status but holds no caches, and counting it would halve the editor's share.
-  ipcMain.handle('resources:status', () => currentStatus());
+  // Every window asks once its listener is up (appSettingsStore), so this is
+  // where a new or reloaded document gets the current value sent again.
+  ipcMain.handle('resources:status', (event) => {
+    sent.delete(event.sender.id); queueMicrotask(publish);
+    return currentStatus();
+  });
   let sampling = false;
   let lastDiagnostic = 0;
   const publishMemory = (memory?: ResourceMemorySample) => {

@@ -242,6 +242,11 @@ it('sends a window the resource event only when its value changes', async () => 
   expect(events()).toHaveLength(1);
   const other = sender(42); acquire(other);
   expect(events().at(-1)![1]).toMatchObject({ renderers: 2 });
+  // A reloaded document asks for the status once its listener is up: it gets
+  // the current value again even though nothing changed.
+  mocks.handles.get('resources:status')!({ sender: contents });
+  await Promise.resolve();
+  expect(events()).toHaveLength(3);
   other.emit('destroyed'); editor.emit('destroyed');
 });
 it('a window that only reads the status does not take a renderer share', () => {

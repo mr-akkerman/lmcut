@@ -239,24 +239,15 @@ export function useTimelineView(opts: {
       // ones don't snap-jump. Negative px (scrolling up) zooms in.
       const factor = Math.exp(-px * 0.001);
       // A trackpad pinch sends wheel events faster than the display draws,
-      // and each zoom re-renders every lane: events between two frames add up
-      // into one zoom, applied on the next frame from the view as last drawn.
-      const queued = queuedZoom;
-      const oldPxPerSec = queued?.targetPxPerSec ?? pxPerSecRef.current;
-      // Lower bound = "fit-to-viewport" zoom (`zoom.fitPxPerSec`), recomputed
-      // every tick so it tracks viewport resize + project growth.
-      const fitMin = fitPxPerSec(laneWidthPx(root), durationUsRef.current);
-      const newPxPerSec = clamp(oldPxPerSec * factor, fitMin, MAX_PX_PER_SEC);
-      if (newPxPerSec === oldPxPerSec) return;
-      if (queued) {
-        queued.targetPxPerSec = newPxPerSec;
-        queued.record.anchorXInViewport = cursorXInViewport;
+      // and each zoom re-renders every lane: the events between two frames
+      // multiply into one factor, applied on the next frame against the view
+      // as it is then (its offset and zoom), anchored at the latest cursor.
+      if (queuedZoom) {
+        queuedZoom.factor *= factor;
+        queuedZoom.anchorXInViewport = cursorXInViewport;
         return;
       }
-      queuedZoom = {
-        targetPxPerSec: newPxPerSec,
-        record: { scrollLeft: root.scrollLeft, anchorXInViewport: cursorXInViewport, oldPxPerSec },
-      };
+      queuedZoom = { factor, anchorXInViewport: cursorXInViewport };
       // The gesture owns the offset from here; a still-unapplied restore would
       // fight the re-anchor below for it.
       setPendingScrollLeftPx(null);
@@ -265,11 +256,19 @@ export function useTimelineView(opts: {
         const zoom = queuedZoom;
         queuedZoom = null;
         if (!zoom) return;
-        zoomPendingRef.current = zoom.record;
-        setPxPerSec(zoom.targetPxPerSec);
+        const oldPxPerSec = pxPerSecRef.current;
+        // Lower bound = "fit-to-viewport" zoom (`zoom.fitPxPerSec`), recomputed
+        // every gesture so it tracks viewport resize + project growth.
+        const fitMin = fitPxPerSec(laneWidthPx(root), durationUsRef.current);
+        const newPxPerSec = clamp(oldPxPerSec * zoom.factor, fitMin, MAX_PX_PER_SEC);
+        if (newPxPerSec === oldPxPerSec) return;
+        zoomPendingRef.current = { scrollLeft: root.scrollLeft, anchorXInViewport: zoom.anchorXInViewport, oldPxPerSec };
+        // Ahead of the render, so an event before it reads the zoom it set.
+        pxPerSecRef.current = newPxPerSec;
+        setPxPerSec(newPxPerSec);
       });
     };
-    let queuedZoom: { targetPxPerSec: number; record: { scrollLeft: number; anchorXInViewport: number; oldPxPerSec: number } } | null = null;
+    let queuedZoom: { factor: number; anchorXInViewport: number } | null = null;
     let frame = 0;
     const eventHost = eventRef.current ?? root;
     eventHost.addEventListener("wheel", onWheel, { passive: false });
@@ -309,6 +308,7 @@ export function useTimelineView(opts: {
         oldPxPerSec,
       };
       setPendingScrollLeftPx(null);
+      pxPerSecRef.current = newPxPerSec;
       setPxPerSec(newPxPerSec);
     },
     [rootRef],
