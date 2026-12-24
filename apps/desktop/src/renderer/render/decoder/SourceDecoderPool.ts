@@ -32,6 +32,10 @@ const IDLE_DISPOSE_MS = 5_000;
 /// rings and leases per cut is what starves the clips actually playing.
 const RETIRED_DISPOSE_MS = 1_000;
 const SWEEP_INTERVAL_MS = 250;
+/// After a failed `ensureReady` (most often a refused memory lease) the handle
+/// answers further requests with that failure for this long instead of asking
+/// main again on every tick.
+const READY_RETRY_MS = 1_000;
 /// A parsed source no handle uses is kept this long (and at most this many),
 /// so cutting back to a source (A-B-A) re-opens a decoder, not the container.
 const PARKED_MEDIA_MS = 10_000;
@@ -202,6 +206,8 @@ export class SourceHandle {
   /// Stands in for `lastUseMs` while no request has landed, so a handle that
   /// never became ready (a refused lease, a failed open) is swept too.
   private readonly createdMs = performance.now();
+  /// The last `ensureReady` failure and when it happened (`READY_RETRY_MS`).
+  private readyFailure: { error: unknown; atMs: number } | null = null;
   /// Notification fired after the first decoded frame lands in the
   /// ring. Lets the Compositor schedule a repaint even when the
   /// playhead is paused (otherwise the canvas stays blank because
@@ -294,11 +300,14 @@ export class SourceHandle {
   async ensureReady(): Promise<void> {
     if (this.ready && this.decoder) return;
     if (this.readyP) return this.readyP;
+    const failure = this.readyFailure;
+    if (failure && performance.now() - failure.atMs < READY_RETRY_MS) throw failure.error;
     this.readyP = this._doEnsureReady().catch(error => {
       try { this.decoder?.close(); } catch { /* already closed */ }
       this.decoder = null;
       this.releaseResources?.(); this.releaseResources = null;
       this.readyP = null;
+      this.readyFailure = { error, atMs: performance.now() };
       throw error;
     });
     return this.readyP;
@@ -450,6 +459,7 @@ export class SourceHandle {
     this.decoder.configure(this.buildConfig());
     if (!this.pump) this.pump = new PacketPump(this.makePumpDeps());
     this.ready = true;
+    this.readyFailure = null;
   }
 
   /// Adapter wiring the live `VideoDecoder` + `FrameRing` + media
@@ -544,9 +554,18 @@ export class SourceHandle {
 
   /// Nudge the decoder's lookahead toward `tUs`. Builds the pipeline lazily
   /// on first call, then delegates to the single-flight `PacketPump`.
+  /// Never rejects: callers fire it every tick without awaiting, and a source
+  /// that cannot open yet (its lease refused, its file unreadable) is reported
+  /// once by the `ensureReady` the clip kicked off when it was attached.
   async requestFrameAt(tUs: number): Promise<void> {
     const version = ++this.requestVersion;
-    if (!this.ready || !this.decoder) await this.ensureReady();
+    if (!this.ready || !this.decoder) {
+      try {
+        await this.ensureReady();
+      } catch {
+        return;
+      }
+    }
     if (this._disposed || !this.pump || version !== this.requestVersion) return;
     this.lastUseMs = performance.now();
     this.pump.requestFrameAt(tUs);
