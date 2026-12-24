@@ -23,6 +23,7 @@ import { handleDecodeError } from "./decoderFallback";
 import { openMediaInput, type OpenedMedia } from "./mediaInput";
 import { PacketPump, type PumpDeps } from "./PacketPump";
 import { FfmpegSource, type FfmpegSourceInit } from "./FfmpegSource";
+import { resourcePressure } from "../resourceClient";
 import type { SourceHandleInit, PreviewDecodeDevice } from "./session";
 
 const IDLE_DISPOSE_MS = 5_000;
@@ -46,8 +47,12 @@ const PARKED_MEDIA_MAX = 4;
 /// config readiness. Every `SourceHandle` for the same mediaId points at
 /// the same `SourceMedia`, so the proxy is opened + parsed exactly once
 /// regardless of how many overlapping clips reference it. Lifetime is
-/// refcounted by the pool — disposed when the last referencing handle
-/// goes away.
+/// refcounted by the pool: when the last referencing handle goes away a ready
+/// media is parked briefly for reuse (`MediaEntry`), any other is disposed.
+function mediaIdentity(url: string, color: VideoColorSpaceInit | undefined, startPtsUs: number | null | undefined): string {
+  return JSON.stringify([url, color ?? null, startPtsUs ?? null]);
+}
+
 export class SourceMedia {
   readonly mediaId: string;
   private readonly proxyAssetUrl: string;
@@ -78,9 +83,10 @@ export class SourceMedia {
     return this.config !== null && !this._disposed;
   }
 
-  /// The URL this media decodes; a parked media is reused only for the same one.
-  get url(): string {
-    return this.proxyAssetUrl;
+  /// What this media was opened as (URL, colour tags, start PTS), all fixed
+  /// at creation: a parked media is reused only for the same identity.
+  get identity(): string {
+    return mediaIdentity(this.proxyAssetUrl, this.sourceColor, this.knownStartPtsUs);
   }
 
   /// The packet source for this media's primary video track. Throws if
@@ -466,6 +472,9 @@ export class SourceHandle {
     if (!this.pump) this.pump = new PacketPump(this.makePumpDeps());
     this.ready = true;
     this.readyFailure = null;
+    // Idle age starts at readiness: a slow open is not swept the moment it
+    // lands.
+    this.lastUseMs = performance.now();
   }
 
   /// Adapter wiring the live `VideoDecoder` + `FrameRing` + media
@@ -562,7 +571,7 @@ export class SourceHandle {
   /// on first call, then delegates to the single-flight `PacketPump`.
   /// Never rejects: callers fire it every tick without awaiting, and a source
   /// that cannot open yet (its lease refused, its file unreadable) is reported
-  /// once by the `ensureReady` the clip kicked off when it was attached.
+  /// by the `ensureReady` each acquire of the clip kicks off.
   async requestFrameAt(tUs: number): Promise<void> {
     const version = ++this.requestVersion;
     if (!this.ready || !this.decoder) {
@@ -575,6 +584,16 @@ export class SourceHandle {
     if (this._disposed || !this.pump || version !== this.requestVersion) return;
     this.lastUseMs = performance.now();
     this.pump.requestFrameAt(tUs);
+  }
+
+  /// Holds a memory lease from main's resource authority.
+  get holdsLease(): boolean {
+    return this.releaseResources !== null;
+  }
+
+  /// Capacity was freed elsewhere: a refused lease may be asked for again now.
+  clearReadyFailure(): void {
+    this.readyFailure = null;
   }
 
   /// Source time where the clip stops showing this source (see
@@ -687,8 +706,8 @@ export class SourceDecoderPool {
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
   private priorityKeys = new Set<string>();
   private prioritySignature = "";
-  /// Set once a demand plan is published (preview). The export pool never
-  /// publishes one, so its handles keep the plain idle rule.
+  /// Set once a demand plan is published (preview). A pool that never
+  /// publishes one (the decode bench) keeps the plain idle rule.
   private prioritiesPublished = false;
   /// Current playback-resolution divisor (1 | 2 | 4), stamped onto every
   /// `FfmpegSource` this pool creates. 1 until the preview seeds it from the
@@ -811,6 +830,9 @@ export class SourceDecoderPool {
   }
 
   dispose(): void {
+    this.priorityKeys = new Set();
+    this.prioritySignature = "";
+    this.prioritiesPublished = false;
     if (this.sweepTimer !== null) {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
@@ -830,17 +852,19 @@ export class SourceDecoderPool {
     sourceStartPtsUs?: number | null,
   ): SourceMedia {
     let entry = this.medias.get(mediaId);
-    if (entry && entry.refCount === 0 && entry.media.url !== proxyAssetUrl) {
-      // Parked for another target (a proxy landed meanwhile): not reusable.
+    if (entry && entry.refCount === 0 && entry.media.identity !== mediaIdentity(proxyAssetUrl, sourceColor, sourceStartPtsUs)) {
+      // Parked for another target (a proxy landed, a probe backfilled the
+      // colour tags): not reusable.
       entry.media.dispose();
       this.medias.delete(mediaId);
       entry = undefined;
     }
     if (!entry) {
-      // `sourceColor` is honored only on create; reuse keeps the first
-      // entry's color. Per real mediaId the color is deterministic (URL
-      // resolution doesn't vary by layer), so handles sharing a media
-      // resolve the same color — no stale-color hazard. The swap path
+      // `sourceColor` is honored only on create; reuse by a live handle keeps
+      // the first entry's color. Per real mediaId the color is deterministic
+      // (URL resolution doesn't vary by layer), so handles sharing a media
+      // resolve the same color — no stale-color hazard; a parked one is
+      // checked against its identity above. The swap path
       // acquires under a synthetic mediaId, so a decodability flip over
       // time gets a fresh SourceMedia rather than reusing a stale one.
       entry = { media: new SourceMedia(mediaId, proxyAssetUrl, sourceColor, sourceStartPtsUs), refCount: 0, parkedAtMs: null };
@@ -852,16 +876,23 @@ export class SourceDecoderPool {
   }
 
   /// Dispose the handle for `layerId` (if present) and drop the
-  /// matching media-refcount. When the refcount hits 0 the shared
-  /// `SourceMedia` is disposed and removed from the pool, releasing the
-  /// mediabunny `Input`, its sample table, and any in-flight Range reads.
+  /// matching media-refcount. At refcount 0 a ready `SourceMedia` is parked
+  /// (`MediaEntry`); any other is disposed and removed from the pool,
+  /// releasing the mediabunny `Input`, its sample table, and any in-flight
+  /// Range reads.
   private releaseHandle(layerId: string): void {
     const h = this.handles.get(layerId);
     if (!h) return;
     const isFfmpeg = h instanceof FfmpegSource;
     const mediaId = h.mediaId;
+    const freedLease = h instanceof SourceHandle && h.holdsLease;
     h.dispose();
     this.handles.delete(layerId);
+    // A clip refused at a cut usually waits on the lease this one just gave
+    // back: let it ask again on its next request.
+    if (freedLease) {
+      for (const other of this.handles.values()) if (other instanceof SourceHandle) other.clearReadyFailure();
+    }
 
     // FFmpeg handles never took a `medias` refcount (acquire's ffmpeg branch
     // returns before `acquireMedia`), so they must not put one back. With two
@@ -874,7 +905,9 @@ export class SourceDecoderPool {
     if (!entry) return;
     entry.refCount -= 1;
     if (entry.refCount > 0) return;
-    if (entry.media.isReady) {
+    // Swap media (synthetic `#swap` ids) are rarely reused, and under memory
+    // pressure retention yields first (ADR 0101).
+    if (entry.media.isReady && !mediaId.includes("#swap") && !resourcePressure()) {
       entry.parkedAtMs = performance.now();
       this.trimParkedMedia(entry.parkedAtMs);
     } else {

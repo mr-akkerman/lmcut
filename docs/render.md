@@ -241,6 +241,11 @@ of one source share a refcounted `SourceMedia` (mediabunny `Input` +
   served a request counts from its creation, unless it is still opening. At
   refcount 0 a ready `SourceMedia` is parked for 10 s (at most 4), so a cut
   back to a source re-opens only the decoder; any other is freed at once.
+  Swap media are not parked, nor anything while main reports memory pressure;
+  reuse needs the same URL, colour tags and start PTS.
+- A failed open (most often a refused memory lease) is answered from cache
+  for 1 s (`READY_RETRY_MS`), cleared early when another handle gives its
+  lease back; `requestFrameAt` never rejects.
 - `decoderFallback.ts`: a hardware error before any output downgrades the
   handle once to `prefer-software`; `"Codec reclaimed due to inactivity"`
   nulls the decoder, logs once, and rebuilds lazily.

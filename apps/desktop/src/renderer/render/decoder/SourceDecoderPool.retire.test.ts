@@ -41,7 +41,7 @@ describe("SourceDecoderPool retirement", () => {
     pool.dispose();
   });
 
-  it("keeps the plain idle rule in a pool that never publishes a plan (export)", () => {
+  it("keeps the plain idle rule in a pool that never publishes a plan (the decode bench)", () => {
     const pool = new SourceDecoderPool();
     const handle = webcodecs(pool, "export-clip");
     vi.advanceTimersByTime(2_000);
@@ -98,5 +98,22 @@ describe("SourceDecoderPool retirement", () => {
     expect(parked[0]!.media.disposed).toBe(true);
     pool.dispose();
     expect(parked.every(h => h.media.disposed)).toBe(true);
+  });
+
+  it("parks neither swap media nor a source opened with other colour tags", async () => {
+    const pool = new SourceDecoderPool();
+    const swap = webcodecs(pool, "s#swap", "M#swap");
+    await swap.media.ensureReady();
+    pool.release("s#swap");
+    expect(swap.media.disposed).toBe(true);
+
+    const tagged = pool.acquire({ layerId: "t", mediaId: "T", proxyAssetUrl: "lmcut-media://u/T.mp4", engine: "webcodecs",
+      sourceColor: { matrix: "bt709" } } as never) as SourceHandle;
+    await tagged.media.ensureReady();
+    pool.release("t");
+    const retagged = pool.acquire({ layerId: "t2", mediaId: "T", proxyAssetUrl: "lmcut-media://u/T.mp4", engine: "webcodecs",
+      sourceColor: { matrix: "smpte170m" } } as never) as SourceHandle;
+    expect(retagged.media).not.toBe(tagged.media);
+    pool.dispose();
   });
 });
