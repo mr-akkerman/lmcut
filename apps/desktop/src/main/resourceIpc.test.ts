@@ -232,6 +232,18 @@ it('retires preview texture caches before admission and export pools before retu
   expect(order).toEqual(['preview retired','admitted','export retired','released']);
   owner.emit('destroyed');
 });
+it('sends a window the resource event only when its value changes', async () => {
+  const editor = sender(41);
+  const contents = { id: 41, isDestroyed: () => false, send: vi.fn() };
+  mocks.windows.mockReturnValue([{ isDestroyed: () => false, webContents: contents }]);
+  acquire(editor);
+  await vi.advanceTimersByTimeAsync(5000);
+  const events = () => contents.send.mock.calls.filter(([channel]) => channel === 'evt:resources:changed');
+  expect(events()).toHaveLength(1);
+  const other = sender(42); acquire(other);
+  expect(events().at(-1)![1]).toMatchObject({ renderers: 2 });
+  other.emit('destroyed'); editor.emit('destroyed');
+});
 it('a window that only reads the status does not take a renderer share', () => {
   const editor = sender(21), settings = sender(22);
   const contents = { isDestroyed: () => false, send: vi.fn() };

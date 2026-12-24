@@ -28,13 +28,21 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
   let quitting = false;
   let status: ResourceStatus = { memory_mib: null, memory_scope: 'unavailable', pressure: 'normal',
     active: 0, waiting: 0, reserved_mib: 0, cpu_threads: 0 };
+  /** What each window was last sent. The memory sampler publishes every
+   * second; a renderer re-runs every resource listener on each event, so an
+   * unchanged value is not sent again. A reload forgets its entry. */
+  const sent = new Map<number, string>();
   const publish = () => {
     if (quitting) return;
     setResourceActivity([...owners.values()].some(owner => owner.playing), status.pressure === 'constrained', pressure.critical());
+    const payload = { renderers: Math.max(1, owners.size), pressure: status.pressure };
+    const key = `${payload.renderers} ${payload.pressure}`;
     for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) {
       const contents = win.webContents;
       // WebContents destruction precedes BrowserWindow destruction on quit.
-      if (!contents.isDestroyed()) contents.send('evt:resources:changed', { renderers: Math.max(1, owners.size), pressure: status.pressure });
+      if (contents.isDestroyed() || sent.get(contents.id) === key) continue;
+      sent.set(contents.id, key);
+      contents.send('evt:resources:changed', payload);
     }
   };
   const ownerFor = (sender: Electron.WebContents) => {
@@ -42,10 +50,12 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     if (owner) return owner;
     owner = { releases: new Map(), pending: new Map(), playing: false };
     owners.set(sender.id, owner);
+    sent.delete(sender.id);
     const clear = () => {
       const old = owners.get(sender.id);
       if (!old) return;
       owners.delete(sender.id);
+      sent.delete(sender.id);
       clearTimeout(old.grace);
       finalizationOwners.delete(sender.id);
       sender.removeListener('destroyed', clear);
