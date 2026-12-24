@@ -2992,6 +2992,9 @@ app.whenReady().then(async () => {
 
   registerMotifProtocol(motifBuiltinDir, motifStore)
 
+  // A demuxer reads 8 MiB ranges of a 4K source; at the 64 KiB default each
+  // range is ~128 reads and web-stream hops on the main process.
+  const MEDIA_READ_CHUNK = 2 * 1048576
   protocol.handle('lmcut-media', async (request) => {
     // URL form: lmcut-media://localhost/<encodeURIComponent(absPath)>
     const u = new URL(request.url)
@@ -3001,7 +3004,9 @@ app.whenReady().then(async () => {
     }
     let stat: fs.Stats
     try {
-      stat = fs.statSync(abs)
+      // Async: a sync stat on a slow or sleeping disk blocks main, and with it
+      // every IPC reply the preview waits on.
+      stat = await fs.promises.stat(abs)
     } catch {
       return new Response('not found', { status: 404 })
     }
@@ -3038,7 +3043,7 @@ app.whenReady().then(async () => {
         })
       }
       if (end >= total) end = total - 1
-      const stream = fs.createReadStream(abs, { start, end })
+      const stream = fs.createReadStream(abs, { start, end, highWaterMark: MEDIA_READ_CHUNK })
       return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
         status: 206,
         headers: {
@@ -3049,7 +3054,7 @@ app.whenReady().then(async () => {
       })
     }
 
-    const stream = fs.createReadStream(abs)
+    const stream = fs.createReadStream(abs, { highWaterMark: MEDIA_READ_CHUNK })
     return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
       status: 200,
       headers: { ...headersBase, 'Content-Length': String(total) },
