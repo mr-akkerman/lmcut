@@ -67,7 +67,8 @@ a `CustomSource` over `lmcut-media://` HTTP Range requests (see
   far past the pump frontier. An unconditional reset at every GOP boundary
   measured a ~400 ms stall per boundary (`PacketPump.ts`).
 - **Idle and failure.** A handle with no use for 5 s is disposed and rebuilt
-  on the next request. `decoderFallback.ts` handles hardware failures: a
+  on the next request; a WebCodecs handle the demand plan dropped goes after
+  1 s ([`render.md`](render.md#decoder-pool)). `decoderFallback.ts` handles hardware failures: a
   zero-output first-frame error reconfigures the decoder with
   `prefer-software`, and `Codec reclaimed due to inactivity` closes the
   decoder and rebuilds it lazily.

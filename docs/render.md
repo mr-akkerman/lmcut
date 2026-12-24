@@ -236,7 +236,11 @@ of one source share a refcounted `SourceMedia` (mediabunny `Input` +
 `VideoDecoder`, `FrameRing` and `PacketPump`.
 
 - A handle is created on first request and disposed 5 s after its last
-  (`IDLE_DISPOSE_MS`); `SourceMedia` is freed at refcount 0.
+  (`IDLE_DISPOSE_MS`), or 1 s after it once the preview's demand plan no
+  longer names it (`RETIRED_DISPOSE_MS`, WebCodecs only); a handle that never
+  served a request counts from its creation, unless it is still opening. At
+  refcount 0 a ready `SourceMedia` is parked for 10 s (at most 4), so a cut
+  back to a source re-opens only the decoder; any other is freed at once.
 - `decoderFallback.ts`: a hardware error before any output downgrades the
   handle once to `prefer-software`; `"Codec reclaimed due to inactivity"`
   nulls the decoder, logs once, and rebuilds lazily.
