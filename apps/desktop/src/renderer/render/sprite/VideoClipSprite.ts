@@ -61,6 +61,9 @@ export class VideoClipSprite implements StageableSprite {
   private view: { base: Texture; width: number; height: number; rotation: number; texture: Texture } | null = null;
   /// The texture last bound, before any rotated view (snapshot or external).
   private bound: Texture | null = null;
+  /// The first bind is logged once; a picture rebuilt after `releasePicture`
+  /// is not news.
+  private loggedFirstBind = false;
 
   constructor(init: VideoClipSpriteInit) {
     this.layerId = init.layerId;
@@ -245,7 +248,8 @@ export class VideoClipSprite implements StageableSprite {
       } catch {
         // ignore — best-effort cleanup; Pixi may have already released
       }
-    } else {
+    } else if (!this.loggedFirstBind) {
+      this.loggedFirstBind = true;
       // eslint-disable-next-line no-console
       console.log(
         `[lmcut/pixi] sprite ${this.layerId} first texture bound: ` +
