@@ -76,6 +76,7 @@ pub async fn run(cache: &CacheLayout, media: &MediaItem) -> Result<PathBuf> {
             let dest = tmp_dir.join(format!("{:03}.jpg", index + 1));
             let mut command = crate::ffmpeg::command(Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT));
             command
+                .yield_to_playback()
                 .args([
                     "-y",
                     "-hide_banner",
@@ -115,6 +116,7 @@ pub async fn run(cache: &CacheLayout, media: &MediaItem) -> Result<PathBuf> {
     } else {
         let mut command = crate::ffmpeg::command(Bound::watchdog());
         let command = command
+            .yield_to_playback()
             .args(["-y", "-hide_banner", "-nostats", "-loglevel", "error", "-i"])
             .arg(&media.path_abs)
             .args([

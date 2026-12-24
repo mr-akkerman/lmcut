@@ -52,6 +52,10 @@ const BUSY_SHARE: f64 = 0.01;
 /// export by it (`src/shared/ffmpeg-stall.ts`); keep the two identical.
 pub(crate) const STALLED_TAG: &str = "ffmpeg-stalled";
 
+/// Niceness of derivative ffmpeg children (`yield_to_playback`).
+#[cfg(unix)]
+const DERIVATIVE_NICE: libc::c_int = 10;
+
 /// What limits a child's run, declared at spawn. Every child has one.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Bound {
@@ -175,6 +179,24 @@ impl FfmpegCommand {
 
     pub(crate) fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
         self.command.arg(arg);
+        self
+    }
+
+    /// Run below the app's own threads: a derivative (proxy, thumbnails,
+    /// filmstrip, waveform, conform) must not take CPU from the preview while
+    /// it plays, and the playing gate only holds back jobs not yet started.
+    /// A nice value, not macOS background QoS, so an idle machine still runs
+    /// it on the fast cores. Best effort: a refusal leaves normal priority.
+    pub(crate) fn yield_to_playback(&mut self) -> &mut Self {
+        #[cfg(unix)]
+        // SAFETY: the closure runs in the forked child before exec and calls
+        // only `setpriority`, which is async-signal-safe.
+        unsafe {
+            self.command.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS as _, 0, DERIVATIVE_NICE);
+                Ok(())
+            });
+        }
         self
     }
 
@@ -1231,6 +1253,36 @@ fn finish_in_background(mut process: impl Process + Send + 'static, kill_at: Ins
 
 #[cfg(test)]
 mod tests {
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_derivative_child_runs_below_normal_priority() {
+        let script = "ps -o nice= -p $$";
+        let normal = FfmpegCommand::program("sh", Bound::Timeout(Duration::from_secs(10)))
+            .args(["-c", script])
+            .output()
+            .await
+            .unwrap();
+        let yielded = FfmpegCommand::program("sh", Bound::Timeout(Duration::from_secs(10)))
+            .args(["-c", script])
+            .yield_to_playback()
+            .output()
+            .await
+            .unwrap();
+        let nice = |out: &Output| {
+            String::from_utf8_lossy(&out.stdout)
+                .trim()
+                .parse::<i32>()
+                .unwrap()
+        };
+        assert!(
+            nice(&yielded) > nice(&normal),
+            "{} vs {}",
+            nice(&yielded),
+            nice(&normal)
+        );
+    }
+
     use super::*;
 
     #[test]

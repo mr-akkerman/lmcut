@@ -10,7 +10,7 @@ texture slots are not user settings.
 | Memory target (1–256 GiB) | Cooperative app target; limits retention and expensive allocations. Brief overshoot is possible. |
 | Processing effort | Low / Balanced / High. Derives controlled-job threads from available CPUs; not a CPU-percentage cap. |
 | Temporary cache space (0.25–1024 GiB) | Combined allowance for replaceable thumbnails, filmstrips, waveforms, Motif frames and audio-effect bakes in cache roots visited this session. |
-| Continue background processing during playback | Off: new background jobs wait for playback to stop; running tasks drain. |
+| Continue background processing during playback | Off: new background jobs wait for playback to stop (playback counts from Preparing, and the hold lasts 4 s past a stop); running tasks drain. Either way derivative ffmpeg (proxies, thumbnails, filmstrips, waveforms, conforms) runs at a lower CPU priority (nice 10) than the app. |
 
 ## Derivation
 

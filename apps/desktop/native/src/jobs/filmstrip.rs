@@ -87,6 +87,7 @@ pub async fn extract_tile(
     .map_err(anyhow::Error::msg)?;
     let output =
         crate::ffmpeg::command_for(&_resources, Bound::Timeout(crate::ffmpeg::FRAME_TIMEOUT))
+            .yield_to_playback()
             .args([
                 "-y",
                 "-hide_banner",

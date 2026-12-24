@@ -423,8 +423,11 @@ export class PreviewAudioEngine {
     this.setState("error", detail);
   }
   private setState(phase: PlaybackPhase, error: string | null = null): void {
-    setResourcePlayback(phase === 'playing');
-    if (typeof window !== 'undefined') window.api?.resources?.playing(phase === 'playing');
+    // Preparing counts: the decoders open and seek then, and a derivative
+    // admitted in that window keeps its CPU for the whole first seconds.
+    const busy = phase === 'preparing' || phase === 'playing';
+    setResourcePlayback(busy);
+    if (typeof window !== 'undefined') window.api?.resources?.playing(busy);
     this.state = { phase, requestedPlaying: phase === "preparing" || phase === "playing", error };
     for (const cb of this.stateListeners) cb(this.state);
   }

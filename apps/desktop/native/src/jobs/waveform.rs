@@ -346,6 +346,7 @@ pub async fn run_from_input(
     let _ = tokio::fs::remove_file(&tmp).await;
 
     let mut cmd = crate::ffmpeg::command_with_threads(1, Bound::watchdog());
+    cmd.yield_to_playback();
     cmd.args(["-hide_banner", "-nostats", "-loglevel", "error"]);
     match input {
         WaveformInput::Media(media) => {

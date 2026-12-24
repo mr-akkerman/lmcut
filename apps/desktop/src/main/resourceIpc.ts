@@ -8,6 +8,10 @@ import type { ResourceStatus } from '../shared/resource-policy';
 import { reserveResources, createMemoryPressure, MEMORY_SAMPLE_TTL_MS, resourceSnapshot, setResourceActivity, processTreeMemory, noteProcessMemory, type ResourceMemorySample } from './resources';
 
 const finalizationOwners = new Map<number, Map<string, number>>();
+/** Background work stays held this long after playback stops: a user who
+ * pauses to trim and plays again does not meet a derivative that started in
+ * the gap and is still decoding. */
+export const PLAYBACK_GRACE_MS = 4000;
 /** Only main translates an owner-scoped token to a native reservation. */
 export function resolveExportFinalization(senderId: number, token: unknown): number | undefined {
   if (token === undefined) return undefined;
@@ -19,7 +23,7 @@ export function resolveExportFinalization(senderId: number, token: unknown): num
 /** Owner-scoped renderer leases. Reload/renderer death returns every outstanding
  * lease. A sender cannot release another window's allocation. */
 export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceStatus; allocation: ReturnType<typeof resourceAllocation> }) => void, exportResources?: { prepare(sender: Electron.WebContents): void; retire(sender: Electron.WebContents, id: number): void }) {
-  const owners = new Map<number, { releases: Map<string, () => void>; pending: Map<string, AbortController>; playing: boolean }>();
+  const owners = new Map<number, { releases: Map<string, () => void>; pending: Map<string, AbortController>; playing: boolean; grace?: ReturnType<typeof setTimeout> }>();
   const pressure = createMemoryPressure();
   let quitting = false;
   let status: ResourceStatus = { memory_mib: null, memory_scope: 'unavailable', pressure: 'normal',
@@ -42,6 +46,7 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
       const old = owners.get(sender.id);
       if (!old) return;
       owners.delete(sender.id);
+      clearTimeout(old.grace);
       finalizationOwners.delete(sender.id);
       sender.removeListener('destroyed', clear);
       sender.removeListener('render-process-gone', clear);
@@ -97,7 +102,16 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     owner?.releases.get(id)?.(); owner?.releases.delete(id);
   });
   ipcMain.on('resources:playing', (event, playing: boolean) => {
-    ownerFor(event.sender).playing = playing === true; publish();
+    const owner = ownerFor(event.sender);
+    clearTimeout(owner.grace); owner.grace = undefined;
+    if (playing === true) { if (!owner.playing) { owner.playing = true; publish(); } return; }
+    if (!owner.playing) return;
+    owner.grace = setTimeout(() => {
+      owner.grace = undefined;
+      if (owners.get(event.sender.id) !== owner) return;
+      owner.playing = false; publish();
+    }, PLAYBACK_GRACE_MS);
+    owner.grace.unref?.();
   });
   const currentStatus = () => ({ ...status, waiting: status.waiting + [...owners.values()].reduce((sum, owner) => sum + owner.pending.size, 0) });
   // A read does not make its window an owner: the Settings window reads the
