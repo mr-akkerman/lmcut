@@ -125,6 +125,34 @@ if (!["none", "crop", "look", "both"].includes(EFFECTS)) {
   console.error(`[playback-perf] --effects must be none, crop, look or both, not ${EFFECTS}`);
   process.exit(2);
 }
+/// `--cuts S`: in place of N copies of one clip stacked from t=0, every track
+/// plays a cut every S seconds, each segment taken from one of `--sources K`
+/// distinct files (stream copies of the fixture, so each is its own media and
+/// decoder) at a varying source in-point — an edited timeline, where decoders
+/// open, warm and close at every cut. 0 keeps the stacked layout.
+const CUTS_S = Number(arg("cuts", "0"));
+const CUT_SOURCES = Number(arg("sources", "6"));
+if (!(CUTS_S >= 0) || !(CUT_SOURCES >= 1)) {
+  console.error("[playback-perf] --cuts takes seconds ≥ 0 and --sources a count ≥ 1");
+  process.exit(2);
+}
+
+/// K stream copies of `file`, each with its own bytes (a metadata tag), so the
+/// import hashes them as distinct media. Kept beside the reports and reused.
+function cutSources(file, k) {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bench-results", ".cut-sources");
+  fs.mkdirSync(dir, { recursive: true });
+  const ext = path.extname(file);
+  const base = path.basename(file, ext);
+  return Array.from({ length: k }, (_, i) => {
+    const out = path.join(dir, `${base}-src${i}${ext}`);
+    if (!fs.existsSync(out)) {
+      execSync(`ffmpeg -v error -y -i ${JSON.stringify(file)} -map 0 -c copy -metadata comment=lmcut-cut-src-${i} ${JSON.stringify(out)}`);
+    }
+    return out;
+  });
+}
+
 /// The look `--effects look` lays over the timeline: five grades away from
 /// their neutral values, so each one's maths runs (at its neutral an effect is
 /// skipped and would measure nothing).
@@ -740,7 +768,7 @@ async function runCell(leg, tracks) {
 
     await page.evaluate(
       (o) => window.__lmcutTest.newProjectAndEnter(o),
-      { parentFolder: projectParent, name: `pbperf-${leg.fixture}-${leg.route}${leg.barrier ? `-${leg.barrier}` : ""}-${tracks}t`,
+      { parentFolder: projectParent, name: `pbperf-${leg.fixture}-${leg.route}${CUTS_S > 0 ? `-cuts${CUTS_S}` : ""}${leg.barrier ? `-${leg.barrier}` : ""}-${tracks}t`,
         canvas: { width, height, fpsNum: leg.fps, fpsDen: 1 } },
     );
     await page.waitForSelector('[data-testid="timeline-ruler"]', { timeout: 60_000 });
@@ -753,7 +781,41 @@ async function runCell(leg, tracks) {
     // decode resolver reads — the hook does both halves.
     await page.evaluate(() => window.__lmcutTest.setPreferProxies(false));
 
-    const placed = await page.evaluate(
+    const placed = CUTS_S > 0 ? await page.evaluate(
+      async ({ files, n, cutUs, totalUs }) => {
+        try {
+          const invoke = (cmd, args) => window.api.backend.invoke(cmd, args);
+          const mediaIds = [];
+          const layerIds = [];
+          const segments = Math.ceil(totalUs / cutUs);
+          for (let t = 0; t < n; t++) {
+            for (let i = 0; i < segments; i++) {
+              const src = (t + i) % files.length;
+              // A source in-point that differs per segment: up to 20 s in.
+              const offUs = Math.min(i * cutUs, (((i * 3 + t * 5) % 20) * 1_000_000));
+              const startUs = i * cutUs - offUs;
+              let layerId;
+              if (mediaIds[src] === undefined) {
+                const r = await window.__lmcutTest.importAndPlaceMedia({ mediaAbsPath: files[src], tStartUs: startUs });
+                await window.__lmcutTest.setProxyOverride(r.mediaId, false);
+                mediaIds[src] = r.mediaId;
+                layerId = r.layerId;
+              } else {
+                layerId = (await window.__lmcutTest.placeMediaLayer({ mediaId: mediaIds[src], tStartUs: startUs })).layerId;
+              }
+              if (offUs > 0) await invoke("trim_layer", { layerId, edge: "in", newTUs: i * cutUs });
+              await invoke("trim_layer", { layerId, edge: "out", newTUs: (i + 1) * cutUs });
+              if (i === 0) layerIds.push(layerId);
+            }
+          }
+          return { ok: true, mediaId: mediaIds[0], layerIds };
+        } catch (e) {
+          return { ok: false, error: String(e) };
+        }
+      },
+      { files: cutSources(leg.file, CUT_SOURCES), n: tracks, cutUs: Math.round(CUTS_S * 1_000_000),
+        totalUs: (WARMUP_S + WINDOW_S + 10) * 1_000_000 },
+    ) : await page.evaluate(
       async ({ file, n }) => {
         try {
           const first = await window.__lmcutTest.importAndPlaceMedia({ mediaAbsPath: file, tStartUs: 0 });
@@ -1303,7 +1365,7 @@ for (const leg of legs) {
   const entry = { fixture: leg.fixture, codec: leg.codec, res: leg.res, compFps: leg.fps, route: leg.route,
     barrier: leg.barrier,
     effects: EFFECTS,
-    label: `${leg.fixture} · ${spec.label}${leg.barrier ? ` · barrier=${leg.barrier}` : ""}${EFFECTS !== "none" ? ` · effects=${EFFECTS}` : ""}`, cells: [] };
+    label: `${leg.fixture} · ${spec.label}${leg.barrier ? ` · barrier=${leg.barrier}` : ""}${EFFECTS !== "none" ? ` · effects=${EFFECTS}` : ""}${CUTS_S > 0 ? ` · cuts=${CUTS_S}s×${CUT_SOURCES}` : ""}`, cells: [] };
   report.legs.push(entry);
   let baseline = null;
   let failStreak = 0;
