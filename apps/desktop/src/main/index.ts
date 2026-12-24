@@ -3034,8 +3034,10 @@ app.whenReady().then(async () => {
     if (range) {
       const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
       if (!m) return new Response('bad range', { status: 416 })
-      let start = m[1] === '' ? 0 : parseInt(m[1], 10)
-      let end = m[2] === '' ? total - 1 : parseInt(m[2], 10)
+      // `bytes=-N` is a suffix: the last N bytes (RFC 9110 §14.1.2).
+      const suffix = m[1] === '' && m[2] !== ''
+      let start = suffix ? Math.max(0, total - parseInt(m[2], 10)) : m[1] === '' ? 0 : parseInt(m[1], 10)
+      let end = suffix || m[2] === '' ? total - 1 : parseInt(m[2], 10)
       if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
         return new Response('range not satisfiable', {
           status: 416,
