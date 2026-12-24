@@ -80,7 +80,9 @@ a `CustomSource` over `lmcut-media://` HTTP Range requests (see
   instances and trims request the source time that is actually visible. For
   short sequential cuts it also looks past the nearest boundary. Speculation is
   capped at 3 upcoming clips with one active video, or 3 minus the active count
-  otherwise. Clips at the nearest boundary are never dropped. Active demand is
+  otherwise. Clips decoded by WebCodecs take no native session, so they are
+  also warmed by count, overlapping or not, up to 6 upcoming
+  (`BROWSER_PREWARM_LIMIT`). Clips at the nearest boundary are never dropped. Active demand is
   acquired before speculation.
 - **Picture continuity.** A populated scene is not replaced until incoming
   video has a usable frame (checked recursively through Groups). Until then

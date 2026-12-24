@@ -1023,6 +1023,7 @@ export class Compositor {
         tUs,
         UPCOMING_CLIP_PREWARM_US,
         this.projectSummary,
+        this.decodesInBrowser,
       );
     // Acquire active instances before speculative ones, using the very same
     // demand plan that protected their leases. No first-visit tick delay.
@@ -1073,6 +1074,10 @@ export class Compositor {
   /// Publish decode ownership without exposing Standard-engine lane policy to
   /// the Compositor. A true result means the pool upgraded a budget spill in
   /// place after ordered main-process closes; repaint with its retained ring.
+  /// Whether preview decodes this media with WebCodecs (no native session).
+  private readonly decodesInBrowser = (mediaId: string): boolean =>
+    this.resolveSource(mediaId)?.engine === "webcodecs";
+
   private updateDecodePriorities(tUs: number): PreviewDecodePriorityPlan | null {
     if (this.mode !== "preview" || !this.projectSummary) return null;
     const cached = this.decodePriorityPlanCache;
@@ -1084,6 +1089,7 @@ export class Compositor {
       tUs,
       UPCOMING_CLIP_PREWARM_US,
       this.projectSummary,
+      this.decodesInBrowser,
     );
     this.decodePriorityPlanCache = {
       summary: this.projectSummary,

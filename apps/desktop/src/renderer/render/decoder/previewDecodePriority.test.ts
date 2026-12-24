@@ -78,6 +78,28 @@ function summary(layers: LayerSummary[]): CompositionSummary {
 }
 
 describe("preview decode priority plan", () => {
+  it("warms staggered cuts on stacked browser-decoded tracks by count, overlapping or not", () => {
+    // Three tracks playing, each cutting at a different time within the window.
+    const layers = [
+      video("a", 0, 2_000_000), video("b", 0, 2_200_000), video("c", 0, 2_400_000),
+      video("a2", 2_000_000, 4_000_000), video("b2", 2_200_000, 4_000_000), video("c2", 2_400_000, 4_000_000),
+    ];
+    const native = planPreviewDecodePriority(summary(layers), 1_500_000, 1_000_000);
+    // Native hardware sessions: only the nearest boundary with three active.
+    expect(native.upcomingLayers.map(l => l.id)).toEqual(["a2"]);
+    const browser = planPreviewDecodePriority(summary(layers), 1_500_000, 1_000_000, undefined, () => true);
+    expect(browser.upcomingLayers.map(l => l.id)).toEqual(["a2", "b2", "c2"]);
+    expect(browser.poolKeys).toEqual(expect.arrayContaining(["b2", "c2"]));
+  });
+
+  it("caps browser-decoded warm-up and leaves native clips to the session rule", () => {
+    const cuts = [0, 1, 2, 3, 4, 5, 6, 7].map(i => video(`cut-${i}`, 2_000_000 + i * 100_000, 4_000_000));
+    const plan = planPreviewDecodePriority(summary([video("active", 0, 2_000_000), ...cuts]), 1_900_000, 1_000_000,
+      undefined, mediaId => mediaId !== "media-cut-1");
+    expect(plan.upcomingLayers.length).toBe(6);
+    expect(plan.upcomingLayers.map(l => l.id)).not.toContain("cut-1");
+  });
+
   it("plans trimmed Group instances on their visible source time and protects nested keys", () => {
     const leaf = video("leaf", 0, 4_000_000);
     const child = { ...summary([leaf]), id: "child" };
