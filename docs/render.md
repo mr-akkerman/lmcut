@@ -438,6 +438,12 @@ frame's matrix and range, so:
 - **Export** keeps `VideoFrame`s, and `VideoClipSprite` draws each into its
   own `OffscreenCanvas` with `drawImage` before binding.
 
+The sprite's canvas and texture are full-size. In preview a clip off the
+playhead whose decoder the pool has retired drops them (`releasePicture`), so
+an edited timeline does not keep one per clip ever played; a return is then a
+cold cut, held like any other ([`preview.md`](preview.md) §Picture continuity).
+A sprite the current scene still draws keeps its pixels.
+
 Buffer-defined frames (native CPU planes) are converted by Chromium as BT.601
 whatever their tag, so they never take this path: they ride
 `NativeNv12Frame` / `TenBitFrame` through owned ingest shaders (ADR 0032),

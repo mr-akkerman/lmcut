@@ -749,6 +749,29 @@ export class CompositionNode {
     // (so any branch's staging is caught) and before the container renders
     // (so the quad samples THIS frame's pixels).
     this.transitionNodes?.finishFrame();
+    if (this.host.mode === "preview") this.releaseRetiredPictures(tUs);
+  }
+
+  /// A clip off the playhead whose decoder the pool already retired keeps
+  /// nothing worth its sprite's full-size canvas and texture (~66 MB at 4K):
+  /// on an edited timeline those pile up with every clip played. Dropping the
+  /// picture makes a return a first visit, which `canPresentClipsAt` holds
+  /// for like any cold cut. A sprite still attached is drawn by this scene
+  /// (a held scene, a transition side) and keeps its pixels.
+  private releaseRetiredPictures(tUs: number): void {
+    for (const c of this.clips.values()) {
+      if (!c.source.disposed || c.boundFrameKind === null) continue;
+      const layer = this.layerById.get(c.layerId);
+      if (layer && tUs >= layer.t_start_us && tUs < layer.t_end_us) continue;
+      if (c.sprite.displayObject.parent) continue;
+      if (c.boundFrameKind === "nv12" || c.boundFrameKind === "p10") this.host.releaseIngest(c.key);
+      c.sprite.releasePicture();
+      c.boundFrameKind = null;
+      c.boundFramePtsUs = null;
+      c.boundFrameTargetUs = null;
+      c.boundFrameDurationUs = null;
+      c.boundFrameSourceKey = null;
+    }
   }
 
   /// An Adjustment layer: everything staged so far — the picture beneath it

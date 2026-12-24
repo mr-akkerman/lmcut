@@ -66,3 +66,19 @@ it("reuses one view per bound texture and leaves an ingest-owned texture alive",
   expect(tex.destroyed).toBe(false);
   expect(tex.source.destroyed).toBe(false);
 });
+
+it("drops its picture off the playhead without destroying an ingest-owned texture, and binds again", () => {
+  const sprite = new VideoClipSprite({ layerId: "l", mediaId: "m" });
+  sprite.setRotation(90);
+  const tex = external();
+  sprite.bindExternalTexture(tex);
+  const view = sprite.sprite.texture;
+  sprite.releasePicture();
+  // Not staged until a frame binds again: an EMPTY sprite never stages.
+  expect(sprite.stageReady).toBe(false);
+  expect(view.destroyed).toBe(true);
+  expect(tex.destroyed).toBe(false);
+  sprite.bindExternalTexture(tex);
+  expect(sprite.stageReady).toBe(true);
+  expect(sprite.sprite.texture.orig.width).toBe(180);
+});

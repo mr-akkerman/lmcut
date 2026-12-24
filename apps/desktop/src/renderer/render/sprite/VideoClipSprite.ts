@@ -255,6 +255,28 @@ export class VideoClipSprite implements StageableSprite {
     }
   }
 
+  /// Unbind the picture and free the sprite-owned canvas and texture while
+  /// the clip is off the playhead; the next `updateFrame` (or external bind)
+  /// rebuilds them. An external texture belongs to its ingest and is only
+  /// unbound.
+  releasePicture(): void {
+    this.currentFrame = null;
+    this.sprite.texture = Texture.EMPTY;
+    this.dropView();
+    this.bound = null;
+    if (this.texture) {
+      try {
+        this.texture.destroy(true);
+      } catch {
+        // ignore — best-effort cleanup; Pixi may have already released
+      }
+      this.texture = null;
+    }
+    this.source = null;
+    this.snapCanvas = null;
+    this.snapCtx = null;
+  }
+
   dispose(): void {
     this.currentFrame = null;
     this.view?.texture.destroy(false);
