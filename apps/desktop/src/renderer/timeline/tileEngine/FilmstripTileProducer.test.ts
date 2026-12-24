@@ -161,11 +161,13 @@ describe("filmstrip tile producer (shared engine)", () => {
     await vi.waitFor(() => expect(started()).toHaveLength(FILMSTRIP_MAX_CONCURRENT_FETCHES + 1));
     expect(started().at(-1)).toBe(queuedFirst);
 
-    // The media goes away: its queued tiles never reach ffmpeg.
+    // The media goes away: its queued tiles never reach ffmpeg. The witness
+    // is every fetch in flight finishing its chain and giving its slot back.
     engine.invalidateMedia(mediaId, FILMSTRIP_KIND);
+    const bitmapsBefore = createImageBitmapMock.mock.calls.length;
     for (let i = 1; i < total; i++) deferreds[i]!.resolve({ path: `tile-${i}.jpg`, widthPx: 8, heightPx: 8 });
-    await vi.waitFor(() => expect(createImageBitmapMock).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.waitFor(() => expect(createImageBitmapMock.mock.calls.length - bitmapsBefore).toBe(FILMSTRIP_MAX_CONCURRENT_FETCHES));
+    for (let i = 0; i < 4; i++) await Promise.resolve();
     expect(started()).toHaveLength(FILMSTRIP_MAX_CONCURRENT_FETCHES + 1);
   });
 
