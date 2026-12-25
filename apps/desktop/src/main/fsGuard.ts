@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { DecodeRoute } from '../shared/decode-route'
 
-// Pure path-containment logic for the fs:* IPC guard (see src/main/index.ts).
+// Pure path rules for the fs:* IPC guard and the lmcut-media:// protocol
+// (see src/main/index.ts), and the local-file check for native decoders.
 // No `electron` import so it stays unit-testable under Vitest.
 
 const norm =
@@ -75,7 +76,7 @@ export function addPoolMediaFiles(into: PoolMediaFiles, pool: Readonly<Record<st
     if (!item || typeof item !== 'object') continue
     add(item.path_abs)
     add(item.conform_path)
-    if (typeof item.conform_path === 'string' && path.isAbsolute(item.conform_path)) into.conformDirs.add(fileKey(path.dirname(item.conform_path)))
+    if (typeof item.conform_path === 'string' && path.isAbsolute(item.conform_path) && !item.conform_path.includes('\0')) into.conformDirs.add(fileKey(path.dirname(item.conform_path)))
     const route = item.decode_route
     if (route && typeof route === 'object') {
       if ('quick_proxy' in route) add(route.quick_proxy)
@@ -85,12 +86,13 @@ export function addPoolMediaFiles(into: PoolMediaFiles, pool: Readonly<Record<st
   return into
 }
 
-/** True if `abs` is a file the pool names, or a retime stem beside one of
- *  its conforms. Such a path was chosen by the user or written by the app,
- *  so it is served even through a symlink. */
-export function poolServes(abs: string, pool: PoolMediaFiles): boolean {
-  if (pool.files.has(fileKey(abs))) return true
-  return RETIME_STEM.test(path.basename(abs)) && pool.conformDirs.has(fileKey(path.dirname(abs)))
+/** How the pool admits `abs`: `named` for a file it names (chosen by the
+ *  user or written by the app, so served even through a symlink), `stem` for
+ *  a retime stem the mixer writes beside a conform (served only as a regular
+ *  file, never a link), else null. */
+export function poolAdmits(abs: string, pool: PoolMediaFiles): 'named' | 'stem' | null {
+  if (pool.files.has(fileKey(abs))) return 'named'
+  return RETIME_STEM.test(path.basename(abs)) && pool.conformDirs.has(fileKey(path.dirname(abs))) ? 'stem' : null
 }
 
 /** True if `p` names a network share (`\\host\share`, `//host/share`,

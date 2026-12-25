@@ -4,10 +4,10 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { launchApp, tmpDir } from './helpers/driver'
 
-// A Windows CI run timed out without a call stack, then passed on retry.
-// Keep the failing attempt's trace so launch, fetch and shutdown are separable.
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// A Windows CI run timed out without a call stack, then passed on retry.
+// Keep the failing attempt's trace so launch, fetch and shutdown are separable.
 test.use({ trace: 'retain-on-failure' })
 
 test('lmcut-media:// serves a local file with Range', async () => {
@@ -35,11 +35,26 @@ test('lmcut-media:// serves a local file with Range', async () => {
       expect(result.contentRange).toBe('bytes 10-19/256')
       expect(result.bytes).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
     })
-    await test.step('refuse a file outside the app roots and the project', async () => {
+    await test.step('refuse a file outside the app roots and the project, and a link to one', async () => {
       // The app's own package.json: on disk, but no project or root holds it.
-      const outside = `lmcut-media://localhost/${encodeURIComponent(path.resolve(__dirname, '../../package.json'))}`
-      const status = await page.evaluate(async (u) => (await fetch(u)).status, outside)
-      expect(status).toBe(403)
+      const target = path.resolve(__dirname, '../../package.json')
+      const link = path.join(path.dirname(tmp), 'link.json')
+      fs.symlinkSync(target, link)
+      const statuses = await page.evaluate(async (urls) => Promise.all(urls.map(async (u) => (await fetch(u)).status)),
+        [target, link].map((p) => `lmcut-media://localhost/${encodeURIComponent(p)}`))
+      expect(statuses).toEqual([403, 403])
+    })
+    await test.step('answer a folder, an empty file and an empty range by what they are', async () => {
+      const empty = path.join(path.dirname(tmp), 'empty.bin')
+      fs.writeFileSync(empty, '')
+      const url = (p: string) => `lmcut-media://localhost/${encodeURIComponent(p)}`
+      const got = await page.evaluate(async ([folder, emptyFile, payload]) => {
+        const folderRes = await fetch(folder)
+        const emptyRes = await fetch(emptyFile)
+        const noRange = await fetch(payload, { headers: { Range: 'bytes=-' } })
+        return { folder: folderRes.status, empty: [emptyRes.status, (await emptyRes.arrayBuffer()).byteLength], noRange: noRange.status }
+      }, [url(path.dirname(tmp)), url(empty), url(tmp)])
+      expect(got).toEqual({ folder: 404, empty: [200, 0], noRange: 416 })
     })
   } finally {
     await test.step('close Electron', () => app.close())
