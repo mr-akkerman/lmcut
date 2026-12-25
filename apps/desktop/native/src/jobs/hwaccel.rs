@@ -258,6 +258,7 @@ where
     }
     if preferred_hwaccel().is_some() && !skip_hw {
         let mut cmd = crate::ffmpeg::command(Bound::watchdog());
+        cmd.yield_to_playback();
         build(true, &mut cmd);
         match cache.command_output(&mut cmd).await {
             Ok(output) if hw_pass_is_whole(&output) => {
@@ -287,6 +288,7 @@ where
     }
 
     let mut cmd = crate::ffmpeg::command(Bound::watchdog());
+    cmd.yield_to_playback();
     build(false, &mut cmd);
     if preferred_hwaccel().is_none() {
         info!("{label}: software decode (no hwaccel on this platform)");

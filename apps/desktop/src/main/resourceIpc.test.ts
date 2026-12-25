@@ -15,7 +15,7 @@ vi.mock('./resources', async importOriginal => ({
   ...await importOriginal<object>(), reserveResources: mocks.reserve, setResourceActivity: mocks.activity,
   tryExportPlan: mocks.plan, waitForResourceChange: mocks.wait, releaseResourceId: mocks.releaseId, queueExport: mocks.queue, processTreeMemory: mocks.memory, resourceSnapshot: () => ({ active: 0, waiting: 0, reserved_mib: 0, cpu_threads: 0 }),
 }));
-import { installResourceIpc, resolveExportFinalization } from './resourceIpc';
+import { installResourceIpc, resolveExportFinalization, PLAYBACK_GRACE_MS } from './resourceIpc';
 import { MEMORY_SAMPLE_TTL_MS } from './resources';
 
 const sender = (id: number) => Object.assign(new EventEmitter(), { id, isDestroyed: () => false, send: vi.fn() });
@@ -72,6 +72,21 @@ it('combines playback across windows and drops playback state when the owner die
   expect(mocks.activity).toHaveBeenLastCalledWith(true, false, false);
   a.emit('destroyed'); expect(mocks.activity).toHaveBeenLastCalledWith(false, false, false);
   b.emit('destroyed');
+});
+it('holds background work for a grace period after playback stops', async () => {
+  const a = sender(31), playing = mocks.listeners.get('resources:playing')!;
+  playing({ sender: a }, true);
+  expect(mocks.activity).toHaveBeenLastCalledWith(true, false, false);
+  playing({ sender: a }, false);
+  await vi.advanceTimersByTimeAsync(PLAYBACK_GRACE_MS - 100);
+  expect(mocks.activity).toHaveBeenLastCalledWith(true, false, false);
+  // Playing again inside the grace keeps the hold without a gap.
+  playing({ sender: a }, true); playing({ sender: a }, false);
+  await vi.advanceTimersByTimeAsync(PLAYBACK_GRACE_MS - 100);
+  expect(mocks.activity).toHaveBeenLastCalledWith(true, false, false);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(mocks.activity).toHaveBeenLastCalledWith(false, false, false);
+  a.emit('destroyed');
 });
 it('does not publish into destroyed contents or after quit starts', async () => {
   const send = vi.fn(() => { throw new Error('Object has been destroyed'); });
@@ -216,6 +231,23 @@ it('retires preview texture caches before admission and export pools before retu
   mocks.listeners.get('resources:release')!({sender:owner},'plan-a');
   expect(order).toEqual(['preview retired','admitted','export retired','released']);
   owner.emit('destroyed');
+});
+it('sends a window the resource event only when its value changes', async () => {
+  const editor = sender(41);
+  const contents = { id: 41, isDestroyed: () => false, send: vi.fn() };
+  mocks.windows.mockReturnValue([{ isDestroyed: () => false, webContents: contents }]);
+  acquire(editor);
+  await vi.advanceTimersByTimeAsync(5000);
+  const events = () => contents.send.mock.calls.filter(([channel]) => channel === 'evt:resources:changed');
+  expect(events()).toHaveLength(1);
+  const other = sender(42); acquire(other);
+  expect(events().at(-1)![1]).toMatchObject({ renderers: 2 });
+  // A reloaded document asks for the status once its listener is up: it gets
+  // the current value again even though nothing changed.
+  mocks.handles.get('resources:status')!({ sender: contents });
+  await Promise.resolve();
+  expect(events()).toHaveLength(3);
+  other.emit('destroyed'); editor.emit('destroyed');
 });
 it('a window that only reads the status does not take a renderer share', () => {
   const editor = sender(21), settings = sender(22);

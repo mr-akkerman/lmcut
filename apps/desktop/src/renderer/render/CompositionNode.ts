@@ -434,6 +434,15 @@ export interface EffectOpts {
   effectInput?: import('./effects/EffectInputCapture').EffectInputRequest;
 }
 
+/// Source time where a video clip stops showing its media: its decoder needs
+/// nothing past it.
+function clipSourceEndUs(layer: LayerSummary): number | null {
+  // The time map is affine (one constant rate); a non-forward rate has no
+  // upper bound worth stopping at.
+  if (layer.params.kind !== "VideoClip" || layerRateNumber(layer.params) <= 0) return null;
+  return contentAtUs(layer.params, layer.t_end_us - layer.t_start_us);
+}
+
 export class CompositionNode {
   /// What this node stages into. The Compositor's `stage` for the open
   /// composition; a `CompositionRefSprite`'s render source for a Group.
@@ -749,7 +758,50 @@ export class CompositionNode {
     // (so any branch's staging is caught) and before the container renders
     // (so the quad samples THIS frame's pixels).
     this.transitionNodes?.finishFrame();
+    if (this.host.mode === "preview") this.releaseRetiredPictures(tUs);
   }
+
+  /// A clip off the playhead whose decoder the pool already retired keeps
+  /// nothing worth its sprite's full-size canvas and texture (~66 MB at 4K):
+  /// on an edited timeline those pile up with every clip played. Dropping the
+  /// picture makes a return a first visit, which `canPresentClipsAt` holds
+  /// for like any cold cut. A sprite still attached is drawn by this scene
+  /// (a held scene, a transition side) and keeps its pixels. `tUs` null: this
+  /// whole node is off its parent's playhead.
+  private releaseRetiredPictures(tUs: number | null): void {
+    const onPlayhead = (layerId: string): boolean => {
+      const layer = this.layerById.get(layerId);
+      return tUs !== null && !!layer && layer.enabled && !!this.trackEnabledByLayer.get(layerId)
+        && tUs >= layer.t_start_us && tUs < layer.t_end_us;
+    };
+    for (const c of this.clips.values()) {
+      if (!c.source.disposed || c.boundFrameKind === null) continue;
+      if (onPlayhead(c.layerId)) continue;
+      if (c.sprite.displayObject.parent) continue;
+      if (c.boundFrameKind === "nv12" || c.boundFrameKind === "p10") this.host.releaseIngest(c.key);
+      c.sprite.releasePicture();
+      c.boundFrameKind = null;
+      c.boundFramePtsUs = null;
+      c.boundFrameTargetUs = null;
+      c.boundFrameDurationUs = null;
+      c.boundFrameSourceKey = null;
+    }
+    // A Group off the playhead never composites, and its node's container
+    // still holds the sprites of its last frame: the parent draws only the
+    // Group's texture, so those sprites can be let go here.
+    for (const ref of this.refs.values()) {
+      if (!onPlayhead(ref.layerId)) ref.sprite.node.releaseOffPlayhead();
+    }
+  }
+
+  /// Nothing in this node is on its parent's playhead (see
+  /// `releaseRetiredPictures`).
+  private releaseOffPlayhead(): void {
+    if (this.disposed || this.host.mode !== "preview") return;
+    this.clearStage();
+    this.releaseRetiredPictures(null);
+  }
+
 
   /// An Adjustment layer: everything staged so far — the picture beneath it
   /// in this composition — moves into its container, whose one filter runs
@@ -870,6 +922,7 @@ export class CompositionNode {
     if (this.disposed) return;
     this.clearStage();
     if (this.transitionNodes?.hasNodes()) this.transitionNodes.beginFrame([]);
+    if (this.host.mode === "preview") this.releaseRetiredPictures(null);
   }
 
   /// Per-frame "filter + addChild" tail for every visual layer kind. Applies
@@ -1131,6 +1184,7 @@ export class CompositionNode {
     }
     const clip = this.ensureClip(layer);
     if (!clip || clip.source.disposed) return null;
+    clip.source.setSourceEnd?.(clipSourceEndUs(layer));
     return clip.source;
   }
 
@@ -1349,9 +1403,10 @@ export class CompositionNode {
     });
     if (existing) {
       // Revival path: keep the sprite (the bound texture from the
-      // last paint is still visible on the canvas, so the user sees
-      // a held frame rather than a flash to EMPTY while the new
-      // decoder warms up), just swap in the fresh source.
+      // last paint is still visible on the canvas, unless
+      // `releaseRetiredPictures` dropped it, so the user sees a held
+      // frame rather than a flash to EMPTY while the new decoder warms
+      // up), just swap in the fresh source.
       existing.source = source;
       existing.sourcePoolKey = key;
       existing.builtFromKey = builtFromKey;
@@ -1570,6 +1625,8 @@ export class CompositionNode {
 
     const media = this.host.mediaById(params.media_id);
     clip.sprite.setRotation(media?.rotation ?? 0);
+    clip.source.setSourceEnd?.(clipSourceEndUs(layer));
+    clip.source.setWarming?.(false);
 
     // Upload the current frame BEFORE adjusting transforms so the
     // sprite's natural size reflects the real texture dimensions.

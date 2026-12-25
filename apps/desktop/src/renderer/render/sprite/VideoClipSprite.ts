@@ -61,6 +61,9 @@ export class VideoClipSprite implements StageableSprite {
   private view: { base: Texture; width: number; height: number; rotation: number; texture: Texture } | null = null;
   /// The texture last bound, before any rotated view (snapshot or external).
   private bound: Texture | null = null;
+  /// The first bind is logged once; a picture rebuilt after `releasePicture`
+  /// is not news.
+  private loggedFirstBind = false;
 
   constructor(init: VideoClipSpriteInit) {
     this.layerId = init.layerId;
@@ -245,7 +248,8 @@ export class VideoClipSprite implements StageableSprite {
       } catch {
         // ignore — best-effort cleanup; Pixi may have already released
       }
-    } else {
+    } else if (!this.loggedFirstBind) {
+      this.loggedFirstBind = true;
       // eslint-disable-next-line no-console
       console.log(
         `[lmcut/pixi] sprite ${this.layerId} first texture bound: ` +
@@ -253,6 +257,28 @@ export class VideoClipSprite implements StageableSprite {
           `texture.orig=${this.texture.orig.width}×${this.texture.orig.height}`,
       );
     }
+  }
+
+  /// Unbind the picture and free the sprite-owned canvas and texture while
+  /// the clip is off the playhead; the next `updateFrame` (or external bind)
+  /// rebuilds them. An external texture belongs to its ingest and is only
+  /// unbound.
+  releasePicture(): void {
+    this.currentFrame = null;
+    this.sprite.texture = Texture.EMPTY;
+    this.dropView();
+    this.bound = null;
+    if (this.texture) {
+      try {
+        this.texture.destroy(true);
+      } catch {
+        // ignore — best-effort cleanup; Pixi may have already released
+      }
+      this.texture = null;
+    }
+    this.source = null;
+    this.snapCanvas = null;
+    this.snapCtx = null;
   }
 
   dispose(): void {

@@ -137,6 +137,10 @@ export interface DecodeSession {
   readonly ring: FrameStore;
   readonly disposed: boolean;
   currentDecodeDevice?(): PreviewDecodeDevice | null;
+  /// Where the clip stops showing this source; the fill stops there.
+  setSourceEnd?(endUs: number | null): void;
+  /// Warming before its cut (a short fill) or playing.
+  setWarming?(on: boolean): void;
   ensureReady(): Promise<void>;
   dispose(): void;
   /// Preview nudges the decoder's lookahead each tick; export no-ops (frames

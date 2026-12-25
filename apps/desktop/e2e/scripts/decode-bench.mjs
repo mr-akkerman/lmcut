@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "@playwright/test";
-import { BENCH_MATRIX, benchFixturePath } from "./gen-decode-bench-fixtures.mjs";
+import { BENCH_MATRIX, BENCH_MEDIA_DIR, benchFixturePath } from "./gen-decode-bench-fixtures.mjs";
 import { parsePoolSize, parseThrottleMs, SWEEP_POOL_SIZES } from "./bench-cli.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +54,8 @@ if (STRATEGY === "native-copyback" && !["nvdec", "vaapi", "videotoolbox"].includ
 const launchEnv = {
   ...process.env,
   LMCUT_SUPPRESS_ELEVATION_NOTICE: "1", LMCUT_SUPPRESS_TOUR: "1",
+  // The bench hook reads fixtures by path; lmcut-media:// serves only named roots.
+  LMCUT_E2E_MEDIA_ROOTS: BENCH_MEDIA_DIR,
   ...(STRATEGY === "native-copyback" ? { LMCUT_FORCE_HW_LANE: HW_LANE } : {}),
 };
 const POOL_SWEEP = process.argv.includes("--pool-sweep");

@@ -7,6 +7,7 @@ import {
   FILMSTRIP_FETCH_DEBOUNCE_MS,
   TimelineFilmstrip,
   tileDrawRect,
+  segmentTileRange,
 } from "./TimelineFilmstrip";
 
 const mocks = vi.hoisted(() => ({
@@ -333,5 +334,21 @@ describe("TimelineFilmstrip segment visibility", () => {
     expect(requestSpy.mock.calls.map((c) => c[0])).toEqual(
       Array.from({ length: 60 }, (_, i) => filmstripTileKey(mediaId, 2, i)),
     );
+  });
+});
+
+describe("segmentTileRange", () => {
+  it("walks only the tiles that can reach one segment of a long clip", () => {
+    // A 10-minute clip at 100 px/s, one 1000 px segment in the middle.
+    const base = { srcInUs: 0, srcOutUs: 600_000_000, spacing: 250_000, thumbWidthUs: 1_400_000,
+      mediaDurationUs: 600_000_000, totalWidthPx: 60_000, laneHeightPx: 80, segmentWidthPx: 1000 };
+    const whole = segmentTileRange({ ...base, segmentStartPx: 0, segmentWidthPx: 60_000 });
+    const mid = segmentTileRange({ ...base, segmentStartPx: 30_000 });
+    expect(mid.last - mid.first).toBeLessThan((whole.last - whole.first) / 20);
+    // Every tile whose box starts inside the segment, and the one reaching in
+    // from the left, is in range.
+    const segInUs = 300_000_000, segOutUs = 310_000_000;
+    expect(mid.first * base.spacing).toBeLessThanOrEqual(segInUs - base.thumbWidthUs + base.spacing);
+    expect((mid.last + 1) * base.spacing).toBeGreaterThanOrEqual(segOutUs);
   });
 });

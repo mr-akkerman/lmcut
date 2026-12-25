@@ -20,11 +20,19 @@ export interface PreviewDecodePriorityPlan {
   poolKeys: string[];
   /// Nearest future VideoClip boundary inside the lookahead window.
   nextStartUs: number | null;
-  /// Nearest boundary plus bounded, non-overlapping subsequent short cuts.
+  /// Nearest boundary plus bounded, non-overlapping subsequent short cuts, and
+  /// for browser-decoded clips any further ones up to `BROWSER_PREWARM_LIMIT`.
   upcomingLayers: LayerSummary[];
   activeTargets: PreviewDecodeTarget[];
   upcomingTargets: PreviewDecodeTarget[];
 }
+
+/// Upcoming clips a plan may warm when they decode in the browser (WebCodecs).
+/// Such a decoder takes no native hardware session, so the session-budget
+/// rules below do not apply to it; stacked tracks cutting at staggered times
+/// each need their own warm-up before their cut. Their rings stay short until
+/// the cut (`FrameRing.setWarming`).
+export const BROWSER_PREWARM_LIMIT = 6;
 
 /// Plan native decode ownership for one composition time. Active clips and all
 /// clips at upcoming boundaries are peers. Look through short sequential cuts:
@@ -35,6 +43,7 @@ export function planPreviewDecodePriority(
   tUs: number,
   windowUs: number,
   summary?: ProjectSummary,
+  decodesInBrowser?: (mediaId: string) => boolean,
 ): PreviewDecodePriorityPlan {
   const active: PreviewDecodeTarget[] = [];
   let nextStartUs: number | null = null;
@@ -86,6 +95,17 @@ export function planPreviewDecodePriority(
     if (upcoming.length + batch.length > limit) break;
     upcoming.push(...batch);
     endUs = Math.max(...batch.map(l => l.tEndUs));
+  }
+  // Browser-decoded clips are warmed by count, overlapping or not, earliest
+  // cut first.
+  if (decodesInBrowser) {
+    const chosen = new Set(upcoming);
+    for (const target of future) {
+      if (upcoming.length >= BROWSER_PREWARM_LIMIT) break;
+      if (chosen.has(target) || target.layer.params.kind !== "VideoClip") continue;
+      if (!decodesInBrowser(target.layer.params.media_id)) continue;
+      upcoming.push(target);
+    }
   }
 
   const poolKeys: string[] = [];

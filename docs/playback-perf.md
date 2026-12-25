@@ -41,6 +41,7 @@ The bench drives the built bundle in `out/`, not the dev server: rebuild
 | `--barrier MODE` | shipped | hardware read barrier (`HwBarrierMode` in `src/shared/ipc.ts`) |
 | `--playback-resolution` | `full` | diagnostic only, never a comparison axis |
 | `--effects none,crop,look,both` | `none` | `crop`: every clip cropped to 80 %; `look`: an Adjustment layer over the timeline with five grades off their neutral values; `both`: the two |
+| `--cuts S` / `--sources K` | `0` / `6` | An edited timeline instead of a stack: every track cuts every S seconds, each segment from one of K distinct stream copies of the fixture (written once under `bench-results/.cut-sources/`) at a varying in-point |
 | `--trace` / `--ui-probe` | off | Chromium trace (read with `trace-gaps.mjs`) / input-latency probe; perturb the cell, diagnostic only |
 | `--tag NAME` | — | suffixes the report file |
 | `--report PATH` | — | re-render tables from a saved report |

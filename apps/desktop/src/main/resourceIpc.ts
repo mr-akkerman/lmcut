@@ -8,6 +8,10 @@ import type { ResourceStatus } from '../shared/resource-policy';
 import { reserveResources, createMemoryPressure, MEMORY_SAMPLE_TTL_MS, resourceSnapshot, setResourceActivity, processTreeMemory, noteProcessMemory, type ResourceMemorySample } from './resources';
 
 const finalizationOwners = new Map<number, Map<string, number>>();
+/** Background work stays held this long after playback stops: a user who
+ * pauses to trim and plays again does not meet a derivative that started in
+ * the gap and is still decoding. */
+export const PLAYBACK_GRACE_MS = 4000;
 /** Only main translates an owner-scoped token to a native reservation. */
 export function resolveExportFinalization(senderId: number, token: unknown): number | undefined {
   if (token === undefined) return undefined;
@@ -19,18 +23,27 @@ export function resolveExportFinalization(senderId: number, token: unknown): num
 /** Owner-scoped renderer leases. Reload/renderer death returns every outstanding
  * lease. A sender cannot release another window's allocation. */
 export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceStatus; allocation: ReturnType<typeof resourceAllocation> }) => void, exportResources?: { prepare(sender: Electron.WebContents): void; retire(sender: Electron.WebContents, id: number): void }) {
-  const owners = new Map<number, { releases: Map<string, () => void>; pending: Map<string, AbortController>; playing: boolean }>();
+  const owners = new Map<number, { releases: Map<string, () => void>; pending: Map<string, AbortController>; playing: boolean; grace?: ReturnType<typeof setTimeout> }>();
   const pressure = createMemoryPressure();
   let quitting = false;
   let status: ResourceStatus = { memory_mib: null, memory_scope: 'unavailable', pressure: 'normal',
     active: 0, waiting: 0, reserved_mib: 0, cpu_threads: 0 };
+  /** What each window was last sent. The memory sampler publishes every
+   * second; a renderer re-runs every resource listener on each event, so an
+   * unchanged value is not sent again. A status read forgets the window's
+   * entry (see the `resources:status` handler). */
+  const sent = new Map<number, string>();
   const publish = () => {
     if (quitting) return;
     setResourceActivity([...owners.values()].some(owner => owner.playing), status.pressure === 'constrained', pressure.critical());
+    const payload = { renderers: Math.max(1, owners.size), pressure: status.pressure };
+    const key = `${payload.renderers} ${payload.pressure}`;
     for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) {
       const contents = win.webContents;
       // WebContents destruction precedes BrowserWindow destruction on quit.
-      if (!contents.isDestroyed()) contents.send('evt:resources:changed', { renderers: Math.max(1, owners.size), pressure: status.pressure });
+      if (contents.isDestroyed() || sent.get(contents.id) === key) continue;
+      sent.set(contents.id, key);
+      contents.send('evt:resources:changed', payload);
     }
   };
   const ownerFor = (sender: Electron.WebContents) => {
@@ -38,10 +51,13 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     if (owner) return owner;
     owner = { releases: new Map(), pending: new Map(), playing: false };
     owners.set(sender.id, owner);
+    sent.delete(sender.id);
     const clear = () => {
       const old = owners.get(sender.id);
       if (!old) return;
       owners.delete(sender.id);
+      sent.delete(sender.id);
+      clearTimeout(old.grace);
       finalizationOwners.delete(sender.id);
       sender.removeListener('destroyed', clear);
       sender.removeListener('render-process-gone', clear);
@@ -97,12 +113,27 @@ export function installResourceIpc(onDiagnostic?: (snapshot: { status: ResourceS
     owner?.releases.get(id)?.(); owner?.releases.delete(id);
   });
   ipcMain.on('resources:playing', (event, playing: boolean) => {
-    ownerFor(event.sender).playing = playing === true; publish();
+    const owner = ownerFor(event.sender);
+    clearTimeout(owner.grace); owner.grace = undefined;
+    if (playing === true) { if (!owner.playing) { owner.playing = true; publish(); } return; }
+    if (!owner.playing) return;
+    const id = event.sender.id;
+    owner.grace = setTimeout(() => {
+      owner.grace = undefined;
+      if (owners.get(id) !== owner) return;
+      owner.playing = false; publish();
+    }, PLAYBACK_GRACE_MS);
+    owner.grace.unref?.();
   });
   const currentStatus = () => ({ ...status, waiting: status.waiting + [...owners.values()].reduce((sum, owner) => sum + owner.pending.size, 0) });
   // A read does not make its window an owner: the Settings window reads the
   // status but holds no caches, and counting it would halve the editor's share.
-  ipcMain.handle('resources:status', () => currentStatus());
+  // Every window asks once its listener is up (appSettingsStore), so this is
+  // where a new or reloaded document gets the current value sent again.
+  ipcMain.handle('resources:status', (event) => {
+    sent.delete(event.sender.id); queueMicrotask(publish);
+    return currentStatus();
+  });
   let sampling = false;
   let lastDiagnostic = 0;
   const publishMemory = (memory?: ResourceMemorySample) => {

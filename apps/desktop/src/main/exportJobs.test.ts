@@ -78,6 +78,16 @@ it('deduplicates before busy/default resolution and retains terminal records', a
   expect(s.jobs.status()).toBeNull();
 });
 
+it('names a job\'s output as published only once it is published', async () => {
+  const s = await setup(); s.ready();
+  const job = await s.jobs.start({});
+  expect(s.jobs.publishedOutput(job.output_path)).toBe(false);
+  const actual = await s.jobs.publish(job.job_id, 'renderer');
+  expect(s.jobs.publishedOutput(actual)).toBe(true);
+  expect(s.jobs.publishedOutput(actual + '.other')).toBe(false);
+  await s.jobs.update(job.job_id, 'renderer', { state: 'completed' });
+});
+
 it('waits for the matching renderer and rejects stale ownership', async () => {
   const s = await setup(); const job = await s.jobs.start({});
   expect(job.phase).toBe('waiting_for_renderer'); expect(s.send.mock.calls.some(([c]) => c === 'export:run')).toBe(false);

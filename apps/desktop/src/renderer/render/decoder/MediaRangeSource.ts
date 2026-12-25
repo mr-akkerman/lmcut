@@ -39,6 +39,7 @@ export class MediaRangeSource {
       headers: { Range: "bytes=0-0" },
       signal: this.abort.signal,
     });
+    if (!res.ok) throw new Error(`MediaRangeSource: ${this.mediaUrl} answered ${res.status}`);
     const cr = res.headers.get("Content-Range"); // "bytes 0-0/<total>"
     const total = cr?.split("/")[1];
     if (total && total !== "*") return Number.parseInt(total, 10);
@@ -64,6 +65,8 @@ export class MediaRangeSource {
         headers: { Range: `bytes=${start + filled}-${end - 1}` },
         signal: this.abort.signal,
       });
+      // A refusal's body is its message, not media bytes.
+      if (!res.ok) throw new Error(`MediaRangeSource: ${this.mediaUrl} answered ${res.status}`);
       // 200 → server ignored Range and returned the whole file; slice the
       // window and we're done (no partial-response ceiling applies).
       if (res.status === 200) {

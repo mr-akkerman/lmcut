@@ -642,3 +642,60 @@ describe("FrameRing.fate", () => {
     expect(ring.fate.evictedUnserved).toBe(3);
   });
 });
+
+describe("FrameRing clip end", () => {
+  it("stops the fill at the clip's end instead of a full lookahead past it", () => {
+    const ring = new FrameRing({ lookaheadUs: 1_000_000 });
+    ring.setAnchor(0);
+    ring.setEnd(100_000);
+    ring.push(makeBitmap(0), 0, 33_333);
+    expect(ring.isLookaheadFull()).toBe(false);
+    ring.push(makeBitmap(33_333), 33_333, 33_333);
+    ring.push(makeBitmap(66_667), 66_667, 33_333);
+    // The frame covering the last shown instant is in: nothing more is needed.
+    expect(ring.isLookaheadFull()).toBe(true);
+    ring.dispose();
+  });
+
+  it("ignores an end at or behind the anchor, so a wrong bound cannot starve the fill", () => {
+    const ring = new FrameRing({ lookaheadUs: 1_000_000 });
+    ring.setAnchor(500_000);
+    ring.setEnd(400_000);
+    ring.push(makeBitmap(500_000), 500_000, 33_333);
+    expect(ring.isLookaheadFull()).toBe(false);
+    ring.setEnd(null);
+    expect(ring.isLookaheadFull()).toBe(false);
+    ring.dispose();
+  });
+
+  it("counts a frame behind the lookbehind window as a stale drop before it is pushed", () => {
+    const ring = new FrameRing({ lookbehindUs: 500_000 });
+    ring.setAnchor(2_000_000);
+    expect(ring.rejectsStale(1_000_000, 33_333)).toBe(true);
+    expect(ring.rejectsStale(1_600_000, 33_333)).toBe(false);
+    expect(ring.fate.staleDropped).toBe(1);
+    ring.dispose();
+  });
+});
+
+describe("FrameRing warming", () => {
+  it("fills only a few frames before the cut and leaves the shared budget to playing rings", () => {
+    const playing = new FrameRing();
+    const warming = new FrameRing();
+    expect(liveFrameRingCount()).toBe(2);
+    warming.setWarming(true);
+    expect(liveFrameRingCount()).toBe(1);
+    warming.setAnchor(0);
+    for (let i = 0; i < 6; i++) warming.push(makeBitmap(i * 16_667), i * 16_667, 16_667);
+    expect(warming.isLookaheadFull()).toBe(true);
+    // At its cut it plays: the full lookahead and a share of the budget.
+    warming.setWarming(false);
+    expect(liveFrameRingCount()).toBe(2);
+    expect(warming.isLookaheadFull()).toBe(false);
+    warming.setWarming(true);
+    warming.dispose();
+    expect(liveFrameRingCount()).toBe(1);
+    playing.dispose();
+    expect(liveFrameRingCount()).toBe(0);
+  });
+});

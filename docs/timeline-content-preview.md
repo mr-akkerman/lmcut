@@ -58,12 +58,13 @@ the viewport. Resources are cached per media id and shared across clips. A
   Requests are debounced by 140 ms. Mounts, media switches, completions and
   segments scrolling into view request immediately. Drawing uses fixed-width
   canvas segments. Only visible segments (±1) fetch, paint or allocate a
-  backing store.
+  backing store; a segment that scrolls away gives its store back, and each
+  segment walks only the tiles that can reach it.
 - Zooming never blanks the strip. Levels up to 3 steps on either side of the
   target are painted as fallback: finer first, then coarser, then the target
   on top. Only the target level's own tiles decide whether the placeholder
   shows.
-- The renderer keeps at most 4 tile fetches in flight.
+- The renderer keeps at most 4 tile fetches in flight. Queued fetches start newest first, so tiles that just came on screen go ahead of ones scrolled past; a queued tile asked for again moves to the front, and one whose slot is freed leaves the queue without an extract. While playback holds background work (the performance setting is off), one fetch runs at a time: a tile already on disk still returns at once, and a miss decodes one at a time.
 
 `getFilmstripTile(mediaId, lod, index)` returns `{ path, widthPx, heightPx }`.
 `path` points to a cached JPG at

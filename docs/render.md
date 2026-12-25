@@ -236,12 +236,25 @@ of one source share a refcounted `SourceMedia` (mediabunny `Input` +
 `VideoDecoder`, `FrameRing` and `PacketPump`.
 
 - A handle is created on first request and disposed 5 s after its last
-  (`IDLE_DISPOSE_MS`); `SourceMedia` is freed at refcount 0.
+  (`IDLE_DISPOSE_MS`), or 1 s after it once the preview's demand plan no
+  longer names it (`RETIRED_DISPOSE_MS`, WebCodecs only); a handle that never
+  served a request counts from its creation, unless it is still opening. At
+  refcount 0 a ready `SourceMedia` is parked for 10 s (at most 4), so a cut
+  back to a source re-opens only the decoder; any other is freed at once.
+  Swap media are not parked, nor anything while main reports memory pressure;
+  reuse needs the same URL, colour tags and start PTS.
+- A failed open (most often a refused memory lease) is answered from cache
+  for 1 s (`READY_RETRY_MS`), cleared early when another handle gives its
+  lease back; `requestFrameAt` never rejects.
 - `decoderFallback.ts`: a hardware error before any output downgrades the
   handle once to `prefer-software`; `"Codec reclaimed due to inactivity"`
   nulls the decoder, logs once, and rebuilds lazily.
 - `FrameRing` keeps 1 s lookahead / 0.5 s lookbehind (with a 10-frame
-  lookahead floor and a byte budget, `frameRingBudget.ts`).
+  lookahead floor and a byte budget, `frameRingBudget.ts`). The fill also
+  stops at the clip's out-point (`setSourceEnd`, ignored once at or behind the
+  anchor), and a decoded frame already behind the window is closed before its
+  `ImageBitmap` copy. A clip warming before its cut keeps a short ring (6 frames,
+  `setWarming`) outside the byte budget's divisor until it plays.
 - The ring stores `ImageBitmap` snapshots, not `VideoFrame`s: `SourceHandle`
   runs `createImageBitmap(frame)` and closes the frame, returning the hardware
   decoder's pool slot. Holding `VideoFrame`s would pin the pool (~13 slots)
@@ -433,6 +446,12 @@ frame's matrix and range, so:
   `SourceHandle`); the ring already holds correct RGB.
 - **Export** keeps `VideoFrame`s, and `VideoClipSprite` draws each into its
   own `OffscreenCanvas` with `drawImage` before binding.
+
+The sprite's canvas and texture are full-size. In preview a clip off the
+playhead whose decoder the pool has retired drops them (`releasePicture`), so
+an edited timeline does not keep one per clip ever played; a return is then a
+cold cut, held like any other ([`preview.md`](preview.md) §Picture continuity).
+A sprite the current scene still draws keeps its pixels.
 
 Buffer-defined frames (native CPU planes) are converted by Chromium as BT.601
 whatever their tag, so they never take this path: they ride

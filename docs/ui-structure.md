@@ -554,7 +554,7 @@ macOS и меню `≡` на Windows/Linux), из палитры `⌘K` и по 
   слою»). Бейджи статусов:
   Copying… / Waiting to copy / Copy failed / Missing / Changed / Preparing… /
   Engine unsupported / Optimizing in background.
-- **Drop-зона:** «Drop files to import».
+- **Drop-зона:** «Drop files to import». Файлы из системы, затащенные в окно «Монтажа», сами открывают Медиатеку и снимают развёрнутую зону (кроме случая, когда открыт диалог; «Режиссура» не переключается): импорт идёт только с неё (`shell/fileDragRevealsMedia.ts`).
 - **Пустые состояния:** нет медиа (с кнопкой Import), пустой срез фильтра по типу, нет
   совпадений поиска, всё используется.
 - **Контекстное меню медиа:** Preview source (Auto / Proxy / Original), Analyze shots,
