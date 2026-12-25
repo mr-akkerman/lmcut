@@ -31,7 +31,7 @@ needs inline, eval and websockets.
 `lmcut-media://` reads only what the app itself shows: a source, conform or
 proxy the open project's pool names, or a video an export of this session
 published (Render & Play), as named, links followed; a retime stem beside a
-pool conform, as a regular file only; any other path only when its real path
+pool conform, only when the stem itself is a regular file and not a link; any other path only when its real path
 lies under temp, the data root or the open workspace, opened with O_NOFOLLOW.
 A path whose real path is a network share is refused whatever names it.
 userData, which holds the MCP token and API keys, is not a media root. Paths

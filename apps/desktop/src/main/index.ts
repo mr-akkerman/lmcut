@@ -3053,7 +3053,11 @@ app.whenReady().then(async () => {
     try { real = await fs.promises.realpath(abs) } catch { return named || admitted === 'stem' ? 'missing' : null }
     if (isNetworkPath(real)) return null
     if (named) return { file: abs, flags: openFlags(true) }
-    if (admitted === 'stem') return real === abs ? { file: abs, flags: openFlags(false) } : null
+    if (admitted === 'stem') {
+      // The stem itself must not be a link; the folders above it may be
+      // (macOS keeps temp behind /var -> /private/var).
+      try { return (await fs.promises.lstat(abs)).isFile() ? { file: abs, flags: openFlags(false) } : null } catch { return 'missing' }
+    }
     if (await underRoots(real, [...appRoots(), ...e2eMediaRoots])) return { file: real, flags: openFlags(false) }
     if (wsCache) return null
     const workspace = await queryWorkspace()
