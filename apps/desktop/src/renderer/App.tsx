@@ -305,8 +305,14 @@ export function App({ onCloseProject, onWorkspaceReady }: AppProps) {
   const zoneMaximized = useMaximizedZone((s) => s.region !== null);
 
   useEffect(() => registerOpenMediaPoolPanel(() => openPanel("media")), [openPanel]);
-  // A file dragged in from the OS imports only on the media pool, so show it.
-  useEffect(() => watchFileDragReveal(() => openPanel("media")), [openPanel]);
+  // A file dragged in from the OS imports only on the media pool, so show it;
+  // a maximized zone would keep the drawer off screen. Screening has no media
+  // pool, and a passing drag must not leave it.
+  useEffect(() => watchFileDragReveal(() => {
+    if (useShell.getState().doc.mode === "screening") return;
+    if (useMaximizedZone.getState().region !== "media") restoreMaximizedZone();
+    openPanel("media");
+  }), [openPanel]);
 
   // Fresh project session → playhead 0. The store is module-global and would
   // otherwise carry the previous project's position across a close/open.

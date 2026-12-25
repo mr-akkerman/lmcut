@@ -22,8 +22,23 @@ describe('watchFileDragReveal', () => {
     document.body.dispatchEvent(drag('drop', ['Files']))
     document.body.dispatchEvent(drag('dragenter', ['Files']))
     expect(reveal).toHaveBeenCalledTimes(2)
+    // Moving between the window's own elements does not end it.
+    document.body.dispatchEvent(drag('dragleave', ['Files'], document.body))
+    document.body.dispatchEvent(drag('dragenter', ['Files']))
+    expect(reveal).toHaveBeenCalledTimes(2)
     // Leaving the window ends the drag too.
     document.body.dispatchEvent(drag('dragleave', ['Files'], null))
+    document.body.dispatchEvent(drag('dragenter', ['Files']))
+    expect(reveal).toHaveBeenCalledTimes(3)
+  })
+
+  it('takes a mouse move or a lost focus as the end of a drag that left unseen', () => {
+    const reveal = vi.fn()
+    stop = watchFileDragReveal(reveal)
+    document.body.dispatchEvent(drag('dragenter', ['Files']))
+    window.dispatchEvent(new Event('mousemove'))
+    document.body.dispatchEvent(drag('dragenter', ['Files']))
+    window.dispatchEvent(new Event('blur'))
     document.body.dispatchEvent(drag('dragenter', ['Files']))
     expect(reveal).toHaveBeenCalledTimes(3)
   })

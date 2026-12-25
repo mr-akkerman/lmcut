@@ -18,18 +18,20 @@ export function watchFileDragReveal(reveal: () => void, target: Window = window)
     revealed = true
     reveal()
   }
-  // The drag ends on a drop, a cancel, or when it leaves the window
-  // (`relatedTarget` is null only then).
+  // The drag ends on a drop or when it leaves the window (`relatedTarget` is
+  // null only then). An OS drag gets no `dragend`, and one that leaves over
+  // the window's drag region may skip `dragleave`; the mouse moving again or
+  // the window losing focus means it is over all the same, as no mouse event
+  // fires while a drag is in flight.
   const reset = () => { revealed = false }
   const onLeave = (e: DragEvent) => { if (e.relatedTarget === null) reset() }
+  const ends: [string, EventListener][] = [['drop', reset], ['mousemove', reset], ['blur', reset]]
   target.addEventListener('dragenter', onEnter, true)
   target.addEventListener('dragleave', onLeave, true)
-  target.addEventListener('drop', reset, true)
-  target.addEventListener('dragend', reset, true)
+  for (const [type, fn] of ends) target.addEventListener(type, fn, true)
   return () => {
     target.removeEventListener('dragenter', onEnter, true)
     target.removeEventListener('dragleave', onLeave, true)
-    target.removeEventListener('drop', reset, true)
-    target.removeEventListener('dragend', reset, true)
+    for (const [type, fn] of ends) target.removeEventListener(type, fn, true)
   }
 }
