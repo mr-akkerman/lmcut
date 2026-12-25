@@ -40,6 +40,14 @@ describe("MediaRangeSource", () => {
     vi.unstubAllGlobals();
   });
 
+  it("a refused read or size probe rejects instead of passing the refusal on as bytes", async () => {
+    vi.stubGlobal("fetch", async () => new Response("forbidden", { status: 403 }));
+    const src = new MediaRangeSource("lmcut-media://clip");
+    await expect(src.options.read(0, 100)).rejects.toThrow(/403/);
+    await expect(src.options.getSize()).rejects.toThrow(/403/);
+    vi.unstubAllGlobals();
+  });
+
   it("dispose aborts; subsequent read rejects with AbortError", async () => {
     vi.stubGlobal(
       "fetch",

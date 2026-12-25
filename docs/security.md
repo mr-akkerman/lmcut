@@ -28,13 +28,19 @@ needs inline, eval and websockets.
   (`lmcut-media:` everywhere, `motif:` for images and fetches): the renderer is
   the trusted shell, the opposite of a Motif document.
 
-`lmcut-media://` reads only what the app itself shows: a path under the
-`fs:*` roots (temp, userData, the data root, the open workspace), a source or
-derivative (proxy, conform, waveform, thumbnail folder) of the open project's
-pool, or a video an export of this session published (Render & Play). Anything
-else, and any network share, answers 403, so a compromised renderer cannot
-read the rest of the disk through it (`mediaReadAllowed` in `main/fsGuard.ts`).
-E2E builds add the fixture folders the test driver names.
+`lmcut-media://` reads only what the app itself shows: a source, conform,
+proxy or retime stem of the open project's pool, or a video an export of this
+session published (Render & Play), as named; any other path only when its real
+path (symlinks followed) lies under temp, the data root or the open workspace.
+userData, which holds the MCP token and API keys, is not a media root. Paths a
+project's pool once named stay readable until the project closes, so a
+background copy into the project folder does not cut off a reader. Anything
+else, any network share and anything but a regular file answers 403 or 404;
+the file is opened once, non-blocking, and checked and read through that one
+descriptor (`poolServes` in `main/fsGuard.ts`). E2E builds add the fixture
+folders the test driver names. A compromised renderer can still open another
+project or import a file by path, which then becomes readable: the confinement
+narrows reads, it does not make the renderer untrusted.
 
 Font reads (`font:resolve`, `font:listFamilies`, `font:readPooled`) answer only
 the main window's main frame; the two system-font reads (`font:resolve`,

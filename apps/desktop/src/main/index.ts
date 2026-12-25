@@ -81,7 +81,7 @@ import { readPooledLut } from './luts/lutFile.js'
 import { compiledProjectFilter } from './filters/compileFilter.js'
 import { stageGeneratedFile } from './luts/createLut.js'
 import { collectMetrics } from './metrics.js'
-import { assertLocalMediaFile, isAllowed, mediaReadAllowed, poolMediaFiles, type PoolMediaFiles } from './fsGuard.js'
+import { addPoolMediaFiles, assertLocalMediaFile, emptyPoolMediaFiles, isAllowed, isNetworkPath, poolServes, type PoolMediaFiles } from './fsGuard.js'
 import { applyDerivativesEvent, applyWorkspacePathsEvent } from './state/jobs-writeback.js'
 import { ComputeCancelledError, ComputeJobs } from './compute/jobs.js'
 import { COMPUTE_CANCELLED_FIELD, COMPUTE_JOB_CANCEL_CHANNEL, COMPUTE_JOBS_SNAPSHOT_CHANNEL, COMPUTE_REQUEST_ID_ARG } from '../shared/compute-jobs.js'
@@ -2875,25 +2875,29 @@ app.whenReady().then(async () => {
   // can't widen its own scope by lying about which folder is "the workspace".
   //
   // User-imported media can live anywhere, so the read-only lmcut-media://
-  // protocol below widens these roots by the open project's pool and the
-  // session's published exports (`mediaPathAllowed`).
-  let cachedWorkspace: string | null = null
-  const refreshWorkspace = async (): Promise<void> => {
+  // protocol below adds the open project's pool and the session's published
+  // exports to these roots (`mediaPathAllowed`).
+  //
+  // `wsCache` follows every workspace commit and end, so a closed project's
+  // folder leaves the roots with it; the backend is asked only on a miss, for
+  // a workspace committed a moment before the wrapper recorded it.
+  const queryWorkspace = async (): Promise<string | null> => {
     try {
-      cachedWorkspace = JSON.parse(await backend!.invoke('workspace_dir', '{}')) as string | null
+      return JSON.parse(await backend!.invoke('workspace_dir', '{}')) as string | null
     } catch {
-      /* keep the last-known value on a query error */
+      return null
     }
   }
-  const fsRoots = (): string[] => {
+  const appRoots = (): string[] => {
     // `dataRoot` is resolved earlier in this same whenReady closure (before the
     // Backend/UserMotifStore), so it is in scope here. The backend media cache +
     // user Motifs now live under it (possibly outside userData), so it must be
     // an explicitly allowed root.
-    const roots = [app.getPath('temp'), app.getPath('userData'), dataRoot.dataRoot]
-    if (cachedWorkspace) roots.push(cachedWorkspace)
+    const roots = [app.getPath('temp'), dataRoot.dataRoot]
+    if (wsCache) roots.push(wsCache)
     return roots
   }
+  const fsRoots = (): string[] => [app.getPath('userData'), ...appRoots()]
   // Resolve `p` and assert it sits under an allowed root, else throw. Static
   // roots (temp/userData/dataRoot) are checked first with no backend round-trip;
   // only a miss re-queries the workspace (it may have just opened) and retries —
@@ -2901,8 +2905,8 @@ app.whenReady().then(async () => {
   const guardFsPath = async (p: string): Promise<string> => {
     const abs = path.resolve(p)
     if (isAllowed(abs, fsRoots())) return abs
-    await refreshWorkspace()
-    if (isAllowed(abs, fsRoots())) return abs
+    const workspace = await queryWorkspace()
+    if (workspace && isAllowed(abs, [workspace])) return abs
     throw new Error(`fs access denied: ${abs} is outside the allowed roots (temp, userData, data root, workspace)`)
   }
 
@@ -2995,48 +2999,86 @@ app.whenReady().then(async () => {
   // A demuxer reads 8 MiB ranges of a 4K source; at the 64 KiB default each
   // range is ~128 reads and web-stream hops on the main process.
   const MEDIA_READ_CHUNK = 2 * 1048576
-  // The pool's files, recomputed only when a commit replaces the pool object.
-  let poolFilesFor: { pool: object; files: PoolMediaFiles } | null = null
+  // The pool's files for the open project, extended (never shrunk) as its
+  // pool changes: an import's background copy moves an item into the project
+  // folder while an export or a decoder still reads the old path.
+  let poolScope: { project: string; seen: object | null; files: PoolMediaFiles } | null = null
   const openPoolFiles = (): PoolMediaFiles => {
-    const pool = tsHost?.openedProject() ? tsHost.actor.snapshot().media_pool : null
-    if (!pool) return { files: new Set(), dirs: [] }
-    if (poolFilesFor?.pool !== pool) poolFilesFor = { pool, files: poolMediaFiles(pool) }
-    return poolFilesFor.files
+    const project = tsHost?.openedProject()?.dir ?? null
+    if (!project || !tsHost) { poolScope = null; return emptyPoolMediaFiles() }
+    const pool = tsHost.actor.snapshot().media_pool
+    if (poolScope?.project !== project) poolScope = { project, seen: null, files: emptyPoolMediaFiles() }
+    if (poolScope.seen !== pool) { addPoolMediaFiles(poolScope.files, pool); poolScope.seen = pool }
+    return poolScope.files
   }
-  // What lmcut-media:// serves: the fs:* roots, the open project's sources and
-  // their derivatives, and a video this session exported (Render & Play). A
-  // path from nowhere else is refused, so a compromised renderer cannot read
-  // the rest of the disk. Test hooks probe fixtures by path, so E2E builds
-  // add the fixture folders the driver names; a release build has no such root.
+  // Roots compared by their real paths (macOS keeps temp under /private), so
+  // a symlink inside a root cannot lead out of it.
+  const realRoots = new Map<string, string>()
+  const realRoot = async (root: string): Promise<string> => {
+    let real = realRoots.get(root)
+    if (real === undefined) {
+      try { real = await fs.promises.realpath(root) } catch { real = path.resolve(root) }
+      realRoots.set(root, real)
+    }
+    return real
+  }
+  // Test hooks probe fixtures by path, so E2E builds add the fixture folders
+  // the driver names; a release build has no such root.
   const e2eMediaRoots = process.env.LMCUT_E2E_BUILD === '1'
     ? (process.env.LMCUT_E2E_MEDIA_ROOTS ?? '').split(path.delimiter).filter((r) => path.isAbsolute(r))
     : []
-  const mediaPathAllowed = async (abs: string): Promise<boolean> => {
-    const roots = [...fsRoots(), ...e2eMediaRoots]
-    if (mediaReadAllowed(abs, roots, openPoolFiles()) || exportJobs.publishedOutput(abs)) return true
-    await refreshWorkspace()
-    return isAllowed(abs, fsRoots())
+  // The file lmcut-media:// may open for `abs`, or null. Served: a source,
+  // conform or proxy of the open project's pool and a video this session
+  // exported (Render & Play), as named; anything else only when its real path
+  // lies under temp, the data root or the open workspace. userData, which
+  // holds the MCP token and API keys, is not a media root. A refusal keeps a
+  // compromised renderer from reading the rest of the disk.
+  const mediaPathAllowed = async (abs: string): Promise<string | null> => {
+    if (poolServes(abs, openPoolFiles()) || exportJobs.publishedOutput(abs)) return abs
+    let real: string
+    try { real = await fs.promises.realpath(abs) } catch { return null }
+    if (isNetworkPath(real)) return null
+    const roots = [...appRoots(), ...e2eMediaRoots]
+    const workspace = wsCache ? null : await queryWorkspace()
+    if (workspace) roots.push(workspace)
+    const real_roots = await Promise.all(roots.map(realRoot))
+    return isAllowed(real, real_roots) ? real : null
   }
+  // A FIFO opened for reading blocks a libuv thread until a writer appears;
+  // O_NONBLOCK makes the open return so the type check below refuses it.
+  const MEDIA_OPEN_FLAGS = fs.constants.O_RDONLY | (process.platform === 'win32' ? 0 : fs.constants.O_NONBLOCK)
   protocol.handle('lmcut-media', async (request) => {
     // URL form: lmcut-media://localhost/<encodeURIComponent(absPath)>
     const u = new URL(request.url)
-    const asked = decodeURIComponent(u.pathname.replace(/^\//, ''))
-    // A network share would reach out of the machine; resolving first means
-    // the path checked is the path read.
-    if (!path.isAbsolute(asked) || asked.includes('\0') || /^[\\/]{2}/.test(asked)) {
+    let asked: string
+    try { asked = decodeURIComponent(u.pathname.replace(/^\//, '')) } catch { return new Response('bad path', { status: 400 }) }
+    if (!path.isAbsolute(asked) || asked.includes('\0') || isNetworkPath(asked)) {
       return new Response('bad path', { status: 403 })
     }
+    // Resolved first, so the path checked is the path opened.
     const abs = path.resolve(asked)
-    if (!(await mediaPathAllowed(abs))) return new Response('forbidden', { status: 403 })
-    let stat: fs.Stats
+    if (isNetworkPath(abs)) return new Response('bad path', { status: 403 })
+    const file = await mediaPathAllowed(abs)
+    if (file === null) return new Response('forbidden', { status: 403 })
+    // One descriptor for the type check and the read, so the file checked is
+    // the file sent even if the path is swapped in between.
+    let handle: fs.promises.FileHandle
     try {
-      // Async: a sync stat on a slow or sleeping disk blocks main, and with it
-      // every IPC reply the preview waits on.
-      stat = await fs.promises.stat(abs)
+      handle = await fs.promises.open(file, MEDIA_OPEN_FLAGS)
     } catch {
       return new Response('not found', { status: 404 })
     }
-    if (!stat.isFile()) return new Response('not a file', { status: 404 })
+    let stat: fs.Stats
+    try {
+      stat = await handle.stat()
+    } catch {
+      await handle.close().catch(() => {})
+      return new Response('not found', { status: 404 })
+    }
+    if (!stat.isFile()) {
+      await handle.close().catch(() => {})
+      return new Response('not a file', { status: 404 })
+    }
 
     const total = stat.size
     const range = request.headers.get('Range')
@@ -3059,19 +3101,21 @@ app.whenReady().then(async () => {
 
     if (range) {
       const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
-      if (!m) return new Response('bad range', { status: 416 })
+      if (!m) { await handle.close().catch(() => {}); return new Response('bad range', { status: 416 }) }
       // `bytes=-N` is a suffix: the last N bytes (RFC 9110 §14.1.2).
       const suffix = m[1] === '' && m[2] !== ''
       let start = suffix ? Math.max(0, total - parseInt(m[2], 10)) : m[1] === '' ? 0 : parseInt(m[1], 10)
       let end = suffix || m[2] === '' ? total - 1 : parseInt(m[2], 10)
       if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
+        await handle.close().catch(() => {})
         return new Response('range not satisfiable', {
           status: 416,
           headers: { 'Content-Range': `bytes */${total}` },
         })
       }
       if (end >= total) end = total - 1
-      const stream = fs.createReadStream(abs, { start, end, highWaterMark: MEDIA_READ_CHUNK })
+      // The stream owns the descriptor and closes it when it ends or is dropped.
+      const stream = handle.createReadStream({ start, end, highWaterMark: MEDIA_READ_CHUNK })
       return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
         status: 206,
         headers: {
@@ -3082,7 +3126,11 @@ app.whenReady().then(async () => {
       })
     }
 
-    const stream = fs.createReadStream(abs, { highWaterMark: MEDIA_READ_CHUNK })
+    if (total === 0) {
+      await handle.close().catch(() => {})
+      return new Response(null, { status: 200, headers: { ...headersBase, 'Content-Length': '0' } })
+    }
+    const stream = handle.createReadStream({ start: 0, end: total - 1, highWaterMark: MEDIA_READ_CHUNK })
     return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
       status: 200,
       headers: { ...headersBase, 'Content-Length': String(total) },

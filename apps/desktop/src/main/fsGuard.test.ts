@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { assertLocalMediaFile, isInside, isAllowed, mediaReadAllowed, poolMediaFiles, samePath, type PoolMediaPaths } from './fsGuard'
+import { addPoolMediaFiles, assertLocalMediaFile, emptyPoolMediaFiles, isInside, isAllowed, isNetworkPath, poolServes, samePath, type PoolMediaPaths } from './fsGuard'
 
 // A host-valid absolute root (C:\app\data on Windows, /app/data on POSIX).
 const ROOT = path.resolve('/app/data')
@@ -99,41 +99,61 @@ describe('assertLocalMediaFile', () => {
   })
 })
 
-describe('mediaReadAllowed', () => {
-  const DATA = path.resolve('/home/u/lmcut-data')
+describe('poolServes', () => {
   const SRC = path.resolve('/media/shoot/a.mov')
   const PROXY = path.resolve('/old-cache/a-proxy.mp4')
-  const THUMBS = path.resolve('/old-cache/thumbs/a')
+  const CONFORM = path.resolve('/old-cache/audio/a.vconf')
   const item = (over: Partial<PoolMediaPaths> = {}): PoolMediaPaths => ({
-    path_abs: SRC, conform_path: null, waveform_path: null, thumbnails_dir: THUMBS,
+    path_abs: SRC, conform_path: CONFORM,
     decode_route: { route: 'proxied', quick_proxy: null, full_proxy: PROXY, format_version: 1 }, ...over,
   })
-  const pool = poolMediaFiles({ a: item() })
 
-  it('serves a pool source and its derivatives wherever they live', () => {
-    expect(mediaReadAllowed(SRC, [DATA], pool)).toBe(true)
-    expect(mediaReadAllowed(PROXY, [DATA], pool)).toBe(true)
-    expect(mediaReadAllowed(path.join(THUMBS, 't0001.jpg'), [DATA], pool)).toBe(true)
-    expect(mediaReadAllowed(path.join(DATA, 'cache', 'x.vconf'), [DATA], pool)).toBe(true)
+  it('serves a pool source, its conform and its proxy wherever they live', () => {
+    const pool = addPoolMediaFiles(emptyPoolMediaFiles(), { a: item() })
+    expect(poolServes(SRC, pool)).toBe(true)
+    expect(poolServes(PROXY, pool)).toBe(true)
+    expect(poolServes(CONFORM, pool)).toBe(true)
   })
 
-  it('refuses a file beside a pool source, and any path outside', () => {
+  it('refuses a file beside a pool source, and any path outside the pool', () => {
+    const pool = addPoolMediaFiles(emptyPoolMediaFiles(), { a: item() })
     // A pool file admits itself, not its folder.
-    expect(mediaReadAllowed(path.join(path.dirname(SRC), 'other.mov'), [DATA], pool)).toBe(false)
-    expect(mediaReadAllowed(path.resolve('/etc/passwd'), [DATA], pool)).toBe(false)
-    expect(mediaReadAllowed(path.join(path.dirname(SRC), '..', 'shoot', '..', 'x'), [DATA], pool)).toBe(false)
+    expect(poolServes(path.join(path.dirname(SRC), 'other.mov'), pool)).toBe(false)
+    expect(poolServes(path.resolve('/etc/passwd'), pool)).toBe(false)
   })
 
-  it('serves nothing from an empty pool but the roots', () => {
-    const empty = poolMediaFiles({})
-    expect(mediaReadAllowed(SRC, [DATA], empty)).toBe(false)
-    expect(mediaReadAllowed(path.join(DATA, 'x'), [DATA], empty)).toBe(true)
+  it('serves a retime stem beside a conform, and nothing else in that folder', () => {
+    const pool = addPoolMediaFiles(emptyPoolMediaFiles(), { a: item() })
+    expect(poolServes(path.join(path.dirname(CONFORM), 'retime-ab12-c-dialog.vconf'), pool)).toBe(true)
+    expect(poolServes(path.join(path.dirname(CONFORM), 'notes.txt'), pool)).toBe(false)
+    expect(poolServes(path.resolve('/elsewhere/retime-ab12-c-dialog.vconf'), pool)).toBe(false)
   })
 
-  it('ignores relative and missing derivative paths', () => {
-    const p = poolMediaFiles({ a: item({ conform_path: 'rel/x.vconf', thumbnails_dir: null, decode_route: { route: 'bypass' } }) })
-    expect([...p.files]).toEqual([path.resolve(SRC)])
-    expect(p.dirs).toEqual([])
+  it('keeps a path served after the item moves, so an open reader is not cut off', () => {
+    const pool = addPoolMediaFiles(emptyPoolMediaFiles(), { a: item() })
+    const moved = path.resolve('/projects/p/Media/a.mov')
+    addPoolMediaFiles(pool, { a: item({ path_abs: moved }) })
+    expect(poolServes(SRC, pool)).toBe(true)
+    expect(poolServes(moved, pool)).toBe(true)
+  })
+
+  it('skips relative, missing and malformed entries', () => {
+    const pool = addPoolMediaFiles(emptyPoolMediaFiles(), {
+      a: item({ conform_path: 'rel/x.vconf', decode_route: { route: 'bypass' } }),
+      b: item({ path_abs: 'rel.mov', conform_path: null, decode_route: null }),
+    })
+    expect([...pool.files]).toEqual([path.resolve(SRC)])
+    expect(pool.conformDirs.size).toBe(0)
+  })
+})
+
+describe('isNetworkPath', () => {
+  it('names a share in any spelling, and no local path', () => {
+    expect(isNetworkPath('\\\\host\\share\\f.mov')).toBe(true)
+    expect(isNetworkPath('//host/share/f.mov')).toBe(true)
+    expect(isNetworkPath('\\\\?\\UNC\\host\\share')).toBe(true)
+    expect(isNetworkPath('/Users/u/f.mov')).toBe(false)
+    expect(isNetworkPath('C:\\u\\f.mov')).toBe(false)
   })
 })
 

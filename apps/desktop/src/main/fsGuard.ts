@@ -45,41 +45,58 @@ export function assertLocalMediaFile(p: unknown, stat: (p: string) => { isFile()
   return p
 }
 
-/** The media-pool fields `poolMediaFiles` reads. */
+/** The media-pool fields `addPoolMediaFiles` reads. */
 export interface PoolMediaPaths {
   path_abs: string
   conform_path: string | null
-  waveform_path: string | null
-  thumbnails_dir: string | null
-  decode_route: DecodeRoute
+  decode_route: DecodeRoute | null
 }
 
-/** What a project's media pool lets `lmcut-media://` serve: each item's
- *  source and derivatives as files, and its thumbnail folder as a root. */
-export interface PoolMediaFiles { files: ReadonlySet<string>; dirs: readonly string[] }
+/** Files a project's media pool lets `lmcut-media://` serve wherever they
+ *  live: each item's source, conform and proxies, and the retime stems the
+ *  mixer writes beside a conform (`conformDirs`). Thumbnails and waveforms
+ *  travel over IPC, so their folders are not here: a project file naming `/`
+ *  as one would otherwise open the whole disk. */
+export interface PoolMediaFiles { files: Set<string>; conformDirs: Set<string> }
 
 const fileKey = (p: string): string => norm(path.resolve(p))
+const RETIME_STEM = /^retime-[^\\/]*\.vconf$/i
 
-export function poolMediaFiles(pool: Readonly<Record<string, PoolMediaPaths>>): PoolMediaFiles {
-  const files = new Set<string>()
-  const dirs: string[] = []
-  const add = (p: string | null | undefined) => { if (typeof p === 'string' && path.isAbsolute(p)) files.add(fileKey(p)) }
-  for (const item of Object.values(pool)) {
-    add(item.path_abs)
-    add(item.conform_path)
-    add(item.waveform_path)
-    const route = item.decode_route
-    if ('quick_proxy' in route) add(route.quick_proxy)
-    if ('full_proxy' in route) add(route.full_proxy)
-    if (typeof item.thumbnails_dir === 'string' && path.isAbsolute(item.thumbnails_dir)) dirs.push(item.thumbnails_dir)
-  }
-  return { files, dirs }
+export function emptyPoolMediaFiles(): PoolMediaFiles {
+  return { files: new Set(), conformDirs: new Set() }
 }
 
-/** True if `lmcut-media://` may serve `abs`: it lies under an app root or a
- *  pool thumbnail folder, or is one of the pool's files. */
-export function mediaReadAllowed(abs: string, roots: readonly string[], pool: PoolMediaFiles): boolean {
-  return isAllowed(abs, roots) || pool.files.has(fileKey(abs)) || isAllowed(abs, pool.dirs)
+/** Add `pool`'s files to `into`. Adding, not replacing, keeps a path a reader
+ *  already opened readable after a background copy moves the item into the
+ *  project folder. */
+export function addPoolMediaFiles(into: PoolMediaFiles, pool: Readonly<Record<string, PoolMediaPaths>>): PoolMediaFiles {
+  const add = (p: unknown) => { if (typeof p === 'string' && path.isAbsolute(p) && !p.includes('\0')) into.files.add(fileKey(p)) }
+  for (const item of Object.values(pool)) {
+    if (!item || typeof item !== 'object') continue
+    add(item.path_abs)
+    add(item.conform_path)
+    if (typeof item.conform_path === 'string' && path.isAbsolute(item.conform_path)) into.conformDirs.add(fileKey(path.dirname(item.conform_path)))
+    const route = item.decode_route
+    if (route && typeof route === 'object') {
+      if ('quick_proxy' in route) add(route.quick_proxy)
+      if ('full_proxy' in route) add(route.full_proxy)
+    }
+  }
+  return into
+}
+
+/** True if `abs` is a file the pool names, or a retime stem beside one of
+ *  its conforms. Such a path was chosen by the user or written by the app,
+ *  so it is served even through a symlink. */
+export function poolServes(abs: string, pool: PoolMediaFiles): boolean {
+  if (pool.files.has(fileKey(abs))) return true
+  return RETIME_STEM.test(path.basename(abs)) && pool.conformDirs.has(fileKey(path.dirname(abs)))
+}
+
+/** True if `p` names a network share (`\\host\share`, `//host/share`,
+ *  `\\?\UNC\...`): reading it would reach out of the machine. */
+export function isNetworkPath(p: string): boolean {
+  return /^[\\/]{2}/.test(p)
 }
 
 /** True if `a` and `b` name the same path (case-insensitive on Windows). */
