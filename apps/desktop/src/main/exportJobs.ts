@@ -10,6 +10,7 @@ import { snapFrameRound } from './state/snap';
 import { resolveExportRequest, resolveExportOptions, EXPORT_COMPATIBILITY, ExportValidationError } from '../shared/exportValidation';
 import { exportTerminal, exportWire, type ExportJob, type ExportRun } from '../shared/exportJob';
 import { formatSrt, formatVtt } from '../shared/subtitleFormat';
+import { samePath } from './fsGuard';
 import { CaptionWalkTooLarge, cuesInRange, playedCaptions } from './state/playedCaptions';
 
 /** Rendered stills: JPEG bytes per time, or one labelled sheet of them. */
@@ -200,6 +201,13 @@ export class ExportJobs {
   latest(): ExportJob | null {
     const j = this.active ?? [...this.entries.values()].pop();
     return j ? this.status(j.view.job_id) : null;
+  }
+  /** True if `file` is the video a job of this session published: the one
+   *  file outside the app's roots and the pool that `lmcut-media://` serves,
+   *  for the Render & Play window. */
+  publishedOutput(file: string): boolean {
+    for (const j of this.entries.values()) if (j.published && samePath(j.view.output_path, file)) return true;
+    return false;
   }
   private changeWaiters = new Set<() => void>();
   private notify(j: Entry) {

@@ -1,10 +1,13 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { launchApp, tmpDir } from './helpers/driver'
 
 // A Windows CI run timed out without a call stack, then passed on retry.
 // Keep the failing attempt's trace so launch, fetch and shutdown are separable.
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
 test.use({ trace: 'retain-on-failure' })
 
 test('lmcut-media:// serves a local file with Range', async () => {
@@ -31,6 +34,12 @@ test('lmcut-media:// serves a local file with Range', async () => {
       expect(result.status).toBe(206)
       expect(result.contentRange).toBe('bytes 10-19/256')
       expect(result.bytes).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+    })
+    await test.step('refuse a file outside the app roots and the project', async () => {
+      // The app's own package.json: on disk, but no project or root holds it.
+      const outside = `lmcut-media://localhost/${encodeURIComponent(path.resolve(__dirname, '../../package.json'))}`
+      const status = await page.evaluate(async (u) => (await fetch(u)).status, outside)
+      expect(status).toBe(403)
     })
   } finally {
     await test.step('close Electron', () => app.close())

@@ -28,6 +28,14 @@ needs inline, eval and websockets.
   (`lmcut-media:` everywhere, `motif:` for images and fetches): the renderer is
   the trusted shell, the opposite of a Motif document.
 
+`lmcut-media://` reads only what the app itself shows: a path under the
+`fs:*` roots (temp, userData, the data root, the open workspace), a source or
+derivative (proxy, conform, waveform, thumbnail folder) of the open project's
+pool, or a video an export of this session published (Render & Play). Anything
+else, and any network share, answers 403, so a compromised renderer cannot
+read the rest of the disk through it (`mediaReadAllowed` in `main/fsGuard.ts`).
+E2E builds add the fixture folders the test driver names.
+
 Font reads (`font:resolve`, `font:listFamilies`, `font:readPooled`) answer only
 the main window's main frame; the two system-font reads (`font:resolve`,
 `font:listFamilies`) also answer the Settings window's main frame, whose font

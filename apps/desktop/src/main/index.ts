@@ -81,7 +81,7 @@ import { readPooledLut } from './luts/lutFile.js'
 import { compiledProjectFilter } from './filters/compileFilter.js'
 import { stageGeneratedFile } from './luts/createLut.js'
 import { collectMetrics } from './metrics.js'
-import { assertLocalMediaFile, isAllowed } from './fsGuard.js'
+import { assertLocalMediaFile, isAllowed, mediaReadAllowed, poolMediaFiles, type PoolMediaFiles } from './fsGuard.js'
 import { applyDerivativesEvent, applyWorkspacePathsEvent } from './state/jobs-writeback.js'
 import { ComputeCancelledError, ComputeJobs } from './compute/jobs.js'
 import { COMPUTE_CANCELLED_FIELD, COMPUTE_JOB_CANCEL_CHANNEL, COMPUTE_JOBS_SNAPSHOT_CHANNEL, COMPUTE_REQUEST_ID_ARG } from '../shared/compute-jobs.js'
@@ -2874,9 +2874,9 @@ app.whenReady().then(async () => {
   // path is fetched from the BACKEND (the authority), so a compromised renderer
   // can't widen its own scope by lying about which folder is "the workspace".
   //
-  // NOTE: arbitrary user-imported MEDIA is served read-only by the separate
-  // lmcut-media:// protocol below (those paths come from the import dialog and
-  // can live anywhere), which is deliberately NOT confined here.
+  // User-imported media can live anywhere, so the read-only lmcut-media://
+  // protocol below widens these roots by the open project's pool and the
+  // session's published exports (`mediaPathAllowed`).
   let cachedWorkspace: string | null = null
   const refreshWorkspace = async (): Promise<void> => {
     try {
@@ -2995,13 +2995,39 @@ app.whenReady().then(async () => {
   // A demuxer reads 8 MiB ranges of a 4K source; at the 64 KiB default each
   // range is ~128 reads and web-stream hops on the main process.
   const MEDIA_READ_CHUNK = 2 * 1048576
+  // The pool's files, recomputed only when a commit replaces the pool object.
+  let poolFilesFor: { pool: object; files: PoolMediaFiles } | null = null
+  const openPoolFiles = (): PoolMediaFiles => {
+    const pool = tsHost?.openedProject() ? tsHost.actor.snapshot().media_pool : null
+    if (!pool) return { files: new Set(), dirs: [] }
+    if (poolFilesFor?.pool !== pool) poolFilesFor = { pool, files: poolMediaFiles(pool) }
+    return poolFilesFor.files
+  }
+  // What lmcut-media:// serves: the fs:* roots, the open project's sources and
+  // their derivatives, and a video this session exported (Render & Play). A
+  // path from nowhere else is refused, so a compromised renderer cannot read
+  // the rest of the disk. Test hooks probe fixtures by path, so E2E builds
+  // add the fixture folders the driver names; a release build has no such root.
+  const e2eMediaRoots = process.env.LMCUT_E2E_BUILD === '1'
+    ? (process.env.LMCUT_E2E_MEDIA_ROOTS ?? '').split(path.delimiter).filter((r) => path.isAbsolute(r))
+    : []
+  const mediaPathAllowed = async (abs: string): Promise<boolean> => {
+    const roots = [...fsRoots(), ...e2eMediaRoots]
+    if (mediaReadAllowed(abs, roots, openPoolFiles()) || exportJobs.publishedOutput(abs)) return true
+    await refreshWorkspace()
+    return isAllowed(abs, fsRoots())
+  }
   protocol.handle('lmcut-media', async (request) => {
     // URL form: lmcut-media://localhost/<encodeURIComponent(absPath)>
     const u = new URL(request.url)
-    const abs = decodeURIComponent(u.pathname.replace(/^\//, ''))
-    if (!path.isAbsolute(abs)) {
+    const asked = decodeURIComponent(u.pathname.replace(/^\//, ''))
+    // A network share would reach out of the machine; resolving first means
+    // the path checked is the path read.
+    if (!path.isAbsolute(asked) || asked.includes('\0') || /^[\\/]{2}/.test(asked)) {
       return new Response('bad path', { status: 403 })
     }
+    const abs = path.resolve(asked)
+    if (!(await mediaPathAllowed(abs))) return new Response('forbidden', { status: 403 })
     let stat: fs.Stats
     try {
       // Async: a sync stat on a slow or sleeping disk blocks main, and with it

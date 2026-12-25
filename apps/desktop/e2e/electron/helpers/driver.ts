@@ -448,6 +448,10 @@ export async function launchApp(
       LMCUT_SUPPRESS_ELEVATION_NOTICE: '1',
       // The first-run tour stays out of the way; a spec about it passes '0'.
       LMCUT_SUPPRESS_TOUR: '1',
+      // Test hooks probe fixtures by path; lmcut-media:// serves them only
+      // from the folders named here (E2E builds only).
+      LMCUT_E2E_MEDIA_ROOTS: [path.resolve(__dirname, '../../fixtures'), process.env.LMCUT_TEST_MEDIA]
+        .filter((r): r is string => !!r).join(path.delimiter),
       ...(opts.env ?? {}),
     } as Record<string, string>,
   })

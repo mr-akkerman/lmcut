@@ -32,7 +32,7 @@ type BenchHandle = SourceHandle | FfmpegSource;
 export type BenchStrategy = "webcodecs" | "native" | "sw" | "native-copyback";
 export type BenchScenario = "throughput" | "seek" | "coldstart";
 export interface BenchArgs {
-  sourcePath: string; // absolute fixture path; served via lmcut-media:// (unconfined by design)
+  sourcePath: string; // absolute fixture path; served via lmcut-media:// from LMCUT_E2E_MEDIA_ROOTS
   durationUs: number;
   scenario: BenchScenario;
   strategy: BenchStrategy;
